@@ -18092,6 +18092,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-11-29.10",go:["tab:insights"],lines:["<b>🪞 ✨ Read my shelf works again on a big shelf.</b> With so many books marked or written about, the question it sends Claude had grown past what the app's Claude function takes, so every read and every Try again failed with “the question is too long”. It now sends the books that say most about you first, your own words before a ♥ or a give-up and those before a mark alone, up to the limit, and tells Claude how many were left out."]},
   {v:"2026-11-29.9",go:["tab:care"],lines:["<b>🔗 A corrections file can say “none of these” too.</b> For a book whose offered Drive files are another writer's or another book, a file in 🧰 Shelf care can now do what ✕ None of these does, for many books in one press: they leave 🔗 Connect your Drive files' list to check, and a new file that fits still comes up there."]},
   {v:"2026-11-29.8",go:["tab:care"],lines:["<b>🔗 Fewer Drive files to check by hand.</b> A file whose name carries the site it came from, like OceanofPDF.com or z-lib.org, now counts as a sure match in 🔗 Connect your Drive files when the rest of its name is the book's title and author. And a corrections file in 🧰 Shelf care can now connect the files that were left to check, so they can be judged for you and connected with one press."]},
   {v:"2026-11-29.7",go:["tab:care"],lines:["<b>🔢 Books a file adds to a series keep their number.</b> When a corrections file in 🧰 Shelf care fills in the missing books of a series, each new book now carries its number in the series, and so does a book of yours that moves into the collection. They used to come in the right order but unnumbered."]},
@@ -35611,6 +35612,13 @@ async function trKeep(b,text,btn){
    │ suggestions and verdicts that come after this read it.                   │
    └──────────────────────────────────────────────────────────────────────────┘ */
 const TASTE_MAX=3000;
+/* The Claude function turns away a question over 400,000 letters (claude-function.ts, "the
+   question is too long"), and a shelf of 1,826 marked or noted books asked with 420,309: so
+   ✨ Read my shelf failed every time, Try again too. The books' lines are kept under
+   TASTE_CHARS, the ones that say most first (your own words, then a ♥ or a give-up, then a
+   mark; the newest first within each), still listed newest first; tasteLeft is how many
+   were left out, and the question says so */
+const TASTE_CHARS=340000;let tasteLeft=0;
 /* ---- THE NUMBERS GO WITH THE TASTE ----
    Insights had two readings of the reader: 📝 Write me a full analysis,
    sentences worked out on the device from the records (renderInsights'
@@ -35637,19 +35645,25 @@ function tasteRows(){
   /* their own notes on it — the book's canvasText, a story's notes — the
      start of them, for what a reader writes down is taste too */
   const noteOf=x=>{const t=stripHtml(String(x.canvasText||x.notes||"")).replace(/\s+/g," ").trim();return t.length>220?t.slice(0,219)+"…":t;};
-  const has=x=>(x.rating!=null&&x.rating!=="")||x.favorite||x.dnf||["pros","cons","meh"].some(k=>Array.isArray(x[k])&&x[k].some(w=>stripHtml(String(w||"")).trim()))||!!noteOf(x);
+  const own=x=>["pros","cons","meh"].some(k=>Array.isArray(x[k])&&x[k].some(w=>stripHtml(String(w||"")).trim()))||!!noteOf(x);
+  const has=x=>(x.rating!=null&&x.rating!=="")||x.favorite||x.dnf||own(x);
+  const wt=x=>(own(x)?4:0)+(x.favorite||x.dnf?2:0)+(x.rating!=null&&x.rating!==""?1:0);
   for(const b of books){
     if(!b||b.apart)continue;
     if(isColl(b)){
       (b.entries||[]).forEach(en=>{if(!en||!has(en))return;const k=b.id+"|"+en.id;if(seen.has(k))return;seen.add(k);
-        rows.push({t:Date.parse(lastEnd(b)||b.dateFinished||"")||b.modified||0,
+        rows.push({t:Date.parse(lastEnd(b)||b.dateFinished||"")||b.modified||0,w:wt(en),
           s:line(String(en.title||"Untitled"),String(en.author||b.author||""),en,(en.genres&&en.genres.length?en.genres:b.genres)||[],entKeywordsOf(b,en))});});
       if(!has(b))continue;
     }else if(!has(b))continue;
-    rows.push({t:Date.parse(lastEnd(b)||b.dateFinished||"")||b.modified||0,s:line(String(b.title||"Untitled"),String(b.author||""),b,b.genres||[],b.keywords||[])});
+    rows.push({t:Date.parse(lastEnd(b)||b.dateFinished||"")||b.modified||0,w:wt(b),s:line(String(b.title||"Untitled"),String(b.author||""),b,b.genres||[],b.keywords||[])});
   }
-  /* the newest first, so a shelf past the cap keeps what you read lately */
-  return rows.sort((a,c)=>c.t-a.t).slice(0,TASTE_MAX).map(r=>r.s);
+  /* the newest first, so a shelf past the cap keeps what you read lately; and under
+     TASTE_CHARS in all, what says most kept first (see TASTE_CHARS) */
+  const byNew=rows.sort((a,c)=>c.t-a.t).slice(0,TASTE_MAX),keep=new Set();let len=0;
+  byNew.slice().sort((a,c)=>(c.w-a.w)||(c.t-a.t)).forEach(r=>{if(len+r.s.length+1<=TASTE_CHARS){keep.add(r);len+=r.s.length+1;}});
+  tasteLeft=rows.length-keep.size;
+  return byNew.filter(r=>keep.has(r)).map(r=>r.s);
 }
 function tasteTags(){
   const by={};
@@ -35659,7 +35673,7 @@ function tasteTags(){
 }
 function tasteAsk(){
   const rows=tasteRows(),tags=tasteTags(),nums=tasteNumbers();
-  const text=`Here are the books a reader has an opinion on — their mark out of 10, ♥ for a favourite, whether they gave up and why, genres, their own tags, and their own words: + what they liked, − what they didn't, ~ so-so, and the start of the notes they keep on it. Newest first.\n\n${rows.join("\n")}\n\n`
+  const text=`Here are the books a reader has an opinion on — their mark out of 10, ♥ for a favourite, whether they gave up and why, genres, their own tags, and their own words: + what they liked, − what they didn't, ~ so-so, and the start of the notes they keep on it. Newest first.${tasteLeft?` ${tasteLeft} more, mostly with only a mark, are left out for length.`:""}\n\n${rows.join("\n")}\n\n`
     +(tags.length?`Their own tags, with how many books carry each and a few of those books:\n${tags.join("\n")}\n\n`:"")
     +(nums?`What their records add up to, worked out by the app:\n${nums}\n\n`:"")
     +`Write their taste profile, speaking to them as "you". profile: one or two short paragraphs on what they love and why. high: what makes them rate a book high (short lines). quit: what makes them give up or mark low. again: the authors, series and tropes that keep coming back. tags: for each of their tags whose meaning is not plain from the word alone, what they mean by it, read off the books that carry it (for example a tag that names a subject but is used on one kind of book). numbers: one short paragraph on what their records add up to that the profile does not already say: how their reading has changed over the years, their pace, how they mark and how often they finish; empty if nothing is given. Be specific to these books; do not pad.`;
