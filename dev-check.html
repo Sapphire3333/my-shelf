@@ -1580,6 +1580,66 @@ const SMOKE=`
       must(h.includes("3</b> liked on Spotify")&&h.includes("Moss Lane")&&!h.includes("Kite Song"),"the readout doesn't say it");
       return "two pages read; one known by its earlier match, one by title and artist, one listed as missing";
     }finally{SPF.stub=keepStub;spfMatch=keepM;SPF.waitScale=keepW;SPF.likesR=null;}});
+  await check("YouTube: your likes read page by page, the songs picked out and checked against your song files",async()=>{
+    const keep=YT.stub,keepR=YT.R,keepM=spfMatch;
+    try{
+      YT.stub=p=>{
+        if(p.startsWith("videos?")&&!p.includes("pageToken"))return {pageInfo:{totalResults:4},nextPageToken:"P2",items:[
+          {id:"v1",snippet:{title:"Kite Song",channelTitle:"Ann Fixture - Topic",categoryId:"10"}},
+          {id:"v2",snippet:{title:"Bea Fixture - Salt Road (Official Music Video)",channelTitle:"BeaFixtureVEVO",categoryId:"10"}},
+          {id:"v3",snippet:{title:"How to fold a fixture",channelTitle:"Craft Fixture",categoryId:"26"}}]};
+        if(p.includes("pageToken=P2"))return {pageInfo:{totalResults:4},items:[{id:"v4",snippet:{title:"Moss Lane | Lyrics",channelTitle:"Cy Fixture",categoryId:"10"}}]};
+        throw new Error("asked "+p);};
+      spfMatch={};
+      const L=await ytLikes();
+      must(L.length===4,"read "+L.length+" over two pages");
+      must(L[0].name==="Kite Song"&&L[0].artists[0]==="Ann Fixture"&&L[0].music,"a Topic channel's song: "+JSON.stringify(L[0]));
+      must(L[1].name==="Salt Road"&&L[1].artists[0]==="Bea Fixture","an Artist - Title video: "+JSON.stringify(L[1]));
+      must(!L[2].music&&L[3].name==="Moss Lane"&&L[3].artists[0]==="Cy Fixture","the craft video or the lyrics one: "+JSON.stringify([L[2],L[3]]));
+      const R=ytHeld(L,[{id:"fx-y1",n:"Ann Fixture - Kite Song.mp3"},{id:"fx-y2",n:"Salt Road - Bea Fixture.mp3"}]);
+      must(R[0].held&&R[1].held&&!R[3].held,"held: "+R.map(x=>x.held).join());
+      YT.R=R;YT.all=false;const h=ytPanelHtml();
+      must(h.includes("4</b> liked on YouTube")&&h.includes("3</b> of them songs")&&h.includes("Moss Lane")&&!h.includes("Kite Song")&&!h.includes("fold a fixture"),"the readout doesn't say it");
+      must(ytSay({why:"accessNotConfigured"}).includes("step 1")&&ytSay({why:"insufficientPermissions"}).includes("step 2"),"the two refusals weren't told apart");
+      return "two pages; a Topic song, an Artist - Title video and a file named the other way round known; the craft video left out";
+    }finally{YT.stub=keep;YT.R=keepR;spfMatch=keepM;YT.all=false;}});
+  await check("Last.fm: a genre for a song Apple didn't know, from its own tags or a known artist's, in Apple's words",async()=>{
+    const keepS=LFM.stub,keepT=songTags,keepA=LFM.asked,keepArt=LFM.art,keepK=settings.lastfmKey,keepD=[songAsk.dirty,songAsk.unsent,LFM.dirty];
+    try{
+      settings.lastfmKey="0123456789abcdef0123456789abcdef";
+      songTags={"fx-l1":["",1,"",0],"fx-l2":["",1,"",0],"fx-l3":["",1,"",0],"fx-l4":["Pop",1,"",0]};LFM.asked={};LFM.art=new Map();
+      const asked=[];
+      LFM.stub=(m,p)=>{asked.push(m+" "+(p.track||p.artist));
+        if(m==="track.getTopTags"&&p.track==="Kite Song")return {toptags:{tag:[{name:"seen live",count:100},{name:"female vocalists",count:80},{name:"Indie",count:60},{name:"pop",count:40}]}};
+        if(m==="track.getTopTags")return null;
+        if(m==="artist.getInfo"&&p.artist==="Bea Fixture")return {artist:{name:"Bea Fixture",stats:{listeners:"52000"},tags:{tag:[{name:"british"},{name:"hip hop"}]}}};
+        if(m==="artist.getInfo")return {artist:{name:p.artist,stats:{listeners:"12"},tags:{tag:[{name:"rock"}]}}};
+        throw new Error("asked "+m);};
+      const files=[{id:"fx-l1",n:"Ann Fixture - Kite Song.mp3"},{id:"fx-l2",n:"Bea Fixture - Salt Road.mp3"},{id:"fx-l3",n:"Cy Made Up - Moss Lane.mp3"},{id:"fx-l4",n:"Di Fixture - Pond.mp3"}];
+      const w=lfmGenreWants(files);
+      must(w.length===3&&!w.some(f=>f.id==="fx-l4"),"asked about "+w.map(f=>f.id).join());
+      for(const f of w)lfmGenreWrite(f,await lfmGenreAsk(f));
+      must(songTags["fx-l1"][0]==="Alternative","its own tags gave "+songTags["fx-l1"][0]);
+      must(songTags["fx-l2"][0]==="Hip-Hop/Rap","its artist's tags gave "+songTags["fx-l2"][0]);
+      must(songTags["fx-l3"][0]===""&&LFM.asked["fx-l3"],"an artist with a dozen listeners lent "+songTags["fx-l3"][0]);
+      must(!lfmGenreWants(files).length,"a song would be asked twice");
+      must(lfmGenreOf([{name:"2010s",count:100},{name:"Hip-Hop",count:90}])==="Hip-Hop/Rap","a tag with capitals and a dash wasn't known");
+      return asked.length+" asks; Indie read as Alternative past seen live and female vocalists; an artist of 52,000 listeners lent hip hop, one of 12 nothing";
+    }finally{LFM.stub=keepS;songTags=keepT;LFM.asked=keepA;LFM.art=keepArt;settings.lastfmKey=keepK;[songAsk.dirty,songAsk.unsent,LFM.dirty]=keepD;}});
+  await check("Last.fm: songs like the one playing, yours found among your files and put next in the queue",async()=>{
+    const keepS=LFM.stub,keepPool=musicPool,keepPaint=mpPaint,keepQ=MP.q,keepI=MP.i;
+    try{
+      LFM.stub=(m,p)=>{if(m!=="track.getSimilar"||p.track!=="Kite Song")throw new Error("asked "+m+" "+p.track);
+        return {similartracks:{track:[{name:"Salt Road",match:"0.9",artist:{name:"Bea Fixture"}},{name:"Kite Song",match:"0.8",artist:{name:"Ann Fixture"}},{name:"Far Hill",match:"0.5",artist:{name:"Ed Fixture"}}]}};};
+      const pool=[{id:"fx-s1",n:"Ann Fixture - Kite Song.mp3"},{id:"fx-s2",n:"Salt Road - Bea Fixture.mp3"}];
+      musicPool=()=>pool;
+      const L=await lfmSimGet(pool[0]);
+      must(L.length===2&&L[0].file==="fx-s2"&&L[1].name==="Far Hill"&&!L[1].file,"found: "+JSON.stringify(L));
+      mpPaint=()=>{};MP.q=["a","b","c","d"];MP.i=1;
+      mpPlayNext(["d","b","x"],false);
+      must(MP.q.join()==="a,b,d,x,c"&&MP.i===1,"the queue became "+MP.q.join()+" at "+MP.i);
+      return "the song playing left out of its own list; one of yours found though its file is named the other way round; two put after the one playing, moved, not doubled";
+    }finally{LFM.stub=keepS;musicPool=keepPool;mpPaint=keepPaint;MP.q=keepQ;MP.i=keepI;}});
   /* a star made on one device was lost to the other's whole, later list */
   await check("cast stars from two devices are joined name by name, and one taken off stays off",async()=>{
     const keepS=settings.castStars,keepP=sharedPrefs&&sharedPrefs.castStars;
