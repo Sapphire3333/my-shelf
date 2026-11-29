@@ -18092,6 +18092,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-11-29.11",go:["tab:insights"],lines:["<b>★ Stars on your cast stay on both devices.</b> A name starred on the phone and another on the computer could lose one star when the two caught up, because the whole list was taken from whichever saved last. Now the two lists are joined name by name, and a star you take off stays off."]},
   {v:"2026-11-29.10",go:["tab:insights"],lines:["<b>🪞 ✨ Read my shelf works again on a big shelf.</b> With so many books marked or written about, the question it sends Claude had grown past what the app's Claude function takes, so every read and every Try again failed with “the question is too long”. It now sends the books that say most about you first, your own words before a ♥ or a give-up and those before a mark alone, up to the limit, and tells Claude how many were left out."]},
   {v:"2026-11-29.9",go:["tab:care"],lines:["<b>🔗 A corrections file can say “none of these” too.</b> For a book whose offered Drive files are another writer's or another book, a file in 🧰 Shelf care can now do what ✕ None of these does, for many books in one press: they leave 🔗 Connect your Drive files' list to check, and a new file that fits still comes up there."]},
   {v:"2026-11-29.8",go:["tab:care"],lines:["<b>🔗 Fewer Drive files to check by hand.</b> A file whose name carries the site it came from, like OceanofPDF.com or z-lib.org, now counts as a sure match in 🔗 Connect your Drive files when the rest of its name is the book's title and author. And a corrections file in 🧰 Shelf care can now connect the files that were left to check, so they can be judged for you and connected with one press."]},
@@ -34736,10 +34737,10 @@ function castMerge(tiles,worldOf){
   return out;
 }
 function castAll(){
-  const m=new Map(),stars=settings.castStars||{},units=castUnits();
+  const m=new Map(),stars=settings.castStars||{},units=castUnits();   /* a star is a positive stamp, a star taken off a negative one: see STARS JOINED NAME BY NAME */
   units.forEach(u=>{(u.x.cast||[]).forEach(c=>{
     const key=c.n.trim().toLowerCase()+"|"+owlAuthorKey(u.author);
-    let t=m.get(key);if(!t){t={key,keys:[key],n:c.n,w:c.w,holders:[],color:atlasDot(u.en?{genres:entGenresOf(u.b,u.en)}:u.b),star:!!stars[key]};m.set(key,t);}
+    let t=m.get(key);if(!t){t={key,keys:[key],n:c.n,w:c.w,holders:[],color:atlasDot(u.en?{genres:entGenresOf(u.b,u.en)}:u.b),star:(+stars[key]||0)>0};m.set(key,t);}
     t.holders.push(Object.assign({},u,{cn:c.n}));});});
   return castMerge([...m.values()],castWorlds(units)).sort((a,c)=>(c.star-a.star)||(c.holders.length-a.holders.length)||a.n.localeCompare(c.n));
 }
@@ -34826,7 +34827,7 @@ document.addEventListener("click",async e=>{
   if(d.casttab!==undefined){castTab=d.casttab;castRefresh();return;}
   if(d.castopen!==undefined){castOpenKey=castOpenKey===d.castopen?"":d.castopen;castRefresh();return;}
   if(d.caststar!==undefined){const m={...(settings.castStars||{})},tile=castAll().find(x=>x.key===d.caststar),ks=tile?tile.keys:[d.caststar];
-    if(ks.some(k=>m[k]))ks.forEach(k=>delete m[k]);else m[d.caststar]=1;settings.castStars=m;saveSettings();castRefresh();return;}
+    const now=Date.now();if(ks.some(k=>(+m[k]||0)>0))ks.forEach(k=>{m[k]=-now;});else m[d.caststar]=now;settings.castStars=m;saveSettings();castRefresh();return;}
   if(d.castmore!==undefined){castShown+=CAST_PAGE;castRefresh();return;}
   /* back to the first ten; the wall's top comes into view, since the button that was pressed has gone from under the finger */
   if(d.castfold!==undefined){castShown=CAST_FIRST;castRefresh();const s=q("#secCast");if(s&&s.getBoundingClientRect().top<0)try{s.scrollIntoView({block:"start"});}catch(e){}return;}
@@ -89747,12 +89748,31 @@ function prefsNote(boot){
   if(ch)dbPut("meta",{k:"prefs",v:sharedPrefs}).then(()=>enqueue({kind:"meta",key:"prefs"})).catch(()=>{});
   return ch;
 }
+/* ┌─ STARS JOINED NAME BY NAME ────────────────────────────────────────────┐
+   │ A setting that follows you is taken whole from whichever device saved it │
+   │ last, and a device that saved more lately keeps its own: so a name       │
+   │ starred on the phone and another on the computer, each before the other  │
+   │ had caught up, lost one of the two stars. PREF_JOIN's settings are maps  │
+   │ joined key by key instead (prefJoin): each value a stamp, positive for   │
+   │ on and negative for taken off, the later of the two kept by its size;    │
+   │ an old plain 1 counts as the oldest star. A join that holds more than    │
+   │ the other device sent goes back up.                                      │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const PREF_JOIN=new Set(["castStars"]);
+const prefJoin=(a,b)=>{const out=Object.assign({},a||{});Object.entries(b||{}).forEach(([k,v])=>{const x=+v||0,y=+out[k]||0;if(!(k in out)||Math.abs(x)>Math.abs(y))out[k]=v;});return out;};
 function mergePrefs(rv){
   if(!rv||typeof rv!=="object"||!sharedPrefs)return false;
   let shown=false,kept=false,ours=false;
   const blanks=prefsBlanks(rv);
   for(const k of SHARED_PREFS){
     const r=rv[k],m=sharedPrefs[k];
+    if(PREF_JOIN.has(k)&&r&&typeof r==="object"&&r.v&&typeof r.v==="object"&&!Array.isArray(r.v)){
+      const mine=settings[k]&&typeof settings[k]==="object"?settings[k]:{},joined=prefJoin(mine,r.v),js=prefSig(joined);
+      if(js===prefSig(mine)&&js===prefSig(r.v))continue;
+      const back=js!==prefSig(r.v);
+      if(js!==prefSig(settings[k])){settings[k]=prefClone(joined);shown=true;}
+      sharedPrefs[k]={v:prefClone(joined),at:back?Date.now():Math.max(r.at||0,(m&&m.at)||0)};kept=true;if(back)ours=true;
+      continue;}
     if(!r||typeof r!=="object"||(m&&(r.at||0)<=(m.at||0)))continue;
     /* another device lost its record: what this one holds stands, and goes back up */
     if(blanks.includes(k)&&m&&m.v!=null){sharedPrefs[k]={v:m.v,at:Date.now()};kept=ours=true;continue;}
