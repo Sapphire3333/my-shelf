@@ -153,6 +153,16 @@ class File:
         self.changes.append(c)
         return c
 
+    def drive(self, book, f, story=None, why=""):
+        """A Drive file that IS this book or story (build 2026-11-29.8 on): f is a file of the
+        copy's Drive list, {id, name, size, mime, ...}. Written where Connect your Drive files'
+        Use it writes; `was` is the file the copy already had there, "" for none, so a book given
+        a file since the copy starts unticked."""
+        x = story if story is not None else book
+        was = str(((x.get("driveFile") or {}).get("name")) or "")
+        fo = {k: f.get(k) for k in ("id", "name", "size", "mime") if f.get(k) not in (None, "")}
+        return self._book("drive", book, story, {"file": fo, "was": was, "why": why}, keep=("was",))
+
     def series(self, target, series, num="", why="", sure=False, story=None):
         """target: an import row (a dict from shelf.rows) or a book. series "" = in no series."""
         is_row = target in self.shelf.rows
