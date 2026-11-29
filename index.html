@@ -18095,6 +18095,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-11-29.13",go:["tab:library"],lines:["<b>💚 What you like on Spotify, against your files.</b> In Library → 🎵 → 🎧 To Spotify, a new part reads your Liked Songs and checks each against your song files: how many you have, and a list of the ones you don't, to copy. Connect to Spotify once more to give it leave to read them; nothing on Spotify changes."]},
   {v:"2026-11-29.12",go:["tab:library"],lines:["<b>🎭 The fandom picture is easier to find.</b> Every fic's page with a fandom now has <b>🎭 Picture for the fandom</b> under its cover, not only a fic without one (a fic's own cover still comes first), and in the Library's ✍️ Fics tab grouped by fandom, each heading's button says <b>🖼 Fandom picture</b> where there's room. Choose any picture of your own: every fic in that fandom without a cover wears it."]},
   {v:"2026-11-29.11",go:["tab:insights"],lines:["<b>★ Stars on your cast stay on both devices.</b> A name starred on the phone and another on the computer could lose one star when the two caught up, because the whole list was taken from whichever saved last. Now the two lists are joined name by name, and a star you take off stays off."]},
   {v:"2026-11-29.10",go:["tab:insights"],lines:["<b>🪞 ✨ Read my shelf works again on a big shelf.</b> With so many books marked or written about, the question it sends Claude had grown past what the app's Claude function takes, so every read and every Try again failed with “the question is too long”. It now sends the books that say most about you first, your own words before a ♥ or a give-up and those before a mark alone, up to the limit, and tells Claude how many were left out."]},
@@ -41058,7 +41059,7 @@ document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.dataset&&d.datas
    │ found can be copied as a list. Not asked from a test copy.              │
    └──────────────────────────────────────────────────────────────────────────┘ */
 const SPF_KEY="myShelf-spotify",SPF_GAP=600,SPF_API="https://api.spotify.com/v1",SPF_AUTH="https://accounts.spotify.com";
-const SPF_SCOPES="playlist-modify-private playlist-modify-public user-library-modify";
+const SPF_SCOPES="playlist-modify-private playlist-modify-public user-library-modify user-library-read";
 const SPF={run:null,said:"",err:"",mem:null};
 let spfMatch=null;
 const spfRedirect=()=>location.origin+location.pathname.replace(/index\.html$/,"");
@@ -41085,7 +41086,7 @@ async function spfToken(body){
   const r=await fetch(SPF_AUTH+"/api/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(body)});
   const j=await r.json().catch(()=>({}));
   if(!r.ok||!j.access_token)throw new Error(j.error_description||j.error||"Spotify answered "+r.status);
-  const s=spfStore();Object.assign(s,{a:j.access_token,exp:Date.now()+((+j.expires_in||3600)-60)*1000},j.refresh_token?{r:j.refresh_token}:{});spfStore(s);return s;
+  const s=spfStore();Object.assign(s,{a:j.access_token,exp:Date.now()+((+j.expires_in||3600)-60)*1000},j.refresh_token?{r:j.refresh_token}:{},j.scope?{scope:String(j.scope)}:{});spfStore(s);return s;
 }
 async function spfArrive(o){
   history.replaceState(null,"",location.pathname+location.hash);
@@ -41255,6 +41256,57 @@ async function spfRun(pick,name,toList,toLiked){
     if(!e.inSend&&e.status!==429&&e.status!==403)try{await sendPl(true);await sendLk(true);}catch(e2){}}
   finally{spfMatchSave();SPF.last=R;SPF.run=null;spfPaint();}
 }
+/* ┌─ 💚 WHAT YOU LIKE ON SPOTIFY ─────────────────────────────────────────────┐
+   │ The panel's second half reads your Liked Songs (GET /me/tracks, fifty at │
+   │ a time, spfLikes) and checks each against your song files (spfLikesHeld): │
+   │ a file found for that Spotify song before (spfMatch) is it, else a file   │
+   │ whose title is the same by spfKey and whose artist agrees (a file with no │
+   │ artist by its title alone). What you like there and don't have as a file │
+   │ is listed, to copy. Reading needs user-library-read, asked for since      │
+   │ this was built: a connection made before has to be made once more, which  │
+   │ the token's own scope list (s.scope) tells. Nothing is changed on Spotify.│
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const spfCanRead=s=>/\buser-library-read\b/.test(String((s||{}).scope||""));
+async function spfLikes(onProg){
+  const out=[];let path="/me/tracks?limit=50";
+  while(path){
+    const j=await spfCall("GET",path);
+    (j.items||[]).forEach(it=>{const t=it&&it.track;if(t&&t.uri)out.push({uri:t.uri,name:String(t.name||""),artists:(t.artists||[]).map(a=>String(a&&a.name||"")).filter(Boolean)});});
+    if(onProg)onProg(out.length,+j.total||out.length);
+    path=j.next?String(j.next).replace(SPF_API,""):"";
+    if(path)await spfRest();
+  }
+  return out;
+}
+function spfLikesHeld(likes,pool){
+  const byUri=new Map();Object.entries(spfMatch||{}).forEach(([fid,v])=>{if(Array.isArray(v)&&v[1])byUri.set(v[1],fid);});
+  const idx=new Map();(pool||musicPool()).forEach(f=>{const nm=lyrNameOf(f),k=spfKey(nm.t);if(!k)return;(idx.get(k)||idx.set(k,[]).get(k)).push(spfKey(nm.a));});
+  const near=(a,b)=>a===b||(a.length>=3&&b.includes(a))||(b.length>=3&&a.includes(b));
+  return likes.map(x=>{
+    if(byUri.has(x.uri))return Object.assign({held:true},x);
+    const c=idx.get(spfKey(x.name))||[],ar=x.artists.map(spfKey).filter(Boolean);
+    return Object.assign({held:c.some(a=>!a||ar.some(r=>near(r,a)))},x);});
+}
+async function spfLikesRun(){
+  if(SPF.likes)return;
+  SPF.likes={n:0,t:0};SPF.likesR=null;spfPaint();
+  try{await spfMatchLoad();SPF.likesR=spfLikesHeld(await spfLikes((n,t)=>{SPF.likes={n,t};spfPaint();}));}
+  catch(e){SPF.err=e&&e.status===403?"Spotify wouldn't let My Shelf read your Liked Songs: press ▶ Connect to Spotify again and say yes on its page.":"Your Liked Songs couldn't be read: "+((e&&e.message)||"no answer");}
+  finally{SPF.likes=null;spfPaint();}
+}
+function spfLikesHtml(s){
+  const head=`<div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--line)"><b>💚 What you like on Spotify</b>
+    <div class="hint" style="margin:3px 0 8px">Your Liked Songs, checked against your song files: what you like there and don't have as a file yet. Nothing changes on Spotify.</div>`;
+  if(!spfCanRead(s))return head+`<div class="hint" style="margin:0 0 6px">Reading them needs one more yes on Spotify's page.</div><button class="btn" data-sp="connect">▶ Connect to Spotify again</button></div>`;
+  if(SPF.likes)return head+`<div class="sprun">Reading your Liked Songs… ${SPF.likes.n.toLocaleString()}${SPF.likes.t?" of "+SPF.likes.t.toLocaleString():""}</div></div>`;
+  const R=SPF.likesR;
+  if(!R)return head+`<button class="btn pri" data-sp="likes">💚 Read my Liked Songs</button></div>`;
+  const miss=R.filter(x=>!x.held);
+  return head+`<div class="sprun"><b>${R.length.toLocaleString()}</b> liked on Spotify · <b>${(R.length-miss.length).toLocaleString()}</b> you have as a file · <b>${miss.length.toLocaleString()}</b> you don't</div>
+    ${miss.length?`<ol class="splikes" style="margin:6px 0 0;padding-left:1.4em;max-height:320px;overflow:auto;font-size:14px">${miss.slice(0,300).map(x=>`<li>${esc(x.name)}<span class="meta" style="display:inline"> — ${esc(x.artists.join(", "))}</span></li>`).join("")}</ol>
+      ${miss.length>300?`<div class="hint" style="margin:4px 0 0">The first 300 shown; the copy holds all ${miss.length.toLocaleString()}.</div>`:""}`:""}
+    <div class="hrow2" style="gap:6px;margin-top:8px;flex-wrap:wrap">${miss.length?`<button class="btn smallbtn" data-sp="copylikes">⧉ Copy the ${miss.length.toLocaleString()} you don't have</button>`:""}<button class="btn smallbtn" data-sp="likes">↻ Read them again</button></div></div>`;
+}
 function spfPanelHtml(){
   const s=spfStore(),R=SPF.run||SPF.last,said=SPF.said?`<div class="hint" style="margin:6px 0">${esc(SPF.said)}</div>`:"",err=SPF.err?`<div class="hint" style="margin:6px 0;color:#b91c1c">⚠ ${esc(SPF.err)}</div>`:"";
   const head=`<div class="hrow2" style="margin-bottom:6px"><b class="serif" style="font-size:17px">🎧 Your songs on Spotify</b><button class="btn" data-sp="x" style="margin-left:auto;padding:4px 10px">Close</button></div>`;
@@ -41287,7 +41339,7 @@ function spfPanelHtml(){
     <input class="field" id="spfName" value="${esc((s.pl&&s.pl.name)||"My Shelf songs")}" maxlength="100" style="width:100%;box-sizing:border-box">${plWas}
     <label class="hrow2" style="gap:6px;margin:8px 0 0;align-items:center"><input type="checkbox" id="spfList" checked> Make the playlist (private)</label>
     <label class="hrow2" style="gap:6px;margin:4px 0 0;align-items:center"><input type="checkbox" id="spfLiked"> Put them in my Liked Songs too</label>
-    <div class="hrow2" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn pri" data-sp="go"${SPF.run?" disabled":""}>▶ Find them on Spotify</button><button class="btn smallbtn" data-sp="out">Disconnect</button></div>${prog}`;
+    <div class="hrow2" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn pri" data-sp="go"${SPF.run?" disabled":""}>▶ Find them on Spotify</button><button class="btn smallbtn" data-sp="out">Disconnect</button></div>${prog}${spfLikesHtml(s)}`;
 }
 /* what has gone into Spotify so far, with the playlist's link from its first song */
 function spfSentHtml(R){
@@ -41327,6 +41379,8 @@ function spfOpen(){
     if(a==="out"){spfStore({cid:s.cid});SPF.said="Disconnected; Spotify keeps what was made.";spfPaint();return;}
     if(a==="stop"){if(SPF.run)SPF.run.stop=true;return;}
     if(a==="copymiss"){const R=SPF.last;if(R)try{await navigator.clipboard.writeText(R.miss.join("\n"));t.textContent="✓ Copied";}catch(er){}return;}
+    if(a==="likes"){SPF.err="";spfLikesRun();return;}
+    if(a==="copylikes"){const L=(SPF.likesR||[]).filter(x=>!x.held);try{await navigator.clipboard.writeText(L.map(x=>x.name+" — "+x.artists.join(", ")).join("\n"));t.textContent="✓ Copied";}catch(er){}return;}
     if(a==="go"){SPF.said="";SPF.err="";spfRun(q("#spfPick",d).value,q("#spfName",d).value,q("#spfList",d).checked,q("#spfLiked",d).checked);}
   });
 }
