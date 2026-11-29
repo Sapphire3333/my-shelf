@@ -153,13 +153,15 @@ class File:
         self.changes.append(c)
         return c
 
-    def drive(self, book, f, story=None, why=""):
+    def drive(self, book, f, story=None, why="", none=None):
         """A Drive file that IS this book or story (build 2026-11-29.8 on): f is a file of the
         copy's Drive list, {id, name, size, mime, ...}. Written where Connect your Drive files'
         Use it writes; `was` is the file the copy already had there, "" for none, so a book given
         a file since the copy starts unticked."""
         x = story if story is not None else book
         was = str(((x.get("driveFile") or {}).get("name")) or "")
+        if none is not None:  # none of these: the ids of the files it was offered (build 2026-11-29.9 on)
+            return self._book("drive", book, story, {"none": [str(i) for i in none], "was": was, "why": why}, keep=("was",))
         fo = {k: f.get(k) for k in ("id", "name", "size", "mime") if f.get(k) not in (None, "")}
         return self._book("drive", book, story, {"file": fo, "was": was, "why": why}, keep=("was",))
 
