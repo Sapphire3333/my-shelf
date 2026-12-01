@@ -18159,6 +18159,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-01.8",go:["set:backups:#rdAheadMb"],lines:["<b>📥 What you're reading opens with no signal.</b> A book or story you're reading from your Google Drive used to stay on a device only once you had opened it there, so one marked Reading now on the computer, or never opened on the phone, wouldn't open on the phone with no signal. Now, while the app is open and signed in to Drive, each device fetches everything you're reading ahead, whatever its size, without opening it. A line at the top of Today says when something isn't here yet, with <b>☁ Fetch them now</b>, and once when all of it has arrived. The room it may take is yours to set, on each device: ⚙ Settings → Backups and room → Books to read here → <b>📥 What you're reading, fetched ahead</b> (500 MB to begin with). The first time, a big file may hold the screen still for a moment while it is made ready, as opening it does."]},
   {v:"2026-12-01.7",go:["set:trouble:#setUsage"],lines:["<b>📊 The count of how you use the app sees the reader, and real visits.</b> ⚙ Settings → If something is wrong → How you use the app now has a row of its own for <b>📖 Reader</b>: the time you spend reading in the app, and how often you open it, where before it went to the screen underneath. Coming back from another tab or app no longer counts as opening a screen again, and the minutes just before you switch away are counted now; they were being dropped. The times opened before today stay too high, and the card says from which day they are true. Buttons in the reader are counted like any other, a chapter, a highlight or a bookmark by its kind and never by its words."]},
   {v:"2026-12-01.6",go:["tab:overview"],lines:["<b>✨ One Insights card on Today.</b> Under what you're reading, Today now shows one small card from ✨ Insights, a different one each day: Time read, By decade, Print, ebook, audio, Read in, or Who sends you books, whichever have something to say. <b>✕ Not this one again</b> keeps a card off Today on this device and brings the next one; <b>✨ All of Insights</b> goes there.","<b>🏅 Medals on the phone's bar.</b> On a phone, the bar at the foot now reads Today, Library, Challenges, Medals and ⋯ More; 🔍 Search is the first thing in ⋯ More.","<b>Lighter strips and menus.</b> In a book's ✎ Edit, the align buttons, the highlighter's colour and the text colours wait behind <b>Aa ▾</b> at the end of the strip. The scrapbook's strip shows its colours only while ✏️ Draw is on. <b>＋ Add book</b> opens on ✎ Fill it in myself, with the other five ways under <b>▸ More ways to add</b>. Nothing is gone; each is one press further."]},
   {v:"2026-12-01.5",go:["tab:library"],lines:["<b>⇅ Reorder opens on the one-press orders.</b> In a collection's ✎ Edit, ⇅ Reorder… now starts with <b>One press</b>: <b>🔢 By the number in the title</b> (where the titles' numbers run out of order), <b>📙 Hardcover's order</b> and <b>✨ Claude's order</b>. Each numbers every story below at once, with a line saying what it did; change any you like, then Save this order. Tapping them one by one is still there, under them. 🔢 used to stand outside the panel beside ⇅ Reorder; it lives inside now."]},
@@ -46599,6 +46600,7 @@ function rdOpenBegin(rk,title,file){
    │ the file as it was when saved: nothing checks Drive for a newer one until │
    │ it is forgotten.                                                          │
    └──────────────────────────────────────────────────────────────────────────┘ */
+/* …and a wanted one is fetched here before it is ever opened: see WHAT YOU ARE READING, FETCHED AHEAD */
 const drvCopyHolder=key=>{const [bid,eid]=String(key).slice(6).split("|"),b=books.find(x=>x.id===bid),en=b&&eid?(b.entries||[]).find(x=>x.id===eid):null;return {bid,eid,b,en,loose:bid.startsWith("drv:")};};
 const drvCopyLive=key=>{const {eid,b,en}=drvCopyHolder(key);return !!(eid?(en&&en.driveFile&&fileWanted(b,en)):(b&&b.driveFile&&fileWanted(b,null)));};
 async function drvRecentPrune(){
@@ -46656,6 +46658,126 @@ async function rdPinWire(s,rk,df,raw,reading){
     }catch(er){say("📌 It couldn't be kept. The device's storage may be full.");}
     bt.disabled=false;};
 }
+/* ┌─ WHAT YOU ARE READING, FETCHED AHEAD ───────────────────────────────────┐
+   │ drvHtml keeps a Reading now file here at any size, but only once it has │
+   │ been OPENED here: a story marked Reading now on the computer, or one not │
+   │ yet opened on the phone, had no copy on the phone and would not open     │
+   │ with no signal. rdAheadTick fetches every unit this device holds a file  │
+   │ for (fileWanted: Reading now, a volume or a collection part-way) that    │
+   │ has a Drive file, through drvHtml itself, so it is the same download and │
+   │ the same __drv| record an opening makes. One at a time, RD_AHEAD_GAP     │
+   │ apart, only while the app is open, online and already signed in to     │
+   │ Drive: it never puts up a Google window nobody asked for (☁ Fetch them  │
+   │ now, on Today's line, is the press that may). settings.rdAheadMb is the  │
+   │ room they may take together on this device (0 is off, RD_AHEAD_DEF when │
+   │ unset): one that would pass it waits. A PDF or comic over RD_PDF_KEEP    │
+   │ could never be kept, so it is not fetched. A finished one stops being   │
+   │ wanted, and drvRecentPrune lets it go as before. #rdAheadLine on Today  │
+   │ (rdAheadLineInner) says how many are here and how big, what is on its   │
+   │ way and what waits — and is also how to tell, from a phone, whether a   │
+   │ story will open on the train.                                            │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const RD_AHEAD_DEF=500,RD_AHEAD_GAP=1500,RD_AHEAD_RETRY=36e5;
+const rdAheadMb=()=>{const v=settings.rdAheadMb;return v===0||v==="0"?0:+v>0?+v:RD_AHEAD_DEF;};
+/* doneAt: when the last of them arrived on this visit. The line stands at the top of Today
+   while something is missing or on its way, and for RD_AHEAD_SAY after the last arrived;
+   with everything here and nothing new, it says nothing */
+const RD_AHEAD_SAY=12*36e5;
+const RDA={units:[],kept:new Map(),now:null,fail:new Map(),t:0,busy:false,doneAt:0};
+/* every unit with a file this device holds, keyed as openReader keys it */
+function rdAheadUnits(){
+  const out=[],seen=new Set();
+  const add=(rk,df,b,hold,title)=>{if(seen.has(rk)||!df||!df.id)return;seen.add(rk);out.push({rk,df,bid:b.id,hid:hold?hold.id:"",title:title||"Untitled"});};
+  for(const b of books){
+    if(!b||b._story)continue;
+    /* the book's own file, or a collection's: openReader(id) reads it through rdLoad, as rk = the book */
+    if(b.driveFile&&!rdFileOf(b)&&fileWanted(b,null))add(b.id,b.driveFile,b,null,b.title);
+    for(const en of (b.entries||[])){
+      const h=entFileHolder(b,en);if(!h)continue;
+      const sh=entShares(b,en),hold=sh.length>1?sh[0]:h;
+      if(hold.driveFile&&fileWanted(b,hold))add(b.id+"|"+hold.id,hold.driveFile,b,hold,en.title);
+    }
+  }
+  return out;
+}
+const rdAheadSize=r=>(r&&r.pdf?r.pdf.size:0)||String((r&&r.data)||"").length;
+const rdAheadTooBig=df=>(+df.size||0)>RD_PDF_KEEP&&/\.(pdf|cbz)$/i.test(df.name||"");
+/* which are here already: read off the images store, never guessed */
+async function rdAheadScan(){
+  const units=rdAheadUnits(),kept=new Map();
+  for(const u of units){try{const r=await dbGet("images",drvKey(u.rk));if(r&&r.v===u.df.id&&(r.data||r.pdf))kept.set(u.rk,rdAheadSize(r));}catch(e){}}
+  RDA.units=units;RDA.kept=kept;
+  return units;
+}
+const rdAheadCan=()=>!!(driveReady()&&drvTok&&Date.now()<drvExp-60000&&navigator.onLine!==false);
+function rdAheadSoon(ms){if(TEST_RUN)return;clearTimeout(RDA.t);RDA.t=setTimeout(()=>{rdAheadTick().catch(()=>{});},ms||2000);}
+async function rdAheadTick(){
+  if(RDA.busy)return;RDA.busy=true;let got=0;
+  try{
+    await rdAheadScan();rdAheadPaint();
+    const cap=rdAheadMb()*1024*1024;if(!cap)return;
+    let used=[...RDA.kept.values()].reduce((a,c)=>a+c,0);
+    for(const u of RDA.units){
+      if(RDA.kept.has(u.rk)||rdAheadTooBig(u.df))continue;
+      const f=RDA.fail.get(u.rk);if(f&&Date.now()-f.at<RD_AHEAD_RETRY)continue;
+      if(used+(+u.df.size||0)>cap)continue;
+      if(!rdAheadCan())break;
+      if(rdState&&rdState.rk===u.rk)continue;   /* open in the reader: its own opening keeps it */
+      RDA.now={rk:u.rk,title:u.title,got:0,total:+u.df.size||0};rdAheadPaint();
+      const still=()=>{const n=books.find(x=>x.id===u.bid),e=n&&u.hid?(n.entries||[]).find(y=>y.id===u.hid):n;return !!(e&&e.driveFile&&e.driveFile.id===u.df.id);};
+      try{await drvHtml(u.rk,u.df,{onProg:(say,pct)=>{if(RDA.now&&pct!=null){RDA.now.pct=pct;rdAheadPaint();}}},{still,reading:()=>true});}
+      catch(e){RDA.fail.set(u.rk,{at:Date.now(),why:(e&&e.message)||"no answer"});}
+      /* what drvHtml left in memory for a reader that is not open on it */
+      if(!(rdState&&rdState.rk===u.rk)){rdCache.delete(u.rk);rdCacheDrv.delete(u.rk);rdPdf.delete(u.rk);}
+      RDA.now=null;
+      let r=null;try{r=await dbGet("images",drvKey(u.rk));}catch(e){}
+      if(r&&r.v===u.df.id){RDA.kept.set(u.rk,rdAheadSize(r));used+=rdAheadSize(r);RDA.fail.delete(u.rk);sizeReport=null;got++;}
+      else if(!RDA.fail.has(u.rk))RDA.fail.set(u.rk,{at:Date.now(),why:"it couldn't be kept here: the device may be full"});
+      rdAheadPaint();
+      await new Promise(res=>setTimeout(res,TEST_RUN?30:RD_AHEAD_GAP));
+    }
+  }finally{RDA.busy=false;RDA.now=null;
+    if(got&&RDA.units.every(u=>RDA.kept.has(u.rk)))RDA.doneAt=Date.now();
+    rdAheadPaint();}
+}
+/* Today asks for a look a moment after it is drawn; the line itself never schedules
+   one, or every repaint at the end of a look would start the next */
+function rdAheadToday(){rdAheadSoon(4000);return rdAheadLineInner();}
+function rdAheadLineInner(){
+  const U=RDA.units;if(!U.length||!rdAheadMb()||!driveReady())return "";
+  const here=U.filter(u=>RDA.kept.has(u.rk)),mb=[...RDA.kept.values()].reduce((a,c)=>a+c,0);
+  const left=U.filter(u=>!RDA.kept.has(u.rk)),big=left.filter(u=>rdAheadTooBig(u.df));
+  const failed=left.filter(u=>RDA.fail.has(u.rk));
+  const cap=rdAheadMb()*1024*1024;let used=mb;
+  const wait=left.filter(u=>{if(rdAheadTooBig(u.df)||RDA.fail.has(u.rk))return false;if(used+(+u.df.size||0)>cap)return true;used+=+u.df.size||0;return false;});
+  const n=U.length,files=k=>`${k.toLocaleString()} file${k===1?"":"s"}`;
+  let say,btn="";
+  if(RDA.now){const p=RDA.now.pct;say=`📥 Fetching what you're reading onto this device: ${here.length} of ${n} here, now <b>${esc(RDA.now.title)}</b>${p!=null?` (${Math.round(p)}%)`:""}…`;}
+  else if(!left.length){if(!(RDA.doneAt&&Date.now()-RDA.doneAt<RD_AHEAD_SAY))return "";
+    say=`📥 <b>What you're reading is on this device now</b>: ${files(n)}, ${fmtBytes(mb)}. ${n===1?"It opens":"They open"} with no signal.`;}
+  else{
+    say=!here.length?`📥 <b>None of the ${files(n)}</b> you're reading ${n===1?"is":"are"} on this device yet: ${n===1?"it opens":"they open"} only with a signal.`
+      :`📥 <b>${here.length} of the ${files(n)}</b> you're reading ${here.length===1?"is":"are"} on this device (${fmtBytes(mb)}); ${left.length===1?"the other opens":"the others open"} only with a signal.`;
+    const bits=[];
+    if(wait.length)bits.push(`${files(wait.length)} would pass the ${rdAheadMb().toLocaleString()} MB you set for this`);
+    if(big.length)bits.push(`${files(big.length)} ${big.length===1?"is":"are"} over ${fmtBytes(RD_PDF_KEEP)}, too big to keep`);
+    if(failed.length)bits.push(`${files(failed.length)} couldn't be fetched (${esc(RDA.fail.get(failed[0].rk).why)})`);
+    if(bits.length)say+=` ${bits.join("; ")}.`;
+    const can=left.length-wait.length-big.length-failed.length;
+    if(can>0)btn=navigator.onLine===false?`<span class="hint" style="margin:0">You're offline now.</span>`:`<button class="btn smallbtn" data-rdahead>☁ Fetch ${can===1?"it":"them"} now</button>`;
+    if(wait.length)btn+=`<button class="btn smallbtn" data-rdaheadset>⚙ Room</button>`;
+  }
+  return `<div class="snap" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;padding:6px 10px"><span style="flex:1 1 160px;min-width:0;overflow-wrap:anywhere">${say}</span>${btn}</div>`;
+}
+function rdAheadPaint(){const el=q("#rdAheadLine");if(!el)return;const h=rdAheadLineInner();if(el.innerHTML!==h)el.innerHTML=h;}
+document.addEventListener("click",async e=>{
+  if(e.target.closest&&e.target.closest("[data-rdaheadset]")){e.preventDefault();goTo("set:backups:#rdAheadMb");return;}
+  const b=e.target.closest&&e.target.closest("[data-rdahead]");if(!b)return;e.preventDefault();b.disabled=true;
+  /* a press: Google's window may open here, and nowhere else in this */
+  try{await drvToken();}catch(er){b.disabled=false;alert("Google Drive didn't let the app in: "+((er&&er.message)||"no answer")+".");return;}
+  RDA.fail.clear();rdAheadTick().catch(()=>{});});
+window.addEventListener("online",()=>rdAheadSoon(5000));
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")rdAheadSoon(5000);});
 /* ┌─ PDFS, PAGE BY PAGE AS PRINTED ─────────────────────────────────────────┐
    │ A PDF has no text to pour into the page: it is drawn as printed, one     │
    │ page at a time (⇆ Pages, the default) or stacked (⇅ Scroll), by PDF.js    │
@@ -69402,6 +69524,7 @@ function setItems(){
     I("backups","Export","#expBtn","export",{fixed:true,noMark:true,words:"safe lost save copy download file csv goodreads spreadsheet move"}),
     I("backups","Storage","#setRoom .heading","storage",{fixed:true,noMark:true,words:"room space full memory megabytes big"}),
     I("backups","Books to read here","#secBookFiles .heading","files",{fixed:true,noMark:true,words:"files forget room space pdf epub"}),
+    I("backups","What you're reading, fetched ahead","#rdAheadMb","rdAheadMb",{now:rdAheadMb,def:RD_AHEAD_DEF,say:v=>v?"Up to "+v+" MB":"Off",words:"offline signal no signal no internet plane train underground download ahead fetch phone reading epub pdf drive room"}),
     I("devices","Signed in","#setDevice .heading","sign",{fixed:true,noMark:true,words:"account sign out log in sync save phone computer cloud"}),
     I("devices","Google Drive","#secDrive .heading","drive",{now:()=>(settings.drive&&settings.drive.folder&&settings.drive.folder.name)||"",def:"",say:v=>v||"No folder",words:"folder files"}),
     I("devices","An evening nudge","#secNudge .heading","nudge",{now:nudgeOn,def:false,say:v=>v?"At "+nudgeHm(nudgeAt()):"Off",words:"reminder notification remind push phone"}),
@@ -69905,6 +70028,10 @@ function renderSettings(){
     </div>
     <div class="sec" id="secBookFiles">
       <div class="heading"><h2 class="serif">Books to read here</h2></div>
+      ${driveReady()?`<div class="hcard" style="margin:0 0 8px"><div class="hrow2" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <label for="rdAheadMb" style="min-width:0"><b>📥 What you're reading, fetched ahead</b></label>
+          <select id="rdAheadMb" class="btn" style="padding:4px 8px">${[0,100,250,500,1000,2000].map(v=>`<option value="${v}"${rdAheadMb()===v?" selected":""}>${v?"Up to "+(v>=1000?v/1000+" GB":v+" MB"):"Off"}</option>`).join("")}</select></div>
+        <div class="hint" style="margin:6px 0 0">What you're reading from your Drive is fetched onto this device while the app is open, so it opens with no signal. This is the room it may take; a file that would pass it waits.</div></div>`:""}
       <div class="hcard" id="bfCard"><span class="none">Checking…</span></div>
     </div>
     ${drvCardHtml()}
@@ -70015,6 +70142,7 @@ function wireSettings(m){
   {const i=q("#impBtn",m);if(i)i.onclick=()=>q("#importFile").click();}
   {const a=q("#autoBk",m);if(a)a.onchange=e=>{settings.autoBackup=e.target.checked;saveSettings();};}
   {const k=q("#keepN",m);if(k)k.onchange=async e=>{settings.keepAuto=+e.target.value;saveSettings();await pruneSnapshots();refreshSnaps();};}
+  {const a=q("#rdAheadMb",m);if(a)a.onchange=e=>{settings.rdAheadMb=+e.target.value;saveSettings();rdAheadSoon(1500);};}   /* see WHAT YOU ARE READING, FETCHED AHEAD */
   {const bn=q("#bkNow",m);if(bn)bn.onclick=async()=>{
     const b=q("#bkNow");b.disabled=true;b.textContent="Backing up…";
     try{await makeSnapshot(false);}catch(e){alert("Couldn't make a backup — storage may be full.");}
@@ -70645,6 +70773,7 @@ async function renderHub(part){
     <div id="nxToday">${nxTodayInner()}</div>
     <div id="drvNewLine">${today?drvNewLineInner():""}</div>
     <div id="bkDrvLine">${today?bkDrvLineInner():""}</div>
+    <div id="rdAheadLine">${today?(()=>{try{return rdAheadToday();}catch(e){return "";}})():""}</div>
     <div data-ttabpane="reading"${tt==="reading"?"":" hidden"}>
     ${readingNowHtml}
     ${today?(()=>{try{return insTodayHtml();}catch(e){return "";}})():""}
