@@ -14854,6 +14854,8 @@ async function bootSweep(){
   try{const us=await dbGet("meta","usage");
     usage=(us&&us.v&&us.v.byView)?us.v:{since:Date.now(),byView:{},days:{}};
   }catch(e){usage={since:Date.now(),byView:{},days:{}};}
+  /* the day visits began to be real ones — see A VISIT IS A SCREEN YOU WENT TO */
+  if(!usage.visitsFrom)usage.visitsFrom=Date.now();
   await loadAvatar();   /* before the first paint, or the badge draws the owl and then swaps */
   await loadDragon();
   usageWeed();
@@ -18157,6 +18159,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-01.7",go:["set:trouble:#setUsage"],lines:["<b>📊 The count of how you use the app sees the reader, and real visits.</b> ⚙ Settings → If something is wrong → How you use the app now has a row of its own for <b>📖 Reader</b>: the time you spend reading in the app, and how often you open it, where before it went to the screen underneath. Coming back from another tab or app no longer counts as opening a screen again, and the minutes just before you switch away are counted now; they were being dropped. The times opened before today stay too high, and the card says from which day they are true. Buttons in the reader are counted like any other, a chapter, a highlight or a bookmark by its kind and never by its words."]},
   {v:"2026-12-01.6",go:["tab:overview"],lines:["<b>✨ One Insights card on Today.</b> Under what you're reading, Today now shows one small card from ✨ Insights, a different one each day: Time read, By decade, Print, ebook, audio, Read in, or Who sends you books, whichever have something to say. <b>✕ Not this one again</b> keeps a card off Today on this device and brings the next one; <b>✨ All of Insights</b> goes there.","<b>🏅 Medals on the phone's bar.</b> On a phone, the bar at the foot now reads Today, Library, Challenges, Medals and ⋯ More; 🔍 Search is the first thing in ⋯ More.","<b>Lighter strips and menus.</b> In a book's ✎ Edit, the align buttons, the highlighter's colour and the text colours wait behind <b>Aa ▾</b> at the end of the strip. The scrapbook's strip shows its colours only while ✏️ Draw is on. <b>＋ Add book</b> opens on ✎ Fill it in myself, with the other five ways under <b>▸ More ways to add</b>. Nothing is gone; each is one press further."]},
   {v:"2026-12-01.5",go:["tab:library"],lines:["<b>⇅ Reorder opens on the one-press orders.</b> In a collection's ✎ Edit, ⇅ Reorder… now starts with <b>One press</b>: <b>🔢 By the number in the title</b> (where the titles' numbers run out of order), <b>📙 Hardcover's order</b> and <b>✨ Claude's order</b>. Each numbers every story below at once, with a line saying what it did; change any you like, then Save this order. Tapping them one by one is still there, under them. 🔢 used to stand outside the panel beside ⇅ Reorder; it lives inside now."]},
   {v:"2026-12-01.4",go:["tab:library"],lines:["<b>📋 Story covers in a run.</b> In a collection's ✎ Edit, once you paste a cover onto a story with <b>📋 Cover</b>, the next story without one is ringed and brought into view, and a bar at the foot of the screen names it. Copy its cover in another tab, come back and press <b>Ctrl+V</b>: it lands on that story, and the run moves on to the next. No Paste bubble to press each time. <b>Skip ›</b> passes one by, <b>✕ Stop</b> ends the run, and <b>🔎 Look them all up</b> hands the rest to Fill in the blanks, which looks every story up online at once. On a phone, <b>📋 Paste</b> in the bar does what Ctrl+V does."]},
@@ -21972,11 +21975,35 @@ function histNote(id,before,after,forced){
    Per screen: time in front of it and times opened, counted from the day
    this build first ran, per device, saved quietly. One stretch is capped at
    half an hour, so a tab left standing overnight cannot claim the night. */
-let usage=null,useView=null,useT0=0,usageTimer=0;
-function useTick(newView){
+/* ┌─ A VISIT IS A SCREEN YOU WENT TO ────────────────────────────────────────┐
+   │ Three faults, measured on a stand-in shelf before they were mended:      │
+   │ 1. Coming back from another browser tab counted as opening the screen    │
+   │    again: the hide set useView to null and the return set it back, so    │
+   │    `n` went up — "book pages opened" read thousands for what was tab     │
+   │    switching. A return to the screen that was showing when the tab hid   │
+   │    (useHid) is no visit now.                                             │
+   │ 2. The stretch BEFORE a hide was never counted. The browser marks the    │
+   │    page hidden before it says so, so the hide's own tick always saw      │
+   │    "hidden" and dropped the seconds: five seconds on the Library and a   │
+   │    switch to another tab added nothing. useTick(null,"hide") counts it.  │
+   │ 3. A screen drawn while the tab was hidden (a sync, a timer) put the     │
+   │    screen back in front of the counter with nobody looking, counted a    │
+   │    visit, and the return then claimed the time spent elsewhere. While    │
+   │    hidden, nothing is on screen.                                         │
+   │ And the reader stands over whatever screen opened it, so while it is     │
+   │ open it IS the screen: "reader" (useOnScreen). openReader counts it,     │
+   │ closeReader goes "back" to the screen beneath without calling that a     │
+   │ visit; a quiet close (another file opening in its place) changes         │
+   │ nothing. usage.visitsFrom is the day this counting began on the device:  │
+   │ visits before it are inflated, and the minutes before it are short of    │
+   │ every stretch that ended in a hide.                                      │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+let usage=null,useView=null,useT0=0,usageTimer=0,useHid=null;
+function useOnScreen(v){try{if(v&&rdState)return "reader";}catch(e){}return v;}
+function useTick(newView,how){
   if(!usage)return;
   const now=Date.now();
-  if(useView&&useT0&&document.visibilityState!=="hidden"){
+  if(useView&&useT0&&(how==="hide"||document.visibilityState!=="hidden")){
     const s=Math.min(1800,Math.round((now-useT0)/1000));
     if(s>0){
       const v=usage.byView[useView]=usage.byView[useView]||{s:0,n:0};
@@ -21990,14 +22017,23 @@ function useTick(newView){
       usage.hours[at.getHours()]+=s;usage.wdays[at.getDay()]+=s;
     }
   }
+  if(how==="hide"){if(useView)useHid=useView;newView=null;}
+  else if(newView!==undefined){
+    newView=useOnScreen(newView);
+    if(document.visibilityState==="hidden")newView=null;   /* see A VISIT IS A SCREEN YOU WENT TO, 3 */
+  }
   if(newView!==undefined&&newView!==useView){
-    if(newView){const v=usage.byView[newView]=usage.byView[newView]||{s:0,n:0};v.n++;}
+    const again=!useView&&newView===useHid;   /* back from another tab to the same screen */
+    if(newView&&!again&&how!=="back"){const v=usage.byView[newView]=usage.byView[newView]||{s:0,n:0};v.n++;}
     useView=newView;
   }
+  if(useView)useHid=null;
   useT0=now;
   scheduleSeen();
   clearTimeout(usageTimer);
-  usageTimer=setTimeout(()=>{dbPut("meta",{k:"usage",v:usage}).catch(()=>{});digestSave();},2000);
+  const put=()=>{dbPut("meta",{k:"usage",v:usage}).catch(()=>{});digestSave();};
+  /* a phone may never wake a hidden page again, so what the hide counted is written at once */
+  if(how==="hide")put();else usageTimer=setTimeout(put,2000);
 }
 /* ---- what you press ----
    The tabs say where the time goes; this says which controls actually get
@@ -22186,8 +22222,25 @@ function usageWeed(){
 const PRESS_GENERIC=[[/^(Next|Previous) on (the shelf|the results|Today)\b.*$/,"$1 on $2"],
   [/^Everything on your shelf by .*$/,"Everything on your shelf by this author"],[/^Go to \. .*$/,"Go to a story"]];
 const pressGeneric=s=>{for(const [re,to] of PRESS_GENERIC)if(re.test(s))return s.replace(re,to);return s;};
+/* ---- THE READER'S ROWS ARE THE BOOK'S OWN WORDS ----
+   Every row in the reader's ☰ panel that lists the book itself — a chapter
+   head read off the file, a highlighted line, a bookmark's place, a word
+   found, a word looked up, a quote in the notebook — wears .rdtocch, and its
+   text is the book's: no list of titles can catch a chapter head that lives
+   only in a file. Such a row counts under what KIND of row it is, and the
+   ▸ Next button at the end of a story under what it does, never under the
+   title it names. */
+const RD_ROW_LOG={rdh:"☰ Go to a chapter",rdo:"☰ Go to a chapter",rdmk:"☰ Go to a highlight",rdbm:"🔖 Go to a bookmark",
+  rdfhit:"🔎 Go to a word found",rdwdgo:"📖 Go to a word looked up",nbquote:"📓 Go to a quote in the notebook"};
+function pressReader(el){
+  if(el.id==="rdNext")return /^\s*✓/.test(el.textContent||"")?"✓ Finish, then the next story":"Next: the next story";
+  if(!el.classList||!el.classList.contains("rdtocch"))return null;
+  for(const k in el.dataset)if(RD_ROW_LOG[k])return RD_ROW_LOG[k];
+  return "";
+}
 function pressLabel(el){
   if(el.closest&&el.closest("[data-nolog]"))return "";
+  {const r=pressReader(el);if(r!==null)return r;}
   const tip=pressGeneric(pressStrip(el.getAttribute("title")||el.getAttribute("aria-label")||""));
   let s=pressGeneric(pressStrip(el.textContent));
   if(s.length<2||madeOfShelf(s))s=tip;
@@ -22230,7 +22283,7 @@ function scheduleSeen(){
   },900);
 }
 document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState==="hidden")useTick(null);
+  if(document.visibilityState==="hidden")useTick(null,"hide");
   else useTick(typeof view==="string"?view:null);
 });
 /* ┌─ EVERY CHANGE TO A BOOK COMES THROUGH HERE ──────────────────────────────┐
@@ -44911,6 +44964,8 @@ async function rdNextGo(s){
     const mut=bk=>{if(en){const e=(bk.entries||[]).find(y=>y.id===en);if(!e)return false;markEntStatus(bk,e,"finished");}else markStatus(bk,"finished");return true;};
     try{if(view==="book"&&cur&&cur.id===id)await quickEdit(mut);else await shelfMut(id,mut);}catch(e){}}
   await openReader(n.id,n.en||"");
+  /* the next one didn't open: the reader is closed after all, and the counter is told so */
+  if(!rdState)try{useTick(typeof view==="string"?view:null,"back");}catch(e){}
 }
 /* ┌─ WORDS YOU LOOKED UP ───────────────────────────────────────────────────┐
    │ In the reader, a selection of one to three words offers 📖 What does  │
@@ -46499,6 +46554,9 @@ function closeReader(quiet,fromBack){
   if(s.pdf)try{s.pdf.doc.destroy();}catch(e){}
   rdFindClear();
   s.el.remove();document.documentElement.classList.remove("rdopen");rdState=null;
+  /* the screen beneath is in front again, which is no new visit to it; a quiet close
+     is another file about to open in its place — see A VISIT IS A SCREEN YOU WENT TO */
+  if(!quiet)try{useTick(typeof view==="string"?view:null,"back");}catch(e){}
 }
 /* ┌─ ONE FILE OPENING AT A TIME ────────────────────────────────────────────┐
    │ A Drive file can take a while to arrive, and nothing showed for it: a    │
@@ -47692,6 +47750,7 @@ async function openReader(id,enId,loose,goMark,look){
   const f0=atEnd?placeShortOfEnd(mk,bmk,endAt):doneHere?0:fKept;
   const c0=isPdf||atEnd||doneHere||look?null:loose?((settings.drvPos||{})[loose.id]||{}).c:(x.readPos&&!posOld?x.readPos.c:null);
   const s=rdState={id,picFile:hlKey,en:hold?hold.id:"",tale:asked?asked.id:"",shared:shares.length>1?{ids:shares.map(e=>e.id),asked:asked.id,fresh:!(x.readPos&&!posOld)}:null,loose:loose||null,look,rk,mode,el,f:f0,c:typeof c0==="number"&&c0>=0&&c0<=1?c0:null,saved:f0,page:0,pages:1,W:1,f0,secs:0,sitAt:Date.now(),lastAct:Date.now(),lastTick:Date.now(),sel:null};
+  useTick("reader");   /* the reader is a screen of its own to the use counter */
   /* the panel as this file last had it: see ☰ OPENS WHERE YOU LEFT IT */
   {const r=(settings.rdPanel||{})[rk];s.panelAt=Object.assign({},r&&r.at);s.panelLast=(r&&r.t)||"toc";s.panelKey=null;
    if(r&&r.n)s.nbTab=r.n;if(r&&r.qa)s.nbQAll=true;if(r&&Array.isArray(r.mo))s.nbMore=new Set(r.mo);}
@@ -80062,7 +80121,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
    before drawing, so the numbers include the minute you are in. */
 const USE_VIEW_NAMES={overview:"🏠 Today",care:"🧰 Shelf care",library:"📚 Library",search:"🔍 Search",insights:"✨ Insights",
     quotes:"❝ Quotes",history:"🕘 History",challenges:"🎲 Challenges",ach:"🏅 Medals",
-    settings:"⚙ Settings",book:"📖 Book pages"};
+    settings:"⚙ Settings",book:"📖 Book pages",reader:"📖 Reader"};
 function usageCardHtml(){
   if(!usage)return "";
   useTick(view);
@@ -80085,7 +80144,7 @@ function usageCardHtml(){
   const untouched=rows.filter(r=>!r.n&&!r.s&&r.k!=="settings").map(r=>r.name);
   return `<div class="sec"><div class="heading"><h2 class="serif">How you use the app</h2></div>
     <div class="hcard">
-      <div class="hint" style="margin:0 0 9px">Counted on this device since ${esc(fmtEdited(usage.since))} — ${fmt(tot)} across ${days} day${days===1?"":"s"}. The phone keeps its own count, and a screen left open counts at most half an hour a stretch.</div>
+      <div class="hint" style="margin:0 0 9px">Counted on this device since ${esc(fmtEdited(usage.since))} — ${fmt(tot)} across ${days} day${days===1?"":"s"}. The phone keeps its own count, and a screen left open counts at most half an hour a stretch.${usage.visitsFrom&&usage.visitsFrom-(+usage.since||0)>864e5?` The times opened (×) are true ones since ${esc(fmtEdited(usage.visitsFrom))}: before then, coming back from another tab or app counted as opening the screen again, and time in the reader went to the screen beneath it.`:""}</div>
       ${rows.sort((a,b)=>b.s-a.s).map(r=>`<div class="hrow2" style="gap:9px;margin:3px 0;flex-wrap:nowrap">
         <span style="flex:0 0 108px;font-size:13px;white-space:nowrap">${r.name}</span>
         <span class="prog" style="flex:1 1 60px;min-width:40px;max-width:260px"><i style="width:${Math.round(r.s/max*100)}%"></i></span>
