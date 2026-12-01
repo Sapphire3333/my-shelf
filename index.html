@@ -3173,6 +3173,9 @@ try{var __th=localStorage.getItem("shelfTheme");if(__th)document.documentElement
   .epbead:disabled{border-style:dashed;color:var(--faint);cursor:default}
   html[data-phone="1"] .epbead{min-width:34px;height:34px}
   .epall{align-self:flex-start;font-size:13px}
+  .oscnew{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:8px;margin:0 0 12px}
+  .oscnew .nextser{margin:0}
+  .oscnew .filmname{font:inherit;font-weight:700;text-align:left;text-decoration:none;color:var(--ink)}
   .oscsort{width:auto;padding:3px 8px;font-size:13px}
   .nextser{display:flex;gap:10px;align-items:flex-start;margin-top:7px;padding:9px 10px;background:var(--card);border:1px solid var(--line);border-radius:12px;min-width:0}
   .nextthumb{flex:none;width:52px;aspect-ratio:2/3;border-radius:6px;overflow:hidden;position:relative;background:var(--line)}
@@ -18325,6 +18328,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-01.21",go:["tab:library"],lines:["<b>🆕 What you watch, followed.</b> On Today, 🎬 On screen this week now follows every series you are Watching or plan to without asking, and one you said is Not for me folds away; only the ones you have put no stage on still ask. When the episode just out is your next one, its row says which you are on and has <b>✓ Watched it</b>. A film on your Plan to watch shows there the week it comes out. And 📚 Library → 📺 On screen now opens on <b>🆕 Out since you last looked</b>: the episodes and films out since your last visit, so a week you missed is never lost."]},
   {v:"2026-12-01.20",go:["tab:library"],lines:["<b>📺 Episodes, ticked as you watch.</b> A series you are Watching, or plan to, now says <b>✓ S2 E5, the next one</b> on its card in 📚 Library → 📺 On screen, with how many are left in the season: one press ticks it, and a series still on Plan to watch moves to Watching. Open the series by its name and its card holds every episode, season by season: press one to tick it or take it off, or <b>✓ All of season 2</b> to catch up on one you watched elsewhere. Episodes not out yet are drawn faint. When you tick the last episode of a series that has ended, it becomes Watched. The episodes come from TVmaze, free, or from TMDB with your key, and the ones you have watched reach your other devices."]},
   {v:"2026-12-01.19",go:["tab:library"],lines:["<b>📺 Films and series, kept like books.</b> Each film or series made of your books and stories now has a stage, as a book does: <b>Plan to watch</b>, <b>Watching</b> (for a series), <b>Watched</b> or <b>Not for me</b>. One you had ticked seen is Watched. Once watched, give it a mark in half stars, on the same 0 to 10 as your books, and write your thoughts beside it. Press them on its card in 📚 Library → 📺 On screen, or in the card that opens from its name anywhere. The tab now shows one stage at a time, with how many are at each, and sorts by newest, by your mark, or by what is out soonest. Not for me also takes it off 🎬 Read before you watch."]},
   {v:"2026-12-01.18",lines:["<b>📖 Pages that turn.</b> In the reader's ⇆ Pages a page now slides across instead of jumping. To choose another way, open ☰ → <b>Aa</b> and find <b>Page turn</b>: Jump, Slide, Fade (the old page fades away over the new one) or Lift (it swings off round the spine like paper). A tap at either edge, a swipe, the arrow keys and the voice reading aloud all turn this way, and a turn pressed while one is still moving finishes it first. Kept on this device. A PDF still turns at once, and if your device asks for less movement, pages always jump."]},
@@ -62258,6 +62262,52 @@ async function tvTick(){
 /* from Today, a little after it is drawn, and not again within a minute */
 function tvSoon(){if(Date.now()-tvBusy.last<60000)return;setTimeout(()=>{tvTick().catch(()=>{});},1500);}
 /* the shows airing in the window, each with the books it comes from, soonest first */
+/* ┌─ WHAT YOU WATCH, FOLLOWED ───────────────────────────────────────────────┐
+   │ 🎬 On screen this week follows a series by your stage for it (see FILMS  │
+   │ AND SERIES, KEPT LIKE BOOKS): one Watching or on Plan to watch stands     │
+   │ without asking, one Not for me folds away, and only one with no stage,   │
+   │ or Watched, still asks ✓ I watch this / ✕ Not for me (tvWatch) — and an  │
+   │ answer there sets the stage of every entry it comes from (tvAnswer). A   │
+   │ series you are Watching whose next episode (✓ THE NEXT EPISODE) is the    │
+   │ one just out offers ✓ Watched it on the row. Films join it: one on Plan   │
+   │ to watch whose release day (TMDB's, info.rel, kept when its card is read) │
+   │ falls from yesterday to the week's end (tvFilmRows). The 📺 tab opens on │
+   │ 🆕 Out since you last looked (oscNewHtml): for each series Watching or    │
+   │ planned, the first episode out since then that isn't ticked, and each    │
+   │ planned film released since. "Since" is the last visit's start on this   │
+   │ device (settings.oscLook), taken again only after OSC_VISIT_GAP away, so │
+   │ a redraw meanwhile keeps the list; never further back than OSC_NEW_DAYS. │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const OSC_VISIT_GAP=10*60e3,OSC_NEW_DAYS=30;
+/* a film's release day: TMDB's, read with its details, else the one it was suggested with (x.rel) */
+const scrRel=x=>{const I=x&&x.info&&x.info.src?x.info:null;return String((I&&I.rel)||(x&&x.rel)||"");};
+function tvFollow(r){
+  const st=r.from.map(f=>scrStage(f.x));
+  if(st.some(k=>k==="watching"||k==="plan"))return 1;
+  if(st.length&&st.every(k=>k==="no"))return 0;
+  return tvWatchOf(r.id);
+}
+/* ✓ I watch this / ✕ Not for me on Today: the answer, and the stage of each entry it comes from */
+async function tvAnswer(id,yes){
+  tvWatch[id]=[Date.now(),yes?1:0];tvWatchSave();
+  const refs=[];tvEntries().forEach(({b,en,x})=>{const e=TV.e[tvKey(x)];if(e&&String(e[1])===String(id))refs.push(filmRef(b,en,x));});
+  for(const ref of refs){const g=filmGet(ref);if(!g)continue;const st=scrStage(g.x);
+    if(yes?(st===""||st==="no"):(st!=="no"&&st!=="watched"))await filmSet(ref,x=>scrStageSet(x,yes?"watching":"no"));}
+}
+/* films on your Plan to watch, out from yesterday to the week's end */
+function tvFilmRows(){
+  const today=todayStr(),from=dayBack(today,1),end=dayBack(today,-(TV_DAYS-1)),rows=[];
+  oscUnits().forEach(u=>{const x=u.x,d=scrRel(x);if(x.kind==="series"||scrStage(x)!=="plan"||!d)return;
+    if(d<from||d>end)return;rows.push({u,day:d});});
+  return rows.sort((a,c)=>a.day.localeCompare(c.day));
+}
+const tvDaySay=(day,today)=>day===today?"today":day===dayBack(today,1)?"yesterday":day===dayBack(today,-1)?"tomorrow":new Date(day+"T12:00").toLocaleDateString(undefined,day<today?{day:"numeric",month:"short"}:{weekday:"long"});
+function tvFilmRowHtml(r){
+  const {b,en,x}=r.u,today=todayStr(),out=r.day<=today;
+  return `<div class="tvrow"><div class="tvwhen"><b>${esc(out?(r.day===today?"Out today":"Out yesterday"):r.day===dayBack(today,-1)?"Tomorrow":new Date(r.day+"T12:00").toLocaleDateString(undefined,{weekday:"long"}))}</b><span>${esc(new Date(r.day+"T12:00").toLocaleDateString(undefined,{day:"numeric",month:"short"}))}</span></div>
+    <div class="tvwhat">${filmNameBtn(b,en,x,(x.info&&x.info.src&&x.info.t)||x.title).replace('class="filmname"','class="filmname tvname"')} <span class="hint">a film on your Plan to watch</span>
+      <div class="hint">from <a class="tgo" href="${esc(bookHash(b.id,en&&en.id))}">${esc((en||b).title||"Untitled")}</a></div></div></div>`;
+}
 function tvWeekRows(){
   const today=todayStr(),end=dayBack(today,-(TV_DAYS-1)),by=new Map();
   tvEntries().forEach(({b,en,x})=>{const e=TV.e[tvKey(x)],s=e&&e[1]&&TV.s[e[1]];if(!s)return;
@@ -62268,7 +62318,7 @@ function tvWeekRows(){
     if(r.s.prev){o=dayOf(r.s.prev);if(o.day&&o.day>=dayBack(today,1)&&o.day<=today)ep=r.s.prev;}
     if(!ep&&r.s.next){o=dayOf(r.s.next);if(o.day&&o.day>=today&&o.day<=end)ep=r.s.next;}
     if(!ep)return;
-    rows.push(Object.assign(r,{ep,out:ep===r.s.prev,day:o.day,t:o.t,w:tvWatchOf(r.id)}));});
+    rows.push(Object.assign(r,{ep,out:ep===r.s.prev,day:o.day,t:o.t,w:tvFollow(r)}));});
   return rows.sort((a,c)=>a.day.localeCompare(c.day)||a.t-c.t||a.s.name.localeCompare(c.s.name));
 }
 function tvStage(b,en){
@@ -62284,28 +62334,31 @@ function tvRowHtml(r){
   const ep=[n[2]&&n[3]?`S${n[2]} E${n[3]}`:"",nm?`“${esc(nm)}”`:""].filter(Boolean).join(" ");
   const from=r.from.slice(0,2).map(({b,en})=>{const st=tvStage(b,en);
     return `<a class="tgo" href="${esc(bookHash(b.id,en&&en.id))}">${esc((en||b).title||"Untitled")}</a>${st?` · ${esc(st)}`:""}`;}).join("; ")+(r.from.length>2?` and ${r.from.length-2} more`:"");
-  const btn=r.w==null?`<button class="btn smallbtn pri" data-tvw="1" data-tvid="${esc(r.id)}">✓ I watch this</button><button class="btn smallbtn" data-tvw="0" data-tvid="${esc(r.id)}">✕ Not for me</button>`
+  const mine=r.from.find(f=>epKeyOf(f.x)==="tvmaze:"+r.id&&scrStage(f.x)==="watching"),nx=mine&&epNext("tvmaze:"+r.id);
+  const onIt=nx&&nx.aired&&nx.se===n[2]&&nx.n===n[3]?`<button class="btn smallbtn pri" data-epnext="${esc(filmRef(mine.b,mine.en,mine.x))}">✓ Watched it</button>`:"";
+  const on=nx&&mine?`<div class="hint" style="margin:0">you are on S${nx.se} E${nx.n}</div>`:"";
+  const btn=onIt?onIt:r.w==null?`<button class="btn smallbtn pri" data-tvw="1" data-tvid="${esc(r.id)}">✓ I watch this</button><button class="btn smallbtn" data-tvw="0" data-tvid="${esc(r.id)}">✕ Not for me</button>`
     :r.w===1?`<button class="linkbtn" data-tvw="0" data-tvid="${esc(r.id)}" title="You don't watch it any more">✕ Not for me</button>`
     :`<button class="btn smallbtn" data-tvw="1" data-tvid="${esc(r.id)}">↩ I watch it after all</button>`;
   return `<div class="tvrow"><div class="tvwhen"><b>${esc(when)}</b><span>${esc(date)}${at?" · "+at:""}</span></div>
     <div class="tvwhat">${r.from[0]&&r.from[0].x?filmNameBtn(r.from[0].b,r.from[0].en,r.from[0].x,r.s.name).replace('class="filmname"','class="filmname tvname"'):`<a class="tvname" href="${esc(r.s.url)}" target="_blank" rel="noopener">${esc(r.s.name)}</a>`}${ep?` <span class="hint">${ep}</span>`:""}
-      <div class="hint">from ${from}</div></div><div class="tvbtns">${btn}</div></div>`;
+      <div class="hint">from ${from}</div>${on}</div><div class="tvbtns">${btn}</div></div>`;
 }
 function tvWeekInner(){
-  const R=tvWeekRows(),on=R.filter(r=>r.w!==0),off=R.filter(r=>r.w===0);
-  if(!on.length)return "";
+  const R=tvWeekRows(),on=R.filter(r=>r.w!==0),off=R.filter(r=>r.w===0),F=tvFilmRows();
+  if(!on.length&&!F.length)return "";
   const ask=on.some(r=>r.w==null);
   return `<div class="sec" id="secTv"><div class="hcard">
     <div class="hrow2" style="justify-content:space-between;gap:4px 10px;flex-wrap:wrap;align-items:baseline;margin-bottom:4px"><b>🎬 On screen this week</b>
-      <span class="hint" style="margin:0">series made from your books${ask?" — say which you watch, and only those stay":""}</span></div>
-    ${on.map(tvRowHtml).join("")}
+      <span class="hint" style="margin:0">what you watch or plan to${ask?" — say which of the others you watch, and only those stay":""}</span></div>
+    ${on.map(tvRowHtml).join("")}${F.map(tvFilmRowHtml).join("")}
     ${off.length?`<details class="tvoff"><summary class="hint">${off.length} more that you said ${off.length===1?"isn't":"aren't"} for you</summary>${off.map(tvRowHtml).join("")}</details>`:""}
     <div class="hint tvcredit">TV data: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a></div></div></div>`;
 }
 function tvRedraw(){const el=document.getElementById("tvWeek");if(el)try{el.innerHTML=tvWeekInner();}catch(e){}}
 document.addEventListener("click",e=>{
   const t=e.target.closest&&e.target.closest("[data-tvw]");if(!t)return;
-  e.stopPropagation();tvWatch[t.dataset.tvid]=[Date.now(),t.dataset.tvw==="1"?1:0];tvWatchSave();tvRedraw();
+  e.stopPropagation();t.disabled=true;tvAnswer(t.dataset.tvid,t.dataset.tvw==="1").then(tvRedraw,tvRedraw);
 });
 /* the books of a series named to Claude: one ask lists this many, a look at twenty series fewer */
 const SCREEN_EN_ASK=60,SCREEN_EN_FIND=30;
@@ -62594,6 +62647,8 @@ async function filmSeen(ref,v){
 /* every place a film of yours is drawn, drawn again after a change to it */
 function scrRepaint(ref){
   try{oscCardPaint(ref);}catch(e){}
+  try{tvRedraw();}catch(e){}
+  try{const n=q("#oscNew");if(n)n.outerHTML=oscNewHtml();}catch(e){}
   try{oscStRowPaint();}catch(e){}
   for(const id of ["#filmCard","#screenPanel"]){const p=q(id);if(p&&p.__paint)try{p.__paint();}catch(e){}}
   const ta=[...qa("[data-scnoteta]")].find(t=>t.dataset.scnoteta===ref);if(ta&&document.activeElement!==ta)try{ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);}catch(e){}
@@ -62817,7 +62872,7 @@ function oscSoon(u){
   if(x.kind==="series"){const e=TV.e[tvKey(x)],sh=e&&e[1]&&TV.s[e[1]],n=sh&&sh.next;
     if(n&&n[1]&&n[1]>=today)return n[1];
     if(I&&Array.isArray(I.nx)&&String(I.nx[0]||"")>=today)return String(I.nx[0]);}
-  if(I&&I.rel&&String(I.rel)>=today)return String(I.rel);
+  const rel=scrRel(x);if(rel&&rel>=today)return rel;
   return "";
 }
 function oscList(units){
@@ -62837,6 +62892,35 @@ function oscStRowHtml(all){
     <label class="oscsortl"><span class="lbl">⇅</span><select class="field oscsort" data-oscsort aria-label="In what order">${OSC_SORTS.map(([k,l])=>`<option value="${k}"${so===k?" selected":""}>${l}</option>`).join("")}</select></label>`;
 }
 function oscStRowPaint(){const r=q("#oscStRow");if(r)r.innerHTML=oscStRowHtml();}
+/* the start of this visit, and the one before it — see WHAT YOU WATCH, FOLLOWED */
+function oscSince(){
+  const now=Date.now();
+  if(!OSC.lastDraw||now-OSC.lastDraw>OSC_VISIT_GAP){const was=+(settings&&settings.oscLook)||0;
+    OSC.since=Math.max(was||now-7*EP_DAY_MS,now-OSC_NEW_DAYS*EP_DAY_MS);settings.oscLook=now;saveSettings();}
+  OSC.lastDraw=now;return OSC.since;
+}
+function oscNewRows(){
+  const today=todayStr(),since=shelfDayOf(OSC.since||Date.now()),rows=[];
+  oscUnits().forEach(u=>{const x=u.x,st=scrStage(x),I=x.info&&x.info.src?x.info:null;
+    if(st!=="watching"&&st!=="plan")return;
+    if(x.kind==="series"){const key=epKeyOf(x);if(!key||!EPC[key])return;
+      const seen=epSeen(key),e=epList(key).find(e=>e.day&&e.day>since&&e.day<=today&&!(seen[e.se]&&seen[e.se].has(e.n)));
+      if(e)rows.push({u,e,day:e.day,nx:epNext(key)});}
+    else{const d=scrRel(x);if(d&&d>since&&d<=today)rows.push({u,day:d});}});
+  return rows.sort((a,c)=>c.day.localeCompare(a.day));
+}
+function oscNewHtml(){
+  const R=oscNewRows();if(!R.length)return `<div id="oscNew"></div>`;
+  const today=todayStr();
+  return `<div id="oscNew"><div class="hrow2" style="gap:8px;align-items:baseline;margin:2px 0 4px"><b class="serif" style="font-size:16px">🆕 Out since you last looked</b><span class="hint" style="margin:0">${R.length}</span></div>
+    <div class="oscnew">${R.map(r=>{const {b,en,x}=r.u,ref=oscRef(r.u),I=x.info&&x.info.src?x.info:null;
+      const pic=`<span class="nextthumb">${I&&I.poster?`<img src="${esc(I.poster)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:""}</span>`;
+      const big=r.e?`S${r.e.se} E${r.e.n} of ${esc((I&&I.t)||x.title)}`:esc((I&&I.t)||x.title);
+      const small=r.e?`out ${esc(tvDaySay(r.day,today))}${r.nx?` · you are on S${r.nx.se} E${r.nx.n}`:""}`:`a film on your Plan to watch · out ${esc(tvDaySay(r.day,today))}`;
+      const btn=r.e&&r.nx&&r.nx.se===r.e.se&&r.nx.n===r.e.n?`<div class="oscbtns" style="margin-top:4px"><button class="btn smallbtn pri" data-epnext="${esc(ref)}">✓ Watched it</button></div>`
+        :!r.e?`<div class="oscbtns" style="margin-top:4px"><button class="btn smallbtn" data-scst="watched" data-scref="${esc(ref)}">✓ Watched it</button></div>`:"";
+      return `<div class="nextser">${pic}<div class="nextm"><b><button class="filmname" data-film="${esc(ref)}">${big}</button></b><small>${small} · of ${esc((en||b).title||"")}</small>${btn}</div></div>`;}).join("")}</div></div>`;
+}
 const oscCount=()=>{try{return oscUnits().length;}catch(e){return 0;}};
 const oscRef=u=>filmRef(u.b,u.en,u.x);
 function oscCardHtml(u){
@@ -62875,6 +62959,7 @@ function oscHtml(){
   const show=L.slice(0,OSC.shown);
   return `<div class="hint" style="margin:0 0 8px">Every book and story of yours made into a TV series or a film, the newest on screen first.${tmdbKey()?"":" A free TMDB key, in ⚙ Settings → Devices and Drive → 🎬 Films and series, gives each one its poster, its trailer and where to watch it."}</div>
     ${sw}<div class="pills oscshow" id="oscStRow" style="margin:0 0 8px">${oscStRowHtml(all)}</div><div id="oscState">${oscStateHtml(all)}</div>
+    ${oscNewHtml()}
     <div class="osclist">${show.map(oscCardHtml).join("")||`<div class="hint">None here: the switches above show the rest.</div>`}</div>
     ${L.length>show.length?`<div class="hrow2" style="justify-content:center;margin-top:10px"><button class="btn" data-oscmore>Show ${Math.min(OSC_PAGE,L.length-show.length)} more — ${(L.length-show.length).toLocaleString()} still to see</button></div>`:""}`;
 }
@@ -62883,7 +62968,7 @@ function oscStateHtml(all){
   return left?`<div class="hint" style="margin:0 0 10px">✨ Looking up the other ${left.toLocaleString()}, about one a second while this tab is open${OSC.said?` · ⚠ ${esc(OSC.said)}`:""}.</div>`
     :OSC.said?`<div class="hint" style="margin:0 0 10px">⚠ ${esc(OSC.said)}</div>`:"";
 }
-function oscDraw(){const box=q("#oscShelf");if(!box)return;box.innerHTML=oscHtml();try{hydrateCovers(box);}catch(e){}oscAskSoon(1200);}
+function oscDraw(){const box=q("#oscShelf");if(!box)return;oscSince();box.innerHTML=oscHtml();try{hydrateCovers(box);}catch(e){}oscAskSoon(1200);}
 /* one card drawn again in its place, and the line over the list */
 function oscCardPaint(ref){
   const el=[...qa("[data-osccard]")].find(e=>e.dataset.osccard===ref),u=oscUnits().find(v=>oscRef(v)===ref);
