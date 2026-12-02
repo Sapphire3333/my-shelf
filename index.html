@@ -12400,41 +12400,105 @@ document.addEventListener("keydown",e=>{
    three letters and opens the book — or the story inside a collection, the
    author's panel, a series, a genre or a tag on the Search tab. Matched with
    softHit, the letters as typed standing first. Reaching a book from
-   Insights, Challenges or another book's page used to be Library, find, open. */
-function jumpHits(raw,booksOnly){
-  const qlc=String(raw||"").trim().toLowerCase();
-  if(!qlc)return [];
-  const fq=softQ(qlc);
-  const out=[];
-  const tier=t=>softTier(t,qlc,fq);
-  const push=(k,rank,item)=>{if(rank>=0)out.push(Object.assign({kind:k,rank},item));};
-  const authors=new Map(),series=new Map(),tags=new Set();
+   Insights, Challenges or another book's page used to be Library, find, open.
+   ┌─ 🔎 THE LIST IS BUILT ONCE, NOT AT EVERY LETTER ─────────────────────────┐
+   │ Each letter walked every book, story, author, series and tag again and   │
+   │ folded each name afresh (softFold: lower case, NFKD, two expressions),   │
+   │ and the folding was most of the cost: 11–27 ms a letter on a stand-in    │
+   │ shelf of 4,000 invented books and 2,906 stories at full speed, 75–218 ms │
+   │ with the processor slowed six times the way a phone's is. jumpIndex      │
+   │ folds every name once into JUMP_IDX (each as {t: lower case, h: folded}, │
+   │ the two forms softTier makes) and keeps it until a book changes; a       │
+   │ letter then only asks jumpTier whether the typed letters sit in them.    │
+   │ "A book changes" is read two ways, so no path that writes one is missed: │
+   │ dbPut and dbDel on "books" (and another tab's write, as it is heard)     │
+   │ drop the list, and jumpSig, a walk of the shelf's `modified` stamps and  │
+   │ its length (well under a millisecond), catches anything that changed a   │
+   │ book in memory without writing it. Genres are few and still read live.   │
+   │ Two more things a letter no longer pays for: the typo test (softNear)    │
+   │ on a name holding too few of a word's letters to be within a typo of it  │
+   │ (jumpBits, one bit a letter), and sorting every hit to keep twelve       │
+   │ (jumpTop). After: 1–13 ms a letter at full speed, 8–62 ms slowed.        │
+   │ What a letter finds, and the order, are the same as before: the rows are │
+   │ kept in the shelf's order, and authors, series and tags in the order     │
+   │ they were first met. The smoke holds the old walk beside it to compare.  │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+let JUMP_IDX=null;
+/* which letters a folded name holds, one bit per letter's code mod 32: a
+   word with more letters missing from it than softNear forgives cannot be
+   in it within a typo, and the edit distance is not walked for it */
+const jumpBits=h=>{let m=0;for(let i=0;i<h.length;i++)m|=1<<(h.charCodeAt(i)&31);return m;};
+const jumpTxt=s=>{const raw=String(s||""),h=softFold(raw);return {t:raw.toLowerCase(),h,m:jumpBits(h)};};
+const jumpNear=(x,w)=>{
+  const n=w.length,slack=n>=9?2:n>=SOFT_MIN?1:0;if(!slack)return false;
+  let miss=0;for(let i=0;i<n;i++)if(!(x.m&(1<<(w.charCodeAt(i)&31)))&&++miss>slack)return false;
+  return softNear(x.h,w);
+};
+/* softTier, on a name folded beforehand; the words test is softWords's */
+const jumpTier=(x,qlc,fq)=>!fq?0:x.t.includes(qlc)?0:x.h.includes(fq)?1:(softQW.get(fq)||[fq]).every(w=>x.h.includes(w)||jumpNear(x,w))?2:-1;
+function jumpSig(){let x=books.length;for(const b of books)x=(x*31+((b&&b.modified)||0)%1000000007)|0;return books.length+":"+x;}
+function jumpIndex(){
+  const sig=jumpSig();
+  if(JUMP_IDX&&JUMP_IDX.sig===sig&&JUMP_IDX.of===books)return JUMP_IDX;
+  const rows=[],authors=new Map(),series=new Map(),tags=new Map();
   for(const b of books){
-    const tb=tier(b.title),ta=tier(b.author),ts=tier(b.series);
-    const best=Math.min(...[tb,ta,ts].filter(x=>x>=0).concat([9]));
-    if(best<9)push("book",best+(tb===best?0:.5),{id:b.id,label:b.title||"Untitled",sub:[b.author,seriesShown(b)?"in "+seriesShown(b):""].filter(Boolean).join(" · ")});
+    const r={id:b.id,title:jumpTxt(b.title),author:jumpTxt(b.author),series:jumpTxt(b.series),
+      label:b.title||"Untitled",sub:[b.author,seriesShown(b)?"in "+seriesShown(b):""].filter(Boolean).join(" · "),ents:[]};
     if(isColl(b))for(const en of (b.entries||[])){
       /* a story found by its own author as well as its title, and that author
          offered like any other — as tags are taken from the stories too, the
          way vocabKeywords takes them */
-      const ea=String(en.author||"").trim(),te=tier(en.title),tea=ea?tier(ea):-1;
-      const tb2=Math.min(...[te,tea].filter(x=>x>=0).concat([9]));
-      if(tb2<9)push("story",tb2+(te===tb2?0:.5),{id:b.id,en:en.id,label:en.title||"Untitled",sub:"in "+(b.title||"Untitled")+(ea?" · "+ea:"")});
-      if(ea&&!authors.has(ea))authors.set(ea,tea);
+      const ea=String(en.author||"").trim(),eax=ea?jumpTxt(ea):null;
+      r.ents.push({en:en.id,title:jumpTxt(en.title),author:eax,label:en.title||"Untitled",sub:"in "+(b.title||"Untitled")+(ea?" · "+ea:"")});
+      if(ea&&!authors.has(ea))authors.set(ea,eax);
     }
-    const a=String(b.author||"").trim();if(a&&!authors.has(a))authors.set(a,ta);
-    const s=String(b.series||"").trim();if(s&&!series.has(s))series.set(s,ts);
-    allKeywordsOf(b).forEach(k=>tags.add(k));
+    rows.push(r);
+    const a=String(b.author||"").trim();if(a&&!authors.has(a))authors.set(a,r.author);
+    const s=String(b.series||"").trim();if(s&&!series.has(s))series.set(s,r.series);
+    allKeywordsOf(b).forEach(k=>{if(!tags.has(k))tags.set(k,jumpTxt(k));});
+  }
+  JUMP_IDX={sig,of:books,rows,authors:[...authors],series:[...series],tags:[...tags]};
+  return JUMP_IDX;
+}
+function jumpHits(raw,booksOnly){
+  const qlc=String(raw||"").trim().toLowerCase();
+  if(!qlc)return [];
+  const fq=softQ(qlc);
+  const out=[],I=jumpIndex();
+  const tier=x=>jumpTier(x,qlc,fq);
+  const push=(k,rank,item)=>{if(rank>=0)out.push(Object.assign({kind:k,rank},item));};
+  /* the better of two tiers, -1 standing for none */
+  const lo=(a,b)=>a<0?b:b<0||a<b?a:b;
+  for(const r of I.rows){
+    const tb=tier(r.title),best=lo(lo(tb,tier(r.author)),tier(r.series));
+    if(best>=0)push("book",best+(tb===best?0:.5),{id:r.id,label:r.label,sub:r.sub});
+    for(const e of r.ents){
+      const te=tier(e.title),tb2=lo(te,e.author?tier(e.author):-1);
+      if(tb2>=0)push("story",tb2+(te===tb2?0:.5),{id:r.id,en:e.en,label:e.label,sub:e.sub});
+    }
   }
   if(!booksOnly){
-    authors.forEach((t,a)=>push("author",t,{label:a,sub:"author"}));
-    series.forEach((t,s)=>push("series",t,{label:s,sub:"series"}));
-    Object.keys(genres||{}).forEach(g=>push("genre",tier(g),{label:g,sub:"genre"}));
-    tags.forEach(k=>push("tag",tier(k),{label:k,sub:"tag"}));
+    I.authors.forEach(([a,x])=>push("author",tier(x),{label:a,sub:"author"}));
+    I.series.forEach(([s,x])=>push("series",tier(x),{label:s,sub:"series"}));
+    Object.keys(genres||{}).forEach(g=>push("genre",softTier(g,qlc,fq),{label:g,sub:"genre"}));
+    I.tags.forEach(([k,x])=>push("tag",tier(x),{label:k,sub:"tag"}));
   }
-  const ORDER={book:0,story:1,author:2,series:3,genre:4,tag:5};
-  out.sort((a,b)=>a.rank-b.rank||ORDER[a.kind]-ORDER[b.kind]||String(a.label).localeCompare(String(b.label)));
-  return out.slice(0,12);
+  return jumpTop(out,12,jumpCmp);
+}
+const JUMP_ORDER={book:0,story:1,author:2,series:3,genre:4,tag:5},jumpColl=new Intl.Collator();
+const jumpCmp=(a,b)=>a.rank-b.rank||JUMP_ORDER[a.kind]-JUMP_ORDER[b.kind]||jumpColl.compare(String(a.label),String(b.label));
+/* the first n of a stable sort, the rest never sorted: two letters can match
+   thousands of names, and sorting them all to keep twelve was the other half
+   of a letter's cost */
+function jumpTop(list,n,cmp){
+  const top=[];
+  for(const x of list){
+    if(top.length===n&&cmp(x,top[n-1])>=0)continue;
+    let lo=0,hi=top.length;
+    while(lo<hi){const mid=(lo+hi)>>1;if(cmp(x,top[mid])<0)hi=mid;else lo=mid+1;}
+    top.splice(lo,0,x);if(top.length>n)top.pop();
+  }
+  return top;
 }
 /* ---- THE WAY OUT OF THE JUMP LIST ----
    The trouble: it made you pick a book instead of opening another page
@@ -12532,6 +12596,8 @@ function openJump(onPick){
   list.onmousedown=e=>e.preventDefault();   /* keep the box focused while a row is pressed */
   if(all){all.onmousedown=e=>e.preventDefault();all.onclick=goAll;}
   setTimeout(()=>inp.focus(),0);
+  /* the list is folded while the first letter is being reached for, not after it */
+  setTimeout(()=>{try{if(!inp.value)jumpIndex();}catch(e){}},60);
 }
 document.addEventListener("keydown",e=>{
   if(!(e.key==="k"||e.key==="K")||!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey)return;
@@ -13140,7 +13206,7 @@ const st=(s,m)=>db.transaction(s,m).objectStore(s);
 const dbPut=(s,v)=>new Promise((res,rej)=>{
   const tx=db.transaction(s,"readwrite");let g=null;
   const fail=()=>{const e=tx.error||(g&&g.error)||new Error("write failed");storeFullNote(e);rej(e);};
-  tx.oncomplete=()=>{if(s==="covers"&&v&&v.id!=null)coverKeysTouch(v.id,true);tabSay({t:"put",s,k:v&&(v.id!=null?v.id:(v.k!=null?v.k:v.key))});res(true);};
+  tx.oncomplete=()=>{if(s==="covers"&&v&&v.id!=null)coverKeysTouch(v.id,true);if(s==="books")JUMP_IDX=null;tabSay({t:"put",s,k:v&&(v.id!=null?v.id:(v.k!=null?v.k:v.key))});res(true);};
   tx.onabort=fail;
   try{g=tx.objectStore(s).put(v);}catch(e){storeFullNote(e);rej(e);}});
 const dbGet=(s,k)=>new Promise(res=>{const g=st(s,"readonly").get(k);g.onsuccess=()=>res(g.result||null);g.onerror=()=>res(null);});
@@ -13149,7 +13215,7 @@ const dbGet=(s,k)=>new Promise(res=>{const g=st(s,"readonly").get(k);g.onsuccess
    try again, where a book that is genuinely gone means the upload can be dropped. */
 const dbGetOrThrow=(s,k)=>new Promise((res,rej)=>{const g=st(s,"readonly").get(k);g.onsuccess=()=>res(g.result||null);g.onerror=()=>rej(g.error||new Error("read failed"));});
 const dbDel=(s,k)=>new Promise(res=>{const g=st(s,"readwrite").delete(k);
-  g.onsuccess=()=>{if(s==="covers")coverKeysTouch(k,false);tabSay({t:"del",s,k});res();};g.onerror=()=>res();});
+  g.onsuccess=()=>{if(s==="covers")coverKeysTouch(k,false);if(s==="books")JUMP_IDX=null;tabSay({t:"del",s,k});res();};g.onerror=()=>res();});
 const dbAll=s=>new Promise(res=>{const g=st(s,"readonly").getAll();g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
 const dbAllKeys=s=>new Promise(res=>{const g=st(s,"readonly").getAllKeys();g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
 const dbAllRange=(s,range)=>new Promise(res=>{const g=st(s,"readonly").getAll(range);g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
@@ -15512,6 +15578,7 @@ async function bootSweep(){
   /* ask the browser not to evict our storage under disk pressure — without this,
      "best-effort" IndexedDB (books, covers AND the in-browser backups) can be wiped */
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
+  const drvListP=drvListBoot();   /* read beside the shelf; waited for before anything can ask for it */
   books=await dbAll("books");bootStage("shelf");
   /* ┌─ THE SYNC FLOOR IS READ BEFORE ANYTHING STAMPS AGAINST IT ───────────────┐
      │ The two repairs below write books and stamp `modified`, and the note at   │
@@ -15710,6 +15777,7 @@ async function bootSweep(){
      for a network that was never coming. Found this by opening one and watching
      it not happen. */
   bootStage("tidy");
+  try{await drvListP;}catch(e){}
   if(!bootRestored){bootRestored=true;restoreFromHistory();}
   await loadSyncLocal();
   bootStage("local");
@@ -15760,6 +15828,8 @@ const META_INTO={
   trashCloud:v=>{trashCloud=v||{};},
   deletions:v=>{deletions=v||{};},
   seenMod:v=>{SYNC.seen=v||{};},
+  /* the Drive list, as the other tab last looked — see THE LIST LIVES IN THE DATABASE */
+  drvList:v=>{if(v&&Array.isArray(v.files)&&Array.isArray(v.dirs))drvListMem=v;},
   /* three more two tabs lost for each other: the hour a day begins and the
      year's goal (the other tab filed a 1am finish on the wrong day, and its
      pull then thought itself up to date), and the tag list, which the other
@@ -15797,7 +15867,7 @@ const tabHeard={books:new Set(),covers:new Set(),imgs:new Set(),meta:new Set()};
    press was going up. These are taken in as before; nothing drawn reads them, so
    they no longer count as a reason to redraw. A list that shows (genres, tags,
    the bin…) still does. */
-const TAB_QUIET=new Set(["syncQueue","seenMod","snapIndex","metaTimes","metaDel","metaAlive","deletions"]);
+const TAB_QUIET=new Set(["syncQueue","seenMod","snapIndex","metaTimes","metaDel","metaAlive","deletions","drvList"]);
 let tabHeardT=null,tabClashed=new Set();
 function tabSoon(){clearTimeout(tabHeardT);tabHeardT=setTimeout(tabCatchUp,220);}
 async function tabCatchUp(){
@@ -15930,7 +16000,7 @@ function syncBinnedNote(b){
 if(TABS)TABS.onmessage=e=>{
   const m=e.data;
   if(!m||typeof m!=="object")return;
-  if(m.s==="books")tabHeard.books.add(m.k);
+  if(m.s==="books"){tabHeard.books.add(m.k);JUMP_IDX=null;}
   else if(m.s==="covers"){tabHeard.covers.add(m.k);if(m.t==="put"||m.t==="del")coverKeysTouch(m.k,m.t==="put");}
   else if(m.s==="images")tabHeard.imgs.add(m.k);
   else if(m.s==="meta")tabHeard.meta.add(m.k);
@@ -18863,6 +18933,7 @@ function showHelpSheet(){
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
   {v:"2026-12-02.22",go:["tab:overview"],lines:["<b>📖 Read, on the first screen of your phone.</b> On a phone with large text, the top of Today (the name, the counts, the stages and the icons) now stops at 140% while everything else stays at your size, so it takes about a quarter of the screen instead of two thirds. The book in your hands is a compact card: its title, author and page first with a small cover beside them, then 📖 Read and ✎ Log page side by side, then the pace and Your day. Read is on the first screen when Today opens. The icons at the top are still a full finger wide. On a computer nothing changes."]},
+  {v:"2026-12-02.21",lines:["<b>🔎 Jump keeps up with your typing.</b> On a big shelf, 🔎 Jump (the 🔎 at the top, or Ctrl+K) paused over every letter while it looked through all your books again, longer on a phone. It reads your shelf once as it opens now and answers each letter from that, finding the same books, stories, authors, series and tags in the same order.","<b>☁ Your Drive list has room to be kept.</b> The list of your ☁ Drive files used to sit in a small corner of your browser that a big Drive fills; once it no longer fitted, the list wasn't kept from one visit to the next, and neither were other small things kept beside it, like when you last opened the app. It lives with your books now, where there is room. It moves over by itself the first time this build opens, with nothing for you to do."]},
   {v:"2026-12-02.20",go:["tab:library"],lines:["<b>📱 Large text on a phone: rows that read, and nothing past the edge.</b> At large text on a phone, a book's row in 📚 Library, Search and Today gave its title and author a sliver beside the cover, a word a line. The cover now sits at the top left with the words beside it and then under it, across the card. A song's name in the Music tab gets its line too, and so does a chapter's name in Insights. Buttons and boxes that ran off the edge now fit: ✕ Leave this list in Search, the Lines view in Insights → Time, the climb's slider and date, the buttons above your quotes in ✎ Edit, the Came from, ISBN, Read in, Set in and author boxes, ☁ From Drive, a fic's ♥ 👍 🌫, a long fandom's chip and the search box in the ☁ Drive tab. A story's tags in Contents show on a line of their own. In the games, the pipe board's last column can be pressed again and two knockout trees fit without scrolling."]},
   {v:"2026-12-02.19",lines:["<b>☁ A book that kept failing to reach your cloud goes up now.</b> A story's notebook could carry an invisible character from Claude's answer that your cloud refuses, so that one book failed to send every minute and never reached your other device. Whatever goes to your cloud is now cleaned of it first, on this device as well, and Claude's answers arrive without it. The device holding such a book sends it the next time it opens this build."]},
   {v:"2026-12-02.18",lines:["<b>📱 Six rows stop standing a letter wide on a phone.</b> At large text on a phone, some rows gave their words only a sliver of the width, so a title ran down the page a letter a line: the 🧵 Loose ends card, a file's row in the ☁ Drive tab, a story's line in a collection's Contents, and a thought kept at a page in ✎ Edit. In 🌅 Your day the Shelf Show tile's name had no room at all and its Spin button was cut off, and in ⋯ More the line with your level ran past the edge. Each of these rows wraps now, so the words get a line of their own."]},
@@ -41384,7 +41455,7 @@ const drvQ=s=>String(s).replace(/\\/g,"\\\\").replace(/'/g,"\\'");
    every folder (id, parents), then every file of a kind the reader cares for
    (DRV_MIMES, with its parents), and what lies under the chosen folder is
    worked out here. The answer is kept on this device (drvListSave, in
-   localStorage; never synced, never in a backup), so the next visit opens at
+   the database; never synced, never in a backup), so the next visit opens at
    once and asks Google for nothing; ↻ Look again lists it fresh. onProg gets
    {stage, n, found, est}: est is how many the last listing looked at, so
    a second listing can show a real bar. A Google Doc counts (kind "doc",
@@ -41449,6 +41520,7 @@ function drvLeaveHtml(m){
   return `<div class="hrow2" id="dsLeft" style="gap:6px 12px;flex-wrap:wrap;align-items:baseline;margin:0 0 8px"><span class="hint" style="margin:0">🚫 Left out of this list:</span>${ids.map(id=>
     `<span class="hrow2" style="gap:6px;align-items:baseline;flex-wrap:wrap;min-width:0"><b style="font-size:13px;min-width:0;overflow-wrap:anywhere">${esc(lv[id]||"a folder")}</b><span class="lbl">${(n[id]||0).toLocaleString()} file${n[id]===1?"":"s"}</span><button class="btn smallbtn" data-dsunleave="${esc(id)}" title="Its files show in the list again">↩ Bring back</button></span>`).join("")}</div>`;
 }
+/* where the list was kept before it moved into the database; read once, by drvListBoot */
 const DRV_LIST_KEY=COPY_DB?"shelfDriveList-copy":"shelfDriveList";
 /* ┌─ ONLY WHAT CHANGED IN DRIVE ────────────────────────────────────────────┐
    │ ↻ Look again listed the whole Drive every time: two listings, tens of   │
@@ -41482,12 +41554,13 @@ const drvWhen=s=>{const t=Date.parse(s||"");return t>0?Math.round(t/60000):0;};
 function drvListPack(m){
   const mimes=[],ix=new Map(),mi=x=>{if(!ix.has(x)){ix.set(x,mimes.length);mimes.push(x);}return ix.get(x);};
   const row=f=>{const r=[f.id,f.name,f.size,mi(f.mime||""),f.kind,f.p];if(f.t)r.push(f.t);return r;};
-  const o={id:m.id,at:m.at,looked:m.looked,dirs:m.dirs,files:m.files.map(row)};
+  /* nothing of m is shared with what is kept: a caller's list can change after it is saved */
+  const o={id:m.id,at:m.at,looked:m.looked,dirs:(m.dirs||[]).map(d=>Object.assign({},d)),files:m.files.map(row)};
   if(m.out&&m.out.length)o.out=m.out.map(row);
   o.mimes=mimes;
   if(m.tok)o.tok=m.tok;
-  if(m.news&&m.news.length)o.news=m.news;
-  if(m.said)o.said=m.said;
+  if(m.news&&m.news.length)o.news=m.news.map(x=>Array.isArray(x)?x.slice():x);
+  if(m.said)o.said=JSON.parse(JSON.stringify(m.said));
   return o;
 }
 function drvListUnpack(o){
@@ -41495,13 +41568,59 @@ function drvListUnpack(o){
   const mimes=Array.isArray(o.mimes)?o.mimes:null;
   /* a row kept before the kinds were numbered carries its kind's name itself */
   const file=([id,name,size,mime,kind,p,t])=>Object.assign({id,name,size,mime:mimes&&typeof mime==="number"?(mimes[mime]||""):mime,kind,p},t?{t}:{});
-  return drvLeaveApply({id:o.id,at:o.at,looked:o.looked||0,dirs:o.dirs,files:o.files.map(file),out:(Array.isArray(o.out)?o.out:[]).map(file),
-    tok:o.tok||"",news:Array.isArray(o.news)?o.news:[],said:o.said||null});
+  /* each caller gets a list of its own, as reading the text afresh gave one (see THE LIST LIVES IN THE DATABASE) */
+  return drvLeaveApply({id:o.id,at:o.at,looked:o.looked||0,dirs:o.dirs.map(d=>Object.assign({},d)),files:o.files.map(file),out:(Array.isArray(o.out)?o.out:[]).map(file),
+    tok:o.tok||"",news:Array.isArray(o.news)?o.news.map(x=>Array.isArray(x)?x.slice():x):[],said:o.said?JSON.parse(JSON.stringify(o.said)):null});
 }
+/* ┌─ THE LIST LIVES IN THE DATABASE ────────────────────────────────────────┐
+   │ It was kept in localStorage, which a browser caps near 5 MB for all a   │
+   │ site keeps there, and a Drive of twenty thousand files packs to over    │
+   │ three million characters. Once the list stopped fitting, its save       │
+   │ failed without a word, and so did every small thing kept beside it:     │
+   │ opening times, sync stamps, the Drive sign-in. It is a row of the       │
+   │ "meta" store now (DRV_LIST_ROW), still never synced and never in a      │
+   │ backup.                                                                 │
+   │ drvListLoad is asked synchronously in many places, so the packed list   │
+   │ is also held in memory (drvListMem): drvListBoot reads it at opening,   │
+   │ before anything can ask, and drvListSave puts it there at once and      │
+   │ writes the row behind it. Unpacking from memory hands each caller a     │
+   │ list of its own.                                                        │
+   │ The move is once per device: a list still under DRV_LIST_KEY is written │
+   │ to the row (the newer by `at` wins, should a page of an older build     │
+   │ have written the old place since), and the old key is removed once the  │
+   │ row holds it. The smoke's database never moves it: it shares the page's │
+   │ localStorage with the real database, whose list it would take away.     │
+   │ Another tab's save is heard like any other row (META_INTO, quietly).    │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const DRV_LIST_ROW="drvList";
+let drvListMem=null;
 /* false when the device had no room for it: the list then lives only until the page closes */
 let drvListKept=true;
-function drvListSave(m){try{localStorage.setItem(DRV_LIST_KEY,JSON.stringify(drvListPack(m)));drvListKept=true;}catch(e){drvListKept=false;}return drvListKept;}
-function drvListLoad(){try{return drvListUnpack(JSON.parse(localStorage.getItem(DRV_LIST_KEY)||"null"));}catch(e){return null;}}
+function drvListSave(m){
+  const o=drvListPack(m);drvListMem=o;drvListKept=true;
+  if(db)dbPut("meta",{k:DRV_LIST_ROW,v:o}).catch(()=>{if(drvListMem===o)drvListKept=false;});
+  return drvListKept;
+}
+function drvListLoad(){try{return drvListUnpack(drvListMem);}catch(e){return null;}}
+async function drvListBoot(key,move){
+  key=key||DRV_LIST_KEY;if(move==null)move=!SMOKE_DB;
+  let o=null;
+  try{const r=await dbGet("meta",DRV_LIST_ROW);if(r&&r.v&&Array.isArray(r.v.files))o=r.v;}catch(e){}
+  if(move){
+    let raw=null,old=null;
+    try{raw=localStorage.getItem(key);if(raw)old=JSON.parse(raw);}catch(e){}
+    if(raw!=null){
+      let moved=true;
+      if(old&&Array.isArray(old.files)&&Array.isArray(old.dirs)&&(!o||(+old.at||0)>(+o.at||0))){
+        try{await dbPut("meta",{k:DRV_LIST_ROW,v:old});}catch(e){moved=false;}
+        o=old;
+      }
+      if(moved)try{localStorage.removeItem(key);}catch(e){}
+    }
+  }
+  /* a list saved while this was reading is the newer */
+  if(!drvListMem)drvListMem=o;
+}
 /* the changes since m.tok, put into a copy of the list m; null when only a full listing can answer */
 async function drvChanges(m,f,onProg){
   const t0=Date.now(),FIELDS="nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,mimeType,size,parents,trashed,createdTime))";
@@ -94606,6 +94725,8 @@ async function copyLoad(data){
   importQueue=Array.isArray(c.importQueue)?c.importQueue:[];writeImportQueue();
   if(c.serFind&&typeof c.serFind==="object"){Object.assign(SERF,c.serFind);serFindSave();}
   if(c.driveList&&Array.isArray(c.driveList.files)){drvListSave(c.driveList);drvFilesMemo=c.driveList;}
+  /* the list the copy had before, which the emptying took with the rest of "meta" */
+  else if(drvListMem)await dbPut("meta",{k:DRV_LIST_ROW,v:drvListMem}).catch(()=>{});
   try{render();}catch(e){}
   return {books:books.length,rows:importQueue.length,files:c.driveList&&c.driveList.files?c.driveList.files.length:0};
 }
