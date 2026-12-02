@@ -19100,6 +19100,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-02.29",go:["tab:library"],lines:["<b>👀 A taste starts at chapter one.</b> In the bookshop, 👀 A taste now asks the book's own table of contents where its first chapter or prologue is, and opens there, past an author's note, a preface, a foreword or an introduction. A book whose contents don't name its chapters still has those pages passed by from their headings."]},
   {v:"2026-12-02.28",go:["tab:library"],lines:["<b>👀 A taste opens on the story, not the contents.</b> In the bookshop, 👀 A taste could show a book's list of chapters as its first page. It now passes by a contents page, a copyright page, a list of the author's other books and the like, and starts where the book itself says its text begins when it says so."]},
   {v:"2026-12-02.26",go:["tab:library"],lines:["<b>👀 A taste before you choose.</b> In the bookshop (📚 Library → ★ Want to read as a shop), press a cover and its card now offers <b>👀 A taste</b> when the book is an EPUB in your ☁ Drive: its first page opens right there in the card, past the cover and title pages, so you can choose by reading a little. <b>📖 Keep reading</b> opens it in the reader, and <b>‹ Back</b> returns to the card. Only the few pieces of the file that page needs are fetched, not the whole book, and the card says how much that was. It needs your Drive sign-in, like opening any Drive file. A file that can't be read in pieces opens in the reader instead."]},
   {v:"2026-12-02.26",go:["tab:challenges"],lines:["<b>🔒 The 💡 hint shows its working.</b> In the locked library, when a hint strikes an hour with two or more clues about hours, it now walks the chain a line at a time: suppose they left then, this clue puts that person an hour earlier, that clue another hour, and there the evening runs out. Hints it cannot walk that way say what they said before."]},
@@ -29113,7 +29114,46 @@ function tasteFront(d){
   if(linked>text.length*.4)return true;
   const blocks=[...body.querySelectorAll("p,li,h1,h2,h3,h4,h5,h6,div")].filter(x=>!x.querySelector("p,li,div")).map(x=>sq(x.textContent)).filter(Boolean);
   if(blocks.length>=10&&blocks.filter(t=>t.length<60).length>=blocks.length*.8&&blocks.filter(t=>/[.!?…"'”’»]$/.test(t)).length<blocks.length*.25)return true;
+  /* what it calls itself: its first heading or line, or the epub:type it is marked with */
+  {const h=[...body.querySelectorAll("h1,h2,h3,h4,h5,h6,p")].map(x=>sq(x.textContent)).find(Boolean)||"";
+   if(h.length<=60&&WTR_TASTE_HEADS.test(h))return true;}
+  const ty=[body,...body.querySelectorAll("section,article")].slice(0,3).map(x=>String(x.getAttribute&&x.getAttribute("epub:type")||"")).join(" ");
+  if(!/\b(bodymatter|chapter|prologue|part)\b/.test(ty)&&/\b(frontmatter|foreword|preface|introduction|acknowledgments|dedication|epigraph|copyright-page|titlepage|halftitlepage|toc|colophon|imprint)\b/.test(ty))return true;
   return text.length<4000&&/all rights reserved|\bISBN\b/i.test(text);
+}
+const WTR_TASTE_HEADS=/^(an? )?(author[’'`]?s note|note (on|from|to|about)|foreword|preface|introduction|acknowledge?ments?|dedication|epigraph|(table of )?contents|about the (author|book)|also by|praise for|copyright|maps?\b|dramatis personae|cast of characters|glossary|timeline|(translator|editor|publisher)[’'`]?s note)/i;
+/* ┌─ THE FIRST CHAPTER, BY THE BOOK'S OWN CONTENTS ──────────────────────────┐
+   │ Passing front matter by its looks stopped at the next kind each time: a  │
+   │ contents page, then an author's note. The book says where its story      │
+   │ starts, so the taste asks it first, for one more small range: the EPUB 3 │
+   │ nav (its contents, and its landmarks' "bodymatter") or the EPUB 2        │
+   │ toc.ncx. tasteTocStart takes the first entry of the contents whose name  │
+   │ is a chapter's (WTR_TASTE_CHAPTER: Prologue, Prelude, Chapter…, One, a   │
+   │ number, a Roman numeral), else the landmarks' start of the body text,    │
+   │ else the guide's; the walk then starts there, and a part's title page    │
+   │ with too few words to taste still steps on to the chapter after it. A    │
+   │ book whose contents name no chapter is walked from the start, passing    │
+   │ front matter by its looks, as before.                                    │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const WTR_TASTE_CHAPTER=/^\s*(prologue|prelude|chapter\b|ch\.\s*\d|(one|1)\b|\d+\s*([.:\-–—)]|$)|[ivxlc]+\s*([.:\-–—)]|$))/i;
+async function tasteTocStart(z,man,byTag){
+  const sq=t=>String(t||"").replace(/\s+/g," ").trim(),items=[...man.values()];
+  const nav=items.find(x=>/\bnav\b/.test(x.props)&&z.find(x.href)),ncx=items.find(x=>/dtbncx/i.test(x.type)&&z.find(x.href));
+  let list=[],body="";
+  if(nav){
+    const d=rdParseX(await z.text(z.find(nav.href)));
+    const typ=n=>String(n.getAttribute("epub:type")||n.getAttribute("role")||"");
+    const navs=[...d.getElementsByTagName("nav")];
+    const lm=navs.find(n=>/landmarks/.test(typ(n)));
+    if(lm){const a=[...lm.getElementsByTagName("a")].find(a=>/bodymatter/.test(typ(a)));if(a&&!/^#/.test(a.getAttribute("href")||""))body=zpath(nav.href,a.getAttribute("href"));}
+    const toc=navs.find(n=>/\btoc\b/.test(typ(n)))||navs.find(n=>n!==lm);
+    if(toc)list=[...toc.getElementsByTagName("a")].map(a=>({t:sq(a.textContent),h:/^#/.test(a.getAttribute("href")||"")?"":zpath(nav.href,a.getAttribute("href"))}));
+  }else if(ncx){
+    const d=new DOMParser().parseFromString(await z.text(z.find(ncx.href)),"application/xml");
+    list=byTag(d,"navPoint").map(np=>{const t=byTag(np,"text")[0],c=byTag(np,"content")[0];return {t:sq(t&&t.textContent),h:c?zpath(ncx.href,c.getAttribute("src")):""};});
+  }
+  const hit=list.find(x=>x.h&&WTR_TASTE_CHAPTER.test(x.t));
+  return hit?hit.h:body;
 }
 async function tasteEpub(f,signal){
   const got={n:0,asks:0},z=await tasteZip(f,signal,got);
@@ -29130,7 +29170,9 @@ async function tasteEpub(f,signal){
   const front=new Set();let start="";
   byTag(opf,"reference").forEach(r=>{const ty=String(r.getAttribute("type")||"").trim(),h=zpath(opfPath,String(r.getAttribute("href")||"").split("#")[0]);
     if(/^(text|bodymatter)$/i.test(ty)&&!start)start=h;else if(WTR_TASTE_FRONT.test(ty))front.add(h);});
-  const at=start?spine.findIndex(x=>x.href===start):-1;if(at>0)spine=spine.slice(at);
+  /* the book's own contents first — see THE FIRST CHAPTER, BY THE BOOK'S OWN CONTENTS */
+  let first="";try{first=await tasteTocStart(z,man,byTag);}catch(e){if(e&&e.net)throw e;}
+  const at=[first,start].map(h=>h?spine.findIndex(x=>x.href===h):-1).find(i=>i>=0);if(at>0)spine=spine.slice(at);
   const doc=document.implementation.createHTMLDocument("");
   for(const it of spine.filter(x=>!front.has(x.href)&&!/\bnav\b/.test(x.props)&&!WTR_TASTE_NAME.test(x.href)).slice(0,WTR_TASTE_PARTS)){
     const e=z.find(it.href);if(!e)continue;
