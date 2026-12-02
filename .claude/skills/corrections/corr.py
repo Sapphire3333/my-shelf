@@ -1,17 +1,19 @@
-"""Make a My Shelf corrections file from a copy saved with 🧪 Save a copy for testing.
+"""Make a My Shelf corrections file from the newest backup in Drive, or from a copy saved
+with 🧪 Save a copy for testing.
 
 The app's 📥 Corrections from a file (Shelf care) reads what this writes. Each change
 names its book, story or import row by id AND carries the title, author and present
 value as they were in the copy, so the app can tell a book renamed or edited since.
 
     import sys; sys.path.insert(0, r"<repo>/.claude/skills/corrections"); import corr
-    shelf = corr.load(r"C:/Users/<you>/.claude/shelf-copy/my-shelf-test-copy-<date>.json")
+    shelf = corr.load()    # the newest backup in Drive's "Shelf backups"
+    shelf = corr.load(r"C:/Users/<you>/.claude/shelf-copy/my-shelf-test-copy-<date>.json")   # import list jobs
     out = corr.File("Series for the import list", shelf)
     for row in shelf.rows: ...
         out.series(row, "Series Name", "2", why="…", sure=True)
     out.blurb(book, "new blurb", story=entry, why="…", src="https://…")
     out.pages(book, 240, story=entry)
-    out.write()            # Downloads/my-shelf-corrections-<date>-<job>.json
+    out.write()            # Drive's "Shelf corrections"/my-shelf-corrections-<date>-<job>.json
 
 Run Python with -I. The copy and the file it writes are private: never into the repo.
 """
@@ -82,7 +84,53 @@ def cover_look(data):
     return w, h, n / 576 < GREY_SHARE
 
 
-def load(path):
+DRIVE_ROOTS = ("G:/My Drive", "~/My Drive", "~/Google Drive/My Drive")   # Drive for desktop's usual mounts
+BACKUPS, CORR_FOLDER = "Shelf backups", "Shelf corrections"   # the app's DRV_BK_NAME and CORR_DRV_NAME
+_BACKUP_NAME = re.compile(r"^my-shelf-(?:auto-)?backup-\d{4}-\d{2}-\d{2}(?: \(\d+\))?\.json$")
+
+
+def drive_root():
+    """My Drive as Drive for desktop mounts it here: $MY_SHELF_DRIVE, else the first usual
+    place that exists, else None. Only ever list one folder of it: walking its big folders
+    with sizes or dates hangs for minutes."""
+    for p in ([os.environ["MY_SHELF_DRIVE"]] if os.environ.get("MY_SHELF_DRIVE") else []) + list(DRIVE_ROOTS):
+        p = os.path.expanduser(p)
+        if os.path.isdir(p):
+            return p
+    return None
+
+
+def newest_backup():
+    """the newest backup the app saved into Drive's "Shelf backups" (the daily
+    my-shelf-auto-backup-<date>.json, or one exported there by hand), by when it was written"""
+    root = drive_root()
+    folder = root and os.path.join(root, BACKUPS)
+    if not folder or not os.path.isdir(folder):
+        raise FileNotFoundError("no Drive folder " + BACKUPS + " on this computer: save a 🧪 copy and pass its path")
+    names = [n for n in os.listdir(folder) if _BACKUP_NAME.match(n)]
+    if not names:
+        raise FileNotFoundError("no backup in " + folder)
+    return os.path.join(folder, max(names, key=lambda n: os.path.getmtime(os.path.join(folder, n))))
+
+
+def corrections_folder():
+    """Drive's "Shelf corrections", which the app watches (📥 CORRECTIONS THAT ARRIVE THROUGH
+    DRIVE in index.html): a file written there is offered on Today and in Shelf care on every
+    device, with no Downloads and no loading by hand. None when Drive isn't on this computer."""
+    root = drive_root()
+    if not root:
+        return None
+    folder = os.path.join(root, CORR_FOLDER)
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+def load(path=None):
+    """a shelf to work from: the copy at `path`, or with no path the newest backup in Drive.
+    A backup carries the books and the settings that follow the owner between devices, but not
+    the import list, the Drive file list or one device's own settings: a job about those
+    (series for import rows, fics, Drive files, the words job's claudeReadSeen) needs a 🧪 copy."""
+    path = path or newest_backup()
     with open(os.path.expanduser(path), encoding="utf-8") as f:
         return Shelf(json.load(f), path)
 
@@ -500,7 +548,10 @@ class File:
         return c
 
     def write(self, folder=None):
-        folder = folder or os.path.join(os.path.expanduser("~"), "Downloads")
+        """into Drive's "Shelf corrections", which the app watches, and only there: the app
+        offers a Drive file until it is used, so a second copy in Downloads could be loaded twice.
+        Downloads only when Drive isn't on this computer, or a folder given for a test."""
+        folder = folder or corrections_folder() or os.path.join(os.path.expanduser("~"), "Downloads")
         slug = re.sub(r"[^a-z0-9]+", "-", self.job.lower()).strip("-")[:40] or "changes"
         path = os.path.join(folder, f"my-shelf-corrections-{datetime.date.today().isoformat()}-{slug}.json")
         out = {"myShelfCorrections": VERSION, "made": datetime.datetime.now().isoformat(timespec="seconds"),

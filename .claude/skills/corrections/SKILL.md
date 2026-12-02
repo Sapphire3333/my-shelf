@@ -14,11 +14,23 @@ day-to-day use.
 
 ## 1. The copy
 
-The job works from a copy the owner saves with ⚙ Settings → Export & import →
-🧪 Save a copy for testing (see the `shelf-copy` skill). Use the newest one in
-`~/.claude/shelf-copy/`. The file you write is only as fresh as that copy: the app
-checks each change's title and present value against the shelf as it is now,
-and anything changed since starts unticked and says so.
+The app saves a backup into the owner's Google Drive every day, in the folder
+**Shelf backups**, and Drive for desktop puts that folder on this computer
+(usually `G:/My Drive`; `corr.drive_root()` finds it, or `$MY_SHELF_DRIVE`).
+`corr.load()` with no path reads the newest one, so a job needs nothing from
+the owner first. A backup carries the books, collections and stories and the
+settings that follow the owner between devices; it does NOT carry the import
+list, the Drive file list or one device's own settings. A job about those —
+series for import rows, `fic`, `drive`, the `words` job's `claudeReadSeen`,
+anything reading `copy.serFind` — still works from a copy the owner saves with
+⚙ Settings → Export & import → 🧪 Save a copy for testing (see the `shelf-copy`
+skill), the newest one in `~/.claude/shelf-copy/`, passed to `corr.load(path)`.
+The file you write is only as fresh as what it was made from: the app checks
+each change's title and present value against the shelf as it is now, and
+anything changed since starts unticked and says so.
+
+List one Drive folder at a time: walking its big folders with sizes or dates
+hangs for minutes.
 
 **It is private.** The copy and every corrections file stay on this computer:
 never into the repo, a commit, a code comment, What's new or a test row.
@@ -30,17 +42,22 @@ writes the same shape. Run Python with `-I`:
 
 ```python
 import sys; sys.path.insert(0, r"<repo>/.claude/skills/corrections"); import corr
-shelf = corr.load(r"C:/Users/<you>/.claude/shelf-copy/my-shelf-test-copy-<date>.json")
+shelf = corr.load()   # the newest backup in Drive; or corr.load(path) for a 🧪 copy
 out = corr.File("Series for the import list", shelf)
 out.series(row, "Series Name", "2", why="what says so", sure=True)   # a row of shelf.rows, or a book
 out.series(row, "", why="a standalone")                             # in no series
 out.blurb(book, "the blurb", story=entry, why="…", src="https://…")
 out.pages(book, 240, story=entry, src="…")
-print(out.write())   # → Downloads/my-shelf-corrections-<date>-<job>.json
+print(out.write())   # → <My Drive>/Shelf corrections/my-shelf-corrections-<date>-<job>.json
 ```
 
-Tell the owner the file's name and where it is, and that it loads on the
-computer from Shelf care.
+`write()` puts the file in Drive's **Shelf corrections** folder, which the app
+watches (door 📥 CORRECTIONS THAT ARRIVE THROUGH DRIVE in index.html): within
+its ten-minute look, once Drive for desktop has uploaded it, the file stands as
+a line at the top of Today and a row in 🧰 Shelf care → 📥 Corrections from a
+file on every device, with 👀 Look at it. Nothing goes to Downloads, so it can't
+be loaded twice; Downloads is only the fallback when Drive isn't on this
+computer. Tell the owner the file's name and that the app will offer it.
 
 ## 3. The format
 
