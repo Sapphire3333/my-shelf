@@ -13985,6 +13985,47 @@ function unDelete(id){
   delete deletions[id];mapGone.deletions.add(id);return true;
 }
 
+/* ┌─ A CHARACTER THE CLOUD REFUSES ───────────────────────────────────────────┐
+   │ The cloud keeps each book and list as jsonb, and Postgres refuses two     │
+   │ things a JavaScript string can hold: the NUL character U+0000             │
+   │ ("unsupported Unicode escape sequence") and half of a surrogate pair, as  │
+   │ left by slicing an emoji in two ("Unicode low surrogate must follow a     │
+   │ high surrogate"). One NUL at the end of a person's line in a story's      │
+   │ notebook (nb.ch[].who[].d, from Claude's answer: trim() keeps a NUL)      │
+   │ made that book fail on every send, a retry a minute, for as long as the   │
+   │ book went unchanged; the diary counted "a send failed 5×: book:           │
+   │ unsupported Unicode escape sequence". Safe on the device, never on the    │
+   │ other one. So what goes up is cleaned first, in place: NULs dropped, a    │
+   │ lone half made U+FFFD. A book that changed is written back here too       │
+   │ (cloudSafeKeep), so both copies say the same and the stamp is untouched.  │
+   │ claudeAsk cleans every answer the same way, where the one seen came from. │
+   │ The test is one JSON.stringify: a clean book costs a regex over its text. │
+   └───────────────────────────────────────────────────────────────────────────┘ */
+const CLOUD_BAD=/\\u0000|\\ud[89a-f]/i;
+const cloudSafeText=x=>{const y=x.indexOf("\u0000")>=0?x.replace(/\u0000/g,""):x;
+  return typeof y.toWellFormed==="function"?y.toWellFormed():y.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,"�");};
+/* how many strings (keys included) it changed; 0 for a clean value */
+function cloudSafe(o){
+  if(!o||typeof o!=="object")return 0;
+  let s;try{s=JSON.stringify(o);}catch(e){return 0;}
+  if(!s||!CLOUD_BAD.test(s))return 0;
+  let n=0;
+  const fix=x=>{const y=cloudSafeText(x);if(y!==x)n++;return y;};
+  const walk=v=>{
+    if(Array.isArray(v)){for(let i=0;i<v.length;i++){const x=v[i];if(typeof x==="string")v[i]=fix(x);else if(x&&typeof x==="object")walk(x);}return;}
+    for(const k of Object.keys(v)){
+      const x=v[k],k2=fix(k);let y=x;
+      if(typeof x==="string")y=fix(x);else if(x&&typeof x==="object")walk(x);
+      if(k2!==k){delete v[k];v[k2]=y;}else if(y!==x)v[k]=y;
+    }
+  };
+  walk(o);
+  return n;
+}
+async function cloudSafeKeep(b){
+  try{await dbPut("books",b);}catch(e){}
+  const m=books.find(x=>x.id===b.id);if(m&&m!==b)cloudSafe(m);
+}
 async function flushQueue(){
   if(!SYNC.on||!SYNC.user||SYNC.flushing)return;
   clearTimeout(SYNC.retryT);
@@ -14134,6 +14175,7 @@ async function runOp(op){
   const s=SYNC.supa,uid=SYNC.user.id;
   if(op.kind==="book"){
     const b=await dbGetOrThrow("books",op.id);if(!b)return;
+    if(cloudSafe(b))await cloudSafeKeep(b);   /* see A CHARACTER THE CLOUD REFUSES */
     /* If the cloud holds an edit this device has never seen, both devices changed
        the book and this upload is about to erase the other one's work. Newest
        still wins — but the losing version goes to Recently deleted first, so
@@ -14191,7 +14233,8 @@ async function runOp(op){
        see ONLY WHAT CHANGED COMES DOWN */
     const L=META_LEAN,lean=L.ok===true&&L.uid===uid;
     if(lean&&op.key!=="trashCloud"&&L.at[op.key]!=null){
-      const uj=UP_JOIN[op.key],live=uj?uj[1]():null,mine=live!=null?live:value;
+      const uj=UP_JOIN[op.key],live=uj?uj[1]():null;let mine=live!=null?live:value;
+      if(typeof mine==="string")mine=cloudSafeText(mine);else cloudSafe(mine);   /* see A CHARACTER THE CLOUD REFUSES */
       const {data:cas,error:ce}=await s.from("meta").update({value:mine}).eq("user_id",uid).eq("key",op.key).eq("at",L.at[op.key]).select("at");
       if(ce)throw ce;
       if(Array.isArray(cas)&&cas.length){metaTook(op.key,cas[0].at,mine);return;}
@@ -14258,6 +14301,7 @@ async function runOp(op){
       if(row&&row.value!=null){const was=canonJson(leanQuiet(op.key,uj[1]()));if(uj[0](row.value)&&canonJson(leanQuiet(op.key,uj[1]()))!==was)upJoined(op.key);}
       const now=uj[1]();if(now!=null)value=now;
     }
+    if(typeof value==="string")value=cloudSafeText(value);else cloudSafe(value);   /* see A CHARACTER THE CLOUD REFUSES */
     if(lean){
       const {data:up,error}=await s.from("meta").upsert({user_id:uid,key:op.key,value}).select("at");
       if(error)throw error;
@@ -14334,7 +14378,7 @@ async function runBookBatch(ops){
   const live=[];
   for(const o of ops){
     const b=await dbGetOrThrow("books",o.id);
-    if(b)live.push({op:o,b});
+    if(b){if(cloudSafe(b))await cloudSafeKeep(b);live.push({op:o,b});}   /* see A CHARACTER THE CLOUD REFUSES */
   }
   if(!live.length)return;
   const ids=live.map(x=>x.b.id);
@@ -18724,6 +18768,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-02.19",lines:["<b>☁ A book that kept failing to reach your cloud goes up now.</b> A story's notebook could carry an invisible character from Claude's answer that your cloud refuses, so that one book failed to send every minute and never reached your other device. Whatever goes to your cloud is now cleaned of it first, on this device as well, and Claude's answers arrive without it. The device holding such a book sends it the next time it opens this build."]},
   {v:"2026-12-02.18",lines:["<b>📱 Six rows stop standing a letter wide on a phone.</b> At large text on a phone, some rows gave their words only a sliver of the width, so a title ran down the page a letter a line: the 🧵 Loose ends card, a file's row in the ☁ Drive tab, a story's line in a collection's Contents, and a thought kept at a page in ✎ Edit. In 🌅 Your day the Shelf Show tile's name had no room at all and its Spin button was cut off, and in ⋯ More the line with your level ran past the edge. Each of these rows wraps now, so the words get a line of their own."]},
   {v:"2026-12-02.17",go:["set:trouble:#appDiaryBox"],lines:["<b>📓 The diary's line says why a send failed, and keeps itself current.</b> In ⚙ Settings → If something is wrong → ⏱ Where the time goes, the diary's lines now name a failed send with its reason, and the app's own warnings. They are drawn again each minute and when a page has gone to your cloud, so the first line no longer says not sent yet after it was. The switch's label is shorter, so its ☆ stays on its row on a phone."]},
   {v:"2026-12-02.16",go:["tab:ach"],lines:["<b>🏅 Medals fit a phone at large text.</b> On a phone read at about twice the usual text size, the How big slider ran off the side of the page and a wall's count (5 of 8) stood as three lines, a word on each. The slider now narrows to fit and the count keeps to one line. The layout check that runs before every build has two new passes at that size, a 412 px phone at 210% text, which is how these two were found."]},
@@ -38795,6 +38840,7 @@ async function claudeAsk(body){
   if(r.status===400&&j&&/unknown kind/i.test(String(j.error||"")))throw new Error("the claude function in Supabase is an older copy — paste claude-function.ts over it again and Deploy (step 2)");
   /* what it wrote goes with the failure: a list cut off at its limit and one that was never there look alike otherwise */
   if(!r.ok||!j||!j.ok){const er=new Error(claudeCutSay(String((j&&(j.error||j.message||j.msg))||("Supabase answered "+r.status)).slice(0,200),j&&j.usage,body.max_tokens));er.usage=j&&j.usage;throw er;}
+  cloudSafe(j);   /* a NUL in an answer once kept a book out of the cloud: see A CHARACTER THE CLOUD REFUSES */
   return j;
 }
 /* ---- AN ANSWER THAT RAN OUT OF ROOM SAYS SO ----

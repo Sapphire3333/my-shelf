@@ -9097,6 +9097,46 @@ const SMOKE=`
         return "three errors, a failed send, two draws and a spell on the page; none of ten shelf words in it";
       }finally{APPDIARY.days=keepDays;APPDIARY.trail=keepTrail;settings.appDiaryOff=wasOff;}
     });});
+  /* measured on a phone's diary: "a send failed 5×: book: unsupported Unicode escape
+     sequence". A person's line in a story's notebook ended in a NUL from Claude's
+     answer, and Postgres refuses a NUL (and half an emoji) in jsonb. A stand-in
+     cloud that refuses them the same way; invented books, the real ones put back */
+  await check("a NUL or half an emoji in a book, a list or Claude's answer is cleaned before the cloud refuses it",async()=>{
+    const NUL=String.fromCharCode(0),HALF=String.fromCharCode(0xD83D),BS=String.fromCharCode(92);
+    const got=[];
+    const refused=p=>{const s=JSON.stringify(p).toLowerCase();return s.indexOf(BS+"u0000")>=0||s.indexOf(BS+"ud83d")>=0;};
+    const q=()=>{const b={select(){return b;},eq(){return b;},in(){return b;},maybeSingle(){return b;},then(res,rej){return Promise.resolve({data:null,error:null}).then(res,rej);}};return b;};
+    const client={auth:{getSession:async()=>({data:{session:{access_token:"t"}}})},
+      from:()=>({select:()=>q(),upsert:p=>{const bad=refused(p);if(!bad)got.push(p);return Promise.resolve(bad?{data:null,error:{message:"unsupported Unicode escape sequence"}}:{data:null,error:null});}})};
+    const nb=d=>({ch:[{t:"One",who:[{n:"Wren",d:d}]}]});
+    const b1=B("fx-n1","Tide Lamp "+HALF,"Ann Fixture",{type:"collection",entries:[E("n1a","The Lamp Keeper",{nb:nb("Keeps the lamp and waits for the boat."+NUL)})]});
+    const b2=B("fx-n2","Gull Rock","Ann Fixture"),b3=B("fx-n3","Salt Road","Ann Fixture",{summary:"A road by the sea."+NUL});
+    const kS=SYNC.supa,kU=SYNC.user,kSeen=Object.assign({},SYNC.seen),kF=window.fetch,kUrl=CFG.url;
+    try{
+      SYNC.supa=client;SYNC.user={id:"fx"};CFG.url="http://127.0.0.1:1";
+      must((await client.from("books").upsert({data:{t:"x"+NUL}})).error,"the stand-in cloud took a NUL, so it proves nothing");
+      for(const b of [b1,b2,b3])await dbPut("books",JSON.parse(JSON.stringify(b)));
+      return await onShelf([b1,b2,b3],async()=>{
+        await runOp({kind:"book",id:"fx-n1"});
+        const up=got.find(p=>p.id==="fx-n1");
+        must(up,"the book with a NUL in its notebook never reached the cloud");
+        must(up.data.entries[0].nb.ch[0].who[0].d==="Keeps the lamp and waits for the boat.","the line went up as: "+JSON.stringify(up.data.entries[0].nb.ch[0].who[0].d));
+        must(up.data.title==="Tide Lamp "+String.fromCharCode(0xFFFD),"half an emoji went up as: "+JSON.stringify(up.data.title));
+        const kept=await dbGet("books","fx-n1");
+        must(kept&&!refused(kept)&&!refused(b1),"this device still holds what the cloud refuses, so the two copies differ");
+        must(kept.modified===b1.modified,"cleaning moved the book's stamp");
+        await runBookBatch([{kind:"book",id:"fx-n2"},{kind:"book",id:"fx-n3"}]);
+        must(got.some(p=>Array.isArray(p)&&p.length===2&&p[1].data.summary==="A road by the sea."),"a batch holding one book with a NUL did not go up whole");
+        const map={};map["Wren"+NUL]="Keeps"+NUL;
+        must(cloudSafe(map)===2&&map.Wren==="Keeps"&&!("Wren"+NUL in map),"a list's key and value: "+JSON.stringify(Object.keys(map)));
+        must(cloudSafe({a:"plain",b:["words"],c:{d:"emoji 😀"}})===0,"a clean value was changed");
+        window.fetch=async()=>new Response(JSON.stringify({ok:true,json:{people:[{name:"Wren",about:"Keeps the lamp."+NUL}]}}),{status:200,headers:{"Content-Type":"application/json"}});
+        const j=await claudeAsk({kind:"ask",text:"a part"});
+        must(j.json.people[0].about==="Keeps the lamp.","Claude's answer kept its NUL: "+JSON.stringify(j.json.people[0].about));
+        return "a notebook line's NUL and a title's half emoji cleaned on the way up and on this device, stamp unchanged; a batch goes up whole; Claude's answers come in clean";
+      });
+    }finally{SYNC.supa=kS;SYNC.user=kU;Object.keys(SYNC.seen).forEach(k=>{if(!(k in kSeen))delete SYNC.seen[k];});window.fetch=kF;CFG.url=kUrl;
+      for(const id of ["fx-n1","fx-n2","fx-n3"]){delete SYNC.held[id];await dbDel("books",id);}}});
   await check("every screen draws",async()=>{
     const drawn=[];
     for(const v of ["overview","care","library","challenges","ach","search","insights","quotes","history","settings"]){
