@@ -14231,7 +14231,7 @@ async function runOp(op){
       const {data:row,error:re}=await s.from("meta").select("value").eq("user_id",uid).eq("key",op.key).maybeSingle();
       if(re)throw re;
       /* news only when the list's content moved, not its order — see THE CLOUD HANDS A LIST BACK IN ITS OWN ORDER */
-      if(row&&row.value!=null){const was=canonJson(uj[1]());if(uj[0](row.value)&&canonJson(uj[1]())!==was)upJoined(op.key);}
+      if(row&&row.value!=null){const was=canonJson(leanQuiet(op.key,uj[1]()));if(uj[0](row.value)&&canonJson(leanQuiet(op.key,uj[1]()))!==was)upJoined(op.key);}
       const now=uj[1]();if(now!=null)value=now;
     }
     if(lean){
@@ -14412,13 +14412,16 @@ function metaLeanForget(){META_LEAN={uid:"",ok:META_LEAN.ok,at:{},sig:{}};clearT
    │ (LEAN_KEY in localStorage, never synced), each with a measure of this    │
    │ device's copy of the list as it stood when it was saved (leanMeasure:    │
    │ its length, the hash of its text and the hash of its content; saved by   │
-   │ metaLeanSave, two seconds after a stamp is taken). At the first pull of  │
-   │ a visit (metaLeanFor) a stamp is believed only where this device's copy, │
-   │ as it was loaded, is still exactly that copy. A join kept in memory and  │
-   │ never written, or a list changed here since, fetches that list again,    │
-   │ the safe side as before: a stamp believed for a copy that lacked the     │
-   │ cloud's version would let an upload go over it and lose the other        │
-   │ device's change. A list with no home named in LEAN_HOME is not kept.     │
+   │ metaLeanSave two seconds after a stamp is taken, after every pull, and   │
+   │ as the page goes out of view, so that what this device changed in the   │
+   │ visit is measured too — the game record changed in every visit and was  │
+   │ fetched again at every opening until it was). At the first pull of a    │
+   │ visit (metaLeanFor) a stamp is believed only where this device's copy,  │
+   │ as it was loaded, is still exactly the one last measured. A join kept   │
+   │ in memory and never written fetches that list again, the safe side as   │
+   │ before: a stamp believed for a copy that lacked the cloud's version      │
+   │ would let an upload go over it and lose the other device's change. A    │
+   │ list with no home named in LEAN_HOME is not kept.                        │
    │ Nothing goes up over a kept stamp before that first pull: runOp takes    │
    │ the lean way only once META_LEAN's uid is the signed-in one. WHAT THE    │
    │ CLOUD SENDS says how many came back this way (META_LEAN.kept).           │
@@ -14437,7 +14440,7 @@ const LEAN_HOME={genres:()=>genres,dnfReasons:()=>dnfCustom,audiences:()=>audCus
    order than the one written, with nothing in it changed, so a plain text that
    differs at the same length is weighed again by content (leanSame). */
 const leanMeasure=(key,canon)=>{const get=LEAN_HOME[key];if(!get)return null;
-  try{const v=get(),j=JSON.stringify(v);return j==null?null:[j.length,strHash(j),canon?metaSigOf(v):null];}catch(e){return null;}};
+  try{const v=leanQuiet(key,get()),j=JSON.stringify(v);return j==null?null:[j.length,strHash(j),canon?metaSigOf(v):null];}catch(e){return null;}};
 const leanSame=(key,r)=>{const m=leanMeasure(key);if(!m||m[0]!==r[2])return false;if(m[1]===r[3])return true;
   if(r[4]==null)return false;const c=leanMeasure(key,true);return !!c&&c[2]===r[4];};
 let leanSaveT=0;
@@ -14448,12 +14451,14 @@ function metaLeanSave(){try{
   const prev=(old&&old.uid===L.uid&&old.k)||{},k={};
   for(const key in L.at){
     if(!LEAN_HOME[key]||L.sig[key]==null)continue;
-    /* a stamp that has not moved keeps the measure it was saved with: the copy
-       it was taken for held the cloud's version, and so does anything this
-       device has made of it since */
-    const p=prev[key];
-    const m=p&&p[0]===L.at[key]&&p[1]===L.sig[key]?[p[2],p[3],p[4]]:leanMeasure(key,true);
-    if(m)k[key]=[L.at[key],L.sig[key],m[0],m[1],m[2]];
+    /* measured afresh each time, so what this device changed since the stamp
+       was taken (XP earned, a task ticked, each day's digest) counts as the
+       copy too — it is on disk by the next opening, and it still holds the
+       cloud's version underneath. The content hash is dear on the biggest
+       lists, so a list whose text is the one measured before keeps it */
+    const p=prev[key],m=leanMeasure(key);if(!m)continue;
+    const c=p&&p[2]===m[0]&&p[3]===m[1]?p[4]:(leanMeasure(key,true)||[])[2];
+    k[key]=[L.at[key],L.sig[key],m[0],m[1],c==null?null:c];
   }
   localStorage.setItem(LEAN_KEY,JSON.stringify({uid:L.uid,k}));
 }catch(e){}}
@@ -14488,7 +14493,20 @@ function canonJson(v){
     if(!x||typeof x!=="object"||Array.isArray(x))return x;
     const o={};Object.keys(x).sort().forEach(n=>{o[n]=x[n];});return o;});
 }
-const metaSigOf=v=>{try{return strHash(canonJson(v));}catch(e){return null;}};
+/* ---- THIS DEVICE'S OWN HOUSEKEEPING IS NOT A CHANGE ----
+   questSave stamps the game record's `at` at every save, the first of them at
+   every start, and digestSave writes this device's own entry of the use
+   digest with the hour: so each opening found the game record "changed"
+   here, fetched it again (220 KB on a shelf of a few thousand) and sent it
+   back, with nothing in the game moved. Per list, the parts that are only
+   this device's bookkeeping are left out of every comparison (leanQuiet):
+   the fingerprint, the pull's news test, the newcomers check, the measure
+   of the copy kept between visits. They still travel: an upload sends the
+   whole list. */
+const LEAN_QUIET={quests:v=>{if(!v||typeof v!=="object"||Array.isArray(v))return v;const o=Object.assign({},v);delete o.at;return o;},
+  useDigest:v=>{if(!v||!v.dev||typeof v.dev!=="object")return v;const o=Object.assign({},v,{dev:Object.assign({},v.dev)});try{delete o.dev[moneyDev()];}catch(e){}return o;}};
+const leanQuiet=(key,v)=>{const f=key&&LEAN_QUIET[key];return f?f(v):v;};
+const metaSigOf=(v,key)=>{try{return strHash(canonJson(leanQuiet(key,v)));}catch(e){return null;}};
 /* per list, [the hash of this device's copy as plain text, the cloud's fingerprint]
    when pullAll last found the two the same */
 const PULL_SAME={};
@@ -14522,7 +14540,7 @@ async function metaPullRows(s,uid){
    stamps only ever rise, so the higher one is always the later version. */
 function metaTook(key,at,v){const L=META_LEAN;if(L.ok!==true||at==null)return;
   if(L.at[key]!=null&&(+at||0)<L.at[key])return;
-  L.at[key]=+at||0;L.sig[key]=metaSigOf(v);metaLeanSaveSoon();}   /* see THE STAMPS OUTLAST A VISIT */
+  L.at[key]=+at||0;L.sig[key]=metaSigOf(v,key);metaLeanSaveSoon();}   /* see THE STAMPS OUTLAST A VISIT */
 const metaTookRows=rows=>(rows||[]).forEach(r=>{if(r&&r.at!=null)metaTook(r.key,r.at,r.value);});
 async function pullAll(){
   if(!SYNC.on||!SYNC.user||SYNC.pulling)return;
@@ -14551,12 +14569,12 @@ async function pullAll(){
      months and fills in lists a record lacks, so the first pull of a visit
      read as news. `trust`: the join's own answer stands (mergePrefs says
      only what shows) */
-  const took=(row,get,fn,trust)=>{let a=null;try{a=canonJson(get());}catch(e){}
-    const came=metaSigOf(row.value);
+  const took=(row,get,fn,trust)=>{let a=null;try{a=canonJson(leanQuiet(row.key,get()));}catch(e){}
+    const came=metaSigOf(row.value,row.key);
     if(!fn())return false;
     if(came!=null&&((a!=null&&came===strHash(a))||came===META_LEAN.sig[row.key]))return false;
     if(trust)return true;
-    try{return canonJson(get())!==a;}catch(e){return true;}};
+    try{return canonJson(leanQuiet(row.key,get()))!==a;}catch(e){return true;}};
   try{
     const s=SYNC.supa,uid=SYNC.user.id;
     /* the stamps are a line per book; written at the end only if they moved */
@@ -14797,7 +14815,7 @@ async function pullAll(){
            is no cloud copy at all. Written to disk BEFORE it is queued: the
            upload reads the stored record, and a key that had never been stored
            would have gone up as an empty one and wiped the other device's. */
-        {const sent=k=>{const r=metaRows.find(x=>x.key===k);if(r)return metaSigOf(r.value);
+        {const sent=k=>{const r=metaRows.find(x=>x.key===k);if(r)return metaSigOf(r.value,k);
            /* not fetched because it had not changed: the cloud holds what this device took */
            return got.has&&got.has.has(k)&&META_LEAN.sig[k]!=null?META_LEAN.sig[k]:null;};
          const mine={quests,achSeen,streaks,tidyKeep:tidyRulings(),petPics,shopPics,ownIcons,pzPics,simFav,hcStars,worlds:wldMap,songTags,songInfo:songApple,tvWatch,tvEps,screenOwn:scrOwn,mdSeen,authorBios:settings.authorBios};
@@ -14806,9 +14824,9 @@ async function pullAll(){
            /* by content (canonJson), which costs four times a plain text on the
               biggest lists: a list whose plain text has not moved since it was
               last found the same (PULL_SAME) is passed on that text's hash */
-           const s=sent(k);let raw=null;try{raw=strHash(JSON.stringify(mine[k]));}catch(e){}
+           const s=sent(k);let raw=null;try{raw=strHash(JSON.stringify(leanQuiet(k,mine[k])));}catch(e){}
            const ps=PULL_SAME[k];if(ps&&raw!=null&&s!=null&&ps[0]===raw&&ps[1]===s)continue;
-           if(metaSigOf(mine[k])===s){if(raw!=null&&s!=null)PULL_SAME[k]=[raw,s];continue;}
+           if(metaSigOf(mine[k],k)===s){if(raw!=null&&s!=null)PULL_SAME[k]=[raw,s];continue;}
            delete PULL_SAME[k];
            /* the author lines are kept in settings, and runOp sends them from there */
            if(k!=="authorBios")await dbPut("meta",{k,v:mine[k]});
@@ -14980,6 +14998,7 @@ async function pullAll(){
      if(lifted.length){touched=true;liftedN=lifted.length;lifted.forEach(id=>enqueue({kind:"book",id}));}}
     {let now="";try{now=JSON.stringify(SYNC.seen);}catch(e){}if(!now||now!==seenWas)dbPut("meta",{k:"seenMod",v:SYNC.seen});}
     setSync("synced");SYNC.pulledAt=Date.now();   /* read by tasksDiag */
+    metaLeanSaveSoon();   /* see THE STAMPS OUTLAST A VISIT */
     /* a new device has now heard whether a copy of its settings exists */
     if(settings.devCopyWait){delete settings.devCopyWait;saveSettings();}
     prefsRescue().catch(()=>{});
@@ -15766,6 +15785,8 @@ function onHidden(){
   if(impSaveT)writeImportQueue();   /* a staged list waiting on its timer */
   /* and the uploads still to go, written at once rather than after a read */
   if(qSaveT||SYNC.queue.length)writeSyncQueueNow();
+  /* the lists as they stand now, measured — see THE STAMPS OUTLAST A VISIT */
+  clearTimeout(leanSaveT);metaLeanSave();
 }
 let lastMaint=0,hiddenAt=0;
 /* everything this device might not have heard about yet, asked for on purpose.
@@ -18679,6 +18700,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-02.14",go:["tab:settings"],lines:["<b>☁ The game record stays put too.</b> Your game's record was fetched again and sent back at every opening, because the app stamps it with the time whenever it saves it, the first time at every start, and that read as a change. Only a real change in the game counts now, so an opening with nothing new on your other device brings none of your lists down."]},
   {v:"2026-12-02.13",go:["tab:settings"],lines:["<b>☁ Less comes down from the cloud.</b> Every time the app opened, it fetched all your shared lists again, a few megabytes each time; now it remembers which version of each list it already has, checks that its own copy hasn't changed since, and fetches only the lists that have. And the lines in authors' panels (✨ Who they are, and the ones the corrections files wrote) now travel as a list of their own, so changing any setting that follows you no longer sends most of a megabyte of them along with it. Lines written on both devices are joined author by author now, so neither side's are lost, and for an author looked up on both the newer lines win. ⚙ Settings → Backups and room → Storage → ▸ What it was says how many lists an opening already had."]},
   {v:"2026-12-02.12",go:["tab:care"],lines:["<b>🧰 Shelf care and ⚙ Settings stay where you left them.</b> Each time you came back to the window the app asked the cloud for news, and the cloud hands your lists back with their contents in its own order, so a task you had just ticked read as news and the whole page was drawn again under you. Your own lists coming back are no news now, and the app no longer sends them up and fetches them again on every return. Real news from your other device doesn't redraw Shelf care or Settings either: a line at the foot says what came, and <b>Show it</b> draws it in place (any other screen shows it anyway). Opening the app draws the page twice instead of three times. ⚙ Settings → Backups and room → Storage → ▸ Why the page redrew now names the list that changed, and notes each time news waited for you."]},
   {v:"2026-12-02.11",go:["tab:care"],lines:["<b>🧰 Shelf care sits still while the stars come in.</b> While your Want to read was being asked about Hardcover, Shelf care's ⭐ card was drawn again every half minute; now only its one line about how far it has got changes. And the Library on your other device is no longer drawn again each time the stars arrive: they show the next time a row is drawn."]},
