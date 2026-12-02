@@ -153,6 +153,30 @@ class File:
         self.changes.append(c)
         return c
 
+    def prizes(self, book, found, story=None, why="", src="", doubt=""):
+        """Prizes a book, collection or story won or was shortlisted for (kind "prizes", build
+        2026-12-02.1 on): found [{"name", "year", "won"}], won True for a win and False for a
+        shortlist or a nomination, the name as the prize calls itself ("… Award for Best Novel").
+        The app writes the list as it stands here, so give every prize the item has, wins and
+        shortlists together. `was` is the item's list in the copy: a row whose list changed since
+        starts unticked. Nothing found is left out (returns None)."""
+        x = story if story is not None else book
+        def clean(lst):
+            out = []
+            for p in lst or []:
+                if not isinstance(p, dict):
+                    continue
+                n = " ".join(str(p.get("name") or "").split())
+                if not n:
+                    continue
+                y = "".join(ch for ch in str(p.get("year") or "") if ch.isdigit())[:4]
+                out.append({"name": n, "year": y, "won": bool(p.get("won"))})
+            return out
+        to = clean(found)
+        if not to:
+            return None
+        return self._book("prizes", book, story, {"to": to, "was": clean(x.get("prizes")), "why": why, "src": src, "doubt": doubt}, keep=("was",))
+
     def drive(self, book, f, story=None, why="", none=None):
         """A Drive file that IS this book or story (build 2026-11-29.8 on): f is a file of the
         copy's Drive list, {id, name, size, mime, ...}. Written where Connect your Drive files'
