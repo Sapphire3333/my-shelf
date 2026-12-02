@@ -8259,6 +8259,85 @@ const SMOKE=`
       must(steps(F,n0)==="select:value upsert","the bin went up as: "+steps(F,n0));
       return "no stamp: the old way; a pull with nothing changed asks for key and at only; one changed list, one fetched; genres brings metaTimes; up over the version taken in one request, else read, join, write";}
     finally{SYNC.supa=kS;SYNC.user=kU;META_LEAN=kL;}});
+  /* measured with a stand-in cloud that keeps an object's keys the way jsonb does
+     (shortest first, then by their bytes): every pull fetched six lists, found its
+     own copy different, sent them up again and fetched them again, and a task
+     ticked here came back as a change that redrew Shelf care. Two invented books
+     and a made-up day of tasks; the real ones are put back */
+  await check("a pull that brings back the cloud's own key order redraws and sends nothing, a ticked task goes up in one request, Shelf care holds news in a line",async()=>{
+    const te=new TextEncoder();
+    const kcmp=(a,b)=>{const x=te.encode(a),y=te.encode(b);if(x.length!==y.length)return x.length-y.length;for(let i=0;i<x.length;i++)if(x[i]!==y[i])return x[i]-y[i];return 0;};
+    const jb=v=>Array.isArray(v)?v.map(jb):v&&typeof v==="object"?Object.keys(v).sort(kcmp).reduce((o,k)=>{o[k]=jb(v[k]);return o;},{}):v;
+    const cl=v=>jb(JSON.parse(JSON.stringify(v===undefined?null:v)));
+    const T=new Map(),log=[];let clock=5000;
+    const put=(k,v)=>T.set(k,{value:cl(v),at:++clock});
+    const run=st=>{
+      if(st.table==="books"){
+        if(st.mode==="select"){let rows=books.map(b=>({id:b.id,modified:b.modified||0}));if(st.range)rows=rows.slice(st.range[0],st.range[1]+1);return {data:rows,error:null};}
+        log.push("books:"+st.mode);return {data:null,error:null};}
+      const keyOk=k=>(st.f.key===undefined||st.f.key===k)&&(!st.inK||st.inK.includes(k));
+      if(st.mode==="select"){const cols=st.cols.split(",");
+        const rows=[...T].filter(([k])=>keyOk(k)).map(([k,r])=>{const o={};cols.forEach(c=>{o[c]=c==="key"?k:cl(r[c]);});return o;});
+        log.push("select:"+st.cols+(cols.includes("value")?"["+rows.map(r=>r.key).join("+")+"]":""));
+        return {data:st.single?(rows[0]||null):rows,error:null};}
+      if(st.mode==="update"){const r=T.get(st.f.key);
+        if(!r||(st.f.at!==undefined&&r.at!==st.f.at)){log.push("update-:"+st.f.key);return {data:[],error:null};}
+        r.value=cl(st.payload.value);r.at=++clock;log.push("update:"+st.f.key);return {data:st.sel?[{at:r.at}]:null,error:null};}
+      put(st.payload.key,st.payload.value);log.push("upsert:"+st.payload.key);return {data:st.sel?[{at:T.get(st.payload.key).at}]:null,error:null};
+    };
+    const q=(table,mode,payload)=>{const st={table,mode,payload,cols:"",sel:"",f:{},inK:null,single:false,range:null};
+      const b={select(c){if(mode==="select")st.cols=c;else st.sel=c||"*";return b;},eq(c,v){if(c!=="user_id")st.f[c]=v;return b;},
+        in(c,a){st.inK=a;return b;},maybeSingle(){st.single=true;return b;},order(){return b;},range(a,z){st.range=[a,z];return b;},
+        then(res,rej){return Promise.resolve().then(()=>run(st)).then(res,rej);}};
+      return b;};
+    const client={from:t=>({select:c=>q(t,"select").select(c),update:p=>q(t,"update",p),upsert:p=>q(t,"upsert",p)}),
+      storage:{from:()=>({download:async()=>({data:null,error:{status:404,message:"not found"}})})}};
+    const kS={supa:SYNC.supa,user:SYNC.user,on:SYNC.on,queue:SYNC.queue.slice(),lean:META_LEAN},keepQ=JSON.stringify(quests),kV=view;
+    const kR=syncRedrawSoon,kP=renderKeepPlace,asked=[];let drew=0;
+    const settle=async()=>{for(let i=0;i<60&&(SYNC.flushing||SYNC.queue.length);i++)await new Promise(r=>setTimeout(r,40));};
+    try{
+      return await onShelf([B("fx-pa","Harbour Lights","Ann Fixture",{modified:1000}),B("fx-pb","Salt Road","Bea Fixture",{modified:2000})],async()=>{
+        must(canonJson({b:1,a:{d:1,c:[2,1]}})===canonJson({a:{c:[2,1],d:1},b:1}),"one list in two key orders read as two");
+        must(canonJson({a:[1,2]})!==canonJson({a:[2,1]}),"a list's order of entries was ignored");
+        quests.daily={day:todayStr(),got:["edit"],slots:{"tidy-up":1,edit:1},gotAt:{"tidy-up":5,edit:4}};
+        /* the record as a join leaves it, as any record that has synced once is */
+        mergeQuests(JSON.parse(JSON.stringify(quests)));
+        const mine={quests,achSeen,streaks,tidyKeep:tidyRulings(),petPics,shopPics,ownIcons,pzPics,simFav,hcStars,worlds:wldMap,songTags,songInfo:songApple,tvWatch,tvEps,screenOwn:scrOwn,mdSeen};
+        for(const k in mine)if(mine[k])put(k,mine[k]);
+        /* settings go up from the page's own saves, not from the pull: there, and left out of what is read below */
+        if(sharedPrefs)put("prefs",sharedPrefs);
+        const seen=()=>log.filter(s=>!/:prefs$/.test(s)).join(" ");
+        syncRedrawSoon=function(why,what){asked.push(String(why)+" | "+(what||[]).join("+"));};
+        SYNC.on=true;SYNC.user={id:"fx"};SYNC.supa=client;SYNC.queue=[];META_LEAN={uid:"",ok:null,at:{},sig:{}};
+        await pullAll();await settle();
+        must(!asked.length,"the first pull, which brought back only this device's own lists, asked to redraw: "+asked.join(" / "));
+        must(!log.some(s=>/^(update|upsert|books)/.test(s)&&!/:prefs$/.test(s)),"the first pull sent its own lists back up: "+log.join(" "));
+        log.length=0;await pullAll();await settle();
+        must(seen()==="select:key,at","a second pull with nothing changed did: "+log.join(" "));
+        log.length=0;quests.daily.slots=Object.assign({},quests.daily.slots,{"zz-new-task":1,ab:1});enqueue({kind:"meta",key:"quests"});await settle();
+        must(seen()==="update:quests","a ticked task went up as: "+log.join(" "));
+        log.length=0;await pullAll();await settle();
+        must(!asked.length&&seen()==="select:key,at","after the tick a pull asked to redraw ("+asked.join(" / ")+") or did: "+log.join(" "));
+        const other=JSON.parse(JSON.stringify(quests));other.xp=(other.xp||0)+50;put("quests",other);
+        await pullAll();await settle();
+        must(asked.length===1&&/quests and games/.test(asked[0]),"news from the other device asked: "+(asked.join(" / ")||"nothing"));
+        syncRedrawSoon=kR;renderKeepPlace=async function(){drew++;};
+        view="care";syncRedrawSoon("a pull: quests and games",["quests and games"]);
+        await new Promise(r=>setTimeout(r,800));
+        const bar=document.getElementById("syncHeld"),last=drawLoad().slice(-1)[0]||[];
+        must(drew===0,"Shelf care was redrawn by syncing "+drew+" times");
+        must(bar&&/quests and games/.test(bar.textContent)&&/^held/.test(String(last[2]||"")),"no held line on Shelf care: "+(bar?bar.textContent:"none")+" / "+last[2]);
+        bar.querySelector('[data-sh="go"]').click();
+        must(drew===1&&!document.getElementById("syncHeld"),"Show it drew "+drew+" times, the line left: "+!document.getElementById("syncHeld"));
+        view="overview";syncRedrawSoon("a pull: 1 book",["1 book"]);
+        await new Promise(r=>setTimeout(r,800));
+        must(drew===2&&!document.getElementById("syncHeld"),"Today was not redrawn in place: "+drew);
+        META_LEAN={uid:"fx",ok:true,at:{},sig:{}};metaTook("fx-l",10,1);metaTook("fx-l",5,2);
+        must(META_LEAN.at["fx-l"]===10,"an older stamp went over a newer one: "+META_LEAN.at["fx-l"]);
+        return "own lists back in the cloud's key order: no redraw, nothing sent; the next pull asks key and at only; a tick goes up in one update; the other device's XP: one redraw; on Shelf care a held line, drawn by Show it; Today redrawn in place";});
+    }finally{syncRedrawSoon=kR;renderKeepPlace=kP;view=kV;syncHeldClear();
+      SYNC.supa=kS.supa;SYNC.user=kS.user;SYNC.on=kS.on;SYNC.queue=kS.queue;META_LEAN=kS.lean;delete SYNC.seen["fx-pa"];delete SYNC.seen["fx-pb"];
+      quests=JSON.parse(keepQ);questSave();}});
   /* a fic with two people, a pairing, three people at once and the archive's own category and notes among its lists; a book
      tagged with a kind of person; an AI story; an AI collection of two stories, one of which keeps a prompt already */
   await check("🪄 the prompt: people off fics and books' tags and never a category, named people in every draw, the slider changes the question, an AI story arriving pays nothing, the story chosen and a line written pay once and stay on its page",async()=>{
