@@ -5139,7 +5139,7 @@ const SMOKE=`
     finally{if(kr===undefined)delete settings.songRules;else settings.songRules=kr;}});
   /* ↻ Look again listed the whole Drive every time; it asks only what changed, tried on a stand-in Drive */
   await check("look again asks Drive only what changed: new, gone, renamed, a new folder; a folder moved in lists it all afresh",async()=>{
-    const kf=window.fetch,kd=settings.drive,kl=localStorage.getItem(DRV_LIST_KEY),km=drvFilesMemo,kt=drvTok,ke=drvExp;
+    const kf=window.fetch,kd=settings.drive,kl=drvListMem,km=drvFilesMemo,kt=drvTok,ke=drvExp;
     const EP="application/epub+zip",DIRM="application/vnd.google-apps.folder",now=new Date().toISOString(),old="2024-03-01T10:00:00.000Z";
     const ch=(id,name,parent,mime,when)=>({fileId:id,removed:false,file:{id:id,name:name,mimeType:mime||EP,size:"1000",parents:[parent],trashed:false,createdTime:when||now}});
     let mode="changes";const calls=[];
@@ -5157,13 +5157,13 @@ const SMOKE=`
         if(p.indexOf("files?")===0)return J({files:decodeURIComponent(p).indexOf("epub")<0?[{id:"fx-a",name:"Kites",parents:["fx-root"]}]:[{id:"f1",name:"The Lost Kite.epub",mimeType:EP,size:"1000",parents:["fx-a"],createdTime:old}]});
         return J({error:{message:"unexpected"}},404);};
       /* a list kept before this: names without days, no place to ask from, each file's kind written out */
-      localStorage.setItem(DRV_LIST_KEY,JSON.stringify({id:"fx-root",at:Date.now()-86400000,looked:5,dirs:[{id:"fx-a",name:"Kites",p:"fx-root"}],
-        files:[["f1","The Lost Kite.epub",1000,EP,"file","fx-a"],["f2","The Red Door.epub",1000,EP,"file","fx-a"],["f3","Gone Soon.epub",1000,EP,"file","fx-a"]]}));
+      drvListMem={id:"fx-root",at:Date.now()-86400000,looked:5,dirs:[{id:"fx-a",name:"Kites",p:"fx-root"}],
+        files:[["f1","The Lost Kite.epub",1000,EP,"file","fx-a"],["f2","The Red Door.epub",1000,EP,"file","fx-a"],["f3","Gone Soon.epub",1000,EP,"file","fx-a"]]};
       drvFilesMemo=null;
       const oldList=drvListLoad();
       must(oldList&&oldList.files.length===3&&oldList.files[0].mime===EP&&!oldList.tok,"a list kept before this wasn't read: "+JSON.stringify(oldList&&oldList.files[0]));
       oldList.tok="T1";drvListSave(oldList);
-      const packed=JSON.parse(localStorage.getItem(DRV_LIST_KEY));
+      const packed=drvListMem;
       must(packed.mimes.join()===EP&&packed.files[0][3]===0&&drvListLoad().files[0].mime===EP,"each kind of file isn't written once: "+JSON.stringify(packed.files[0]));
       const files=await drvFolderFiles(true),m=drvFilesMemo,by=i=>files.find(f=>f.id===i);
       must(calls.join()==="changes,changes","asked for more than the changes: "+calls.join());
@@ -5176,7 +5176,92 @@ const SMOKE=`
       must(calls.join()==="changes,changes/startPageToken,files,files"&&drvFilesMemo.said.full&&drvFilesMemo.said.why==="moved"&&drvFilesMemo.tok==="T-FULL"&&again.length===1&&again[0].t>0,
         "a folder moved in didn't list it all afresh: "+calls.join()+" "+JSON.stringify(drvFilesMemo.said));
       return "2 questions for 1 new file in a new folder, 1 gone, 1 renamed and a folder renamed; a picture and a file elsewhere left out; a folder moved in lists everything, with each file's day";}
-    finally{window.fetch=kf;settings.drive=kd;drvTok=kt;drvExp=ke;drvFilesMemo=km;if(kl==null)localStorage.removeItem(DRV_LIST_KEY);else localStorage.setItem(DRV_LIST_KEY,kl);}});
+    finally{window.fetch=kf;settings.drive=kd;drvTok=kt;drvExp=ke;drvFilesMemo=km;drvListMem=kl;
+      if(kl)await dbPut("meta",{k:DRV_LIST_ROW,v:kl}).catch(()=>{});else await dbDel("meta",DRV_LIST_ROW);}});
+  /* the list stopped fitting in localStorage (about 5 MB for everything kept there) and its save failed without a word */
+  await check("the Drive list is kept in the database: moved once from the old place, the newer of two kept, a Drive of 20,000 files whole",async()=>{
+    const km=drvListMem,kf=drvFilesMemo,K="shelfDriveList-smokefx",EP="application/epub+zip";
+    const row=async()=>{const r=await dbGet("meta",DRV_LIST_ROW);return r&&r.v;};
+    try{
+      /* the old place, in an old shape: each row writes its kind out */
+      const old={id:"fx-root",at:1000,looked:2,dirs:[{id:"fx-a",name:"Kites",p:"fx-root"}],files:[["f1","The Lost Kite.epub",1000,EP,"file","fx-a"]]};
+      await dbDel("meta",DRV_LIST_ROW);drvListMem=null;
+      localStorage.setItem(K,JSON.stringify(old));
+      await drvListBoot(K,true);
+      const r1=await row();
+      must(r1&&r1.files.length===1&&localStorage.getItem(K)===null&&drvListLoad().files[0].name==="The Lost Kite.epub","not moved: row "+!!r1+", old key left "+(localStorage.getItem(K)!==null));
+      /* a page of an older build wrote the old place since: the newer wins, whichever place holds it */
+      localStorage.setItem(K,JSON.stringify(Object.assign({},old,{at:500,files:[]})));drvListMem=null;
+      await drvListBoot(K,true);
+      must((await row()).files.length===1&&drvListLoad().files.length===1&&localStorage.getItem(K)===null,"an older list in the old place won");
+      localStorage.setItem(K,JSON.stringify(Object.assign({},old,{at:2000,files:[]})));drvListMem=null;
+      await drvListBoot(K,true);
+      must((await row()).files.length===0&&drvListLoad().files.length===0&&localStorage.getItem(K)===null,"a newer list in the old place lost");
+      /* the smoke's own database never takes the page's list */
+      localStorage.setItem(K,JSON.stringify(old));drvListMem=null;
+      await drvListBoot(K,false);
+      must(localStorage.getItem(K)!==null,"moved with moving turned off");
+      localStorage.removeItem(K);
+      /* a Drive the size of the one that stopped fitting */
+      const dirs=[],files=[];
+      for(let i=0;i<400;i++)dirs.push({id:"d"+i,name:"Folder of Stand-in Stories "+i,p:i?"d"+(i%20):"fx-root"});
+      for(let i=0;i<20000;i++)files.push({id:"1AbCdEfGhIjKlMnOpQrStUvWx"+i,name:"Fixture, Ann - [Stand-in Saga "+(i%90)+"] - The Long Title of Invented Book "+i+" (2014, House).epub",size:100000+i,mime:EP,kind:"file",p:"d"+(i%400),t:28000000+i});
+      const big={id:"fx-root",at:Date.now(),looked:19100,dirs:dirs,files:files,out:[],tok:"T",news:[["1AbCdEfGhIjKlMnOpQrStUvWx7",29000000]],said:{full:true,n:19100,ms:900,names:[]}};
+      const chars=JSON.stringify(drvListPack(big)).length;
+      drvListSave(big);
+      const r2=await row(),back=drvListLoad();
+      must(drvListKept&&r2&&r2.files.length===20000&&back.files.length===20000&&back.files[19999].name===files[19999].name&&back.files[5].t===files[5].t&&back.news.length===1,"not kept whole: "+(r2&&r2.files.length)+" rows");
+      /* each caller's list is its own, as reading the text afresh gave one */
+      back.dirs.push({id:"x",name:"x",p:"fx-root"});back.files.length=0;back.news.length=0;big.dirs.length=0;
+      must(drvListLoad().dirs.length===400&&drvListLoad().files.length===20000&&drvListLoad().news.length===1,"a caller's change reached the kept list");
+      drvListMem=null;const t0=performance.now();await drvListBoot(K,true);const ms=Math.round(performance.now()-t0);
+      const t1=performance.now();const again=drvListLoad();const ms2=Math.round(performance.now()-t1);
+      must(again&&again.files.length===20000,"not read back at opening");
+      return Math.round(chars/1e5)/10+" million characters, 20,000 files in 400 folders: kept and read back whole; read at opening in "+ms+" ms, handed out in "+ms2+" ms; the old place emptied, the newer of two kept";
+    }finally{drvListMem=km;drvFilesMemo=kf;localStorage.removeItem(K);
+      if(km)await dbPut("meta",{k:DRV_LIST_ROW,v:km}).catch(()=>{});else await dbDel("meta",DRV_LIST_ROW);}});
+  /* 🔎 Jump walked and folded every name again at each letter: 11 to 27 ms a letter on 4,000 stand-in books, 75 to 218 with the processor slowed six times */
+  await check("🔎 jump folds the shelf once and keeps it until a book changes: the same twelve as the walk at every letter, in a fraction of its time",async()=>{
+    let s=11;const rnd=()=>(s=(s*1103515245+12345)%2147483648)/2147483648;
+    const SY=["ka","lo","mi","ren","tor","vel","sha","dun","bri","quel","mar","zen","ost","fal","gri","hen","ila","jor","pel","ruk","sel","tam","ul","wyn","é","ño"];
+    const word=n=>{let w="";for(let i=0;i<n;i++)w+=SY[Math.floor(rnd()*SY.length)];return w[0].toUpperCase()+w.slice(1);};
+    const title=()=>{const k=1+Math.floor(rnd()*5),a=[];for(let i=0;i<k;i++)a.push(word(1+Math.floor(rnd()*3)));return a.join(" ");};
+    const AU=Array.from({length:750},()=>word(2)+" "+word(2)),SE=Array.from({length:300},()=>title()),TG=Array.from({length:300},()=>word(2).toLowerCase());
+    const pick=a=>a[Math.floor(rnd()*a.length)];
+    const list=[];
+    for(let i=0;i<3000;i++){const b=B("jx-"+i,title(),pick(AU),{modified:1700000000000+i,keywords:Array.from({length:Math.floor(rnd()*5)},()=>pick(TG))});
+      if(rnd()<.35)b.series=pick(SE);
+      if(rnd()<.08){b.type="collection";b.entries=Array.from({length:2+Math.floor(rnd()*10)},(_,j)=>E("e"+j,title(),{author:rnd()<.3?pick(AU):"",keywords:rnd()<.2?[pick(TG)]:[]}));}
+      list.push(b);}
+    /* the walk as it was, for the answers and the time to measure against */
+    const walk=(raw)=>{const qlc=String(raw||"").trim().toLowerCase();if(!qlc)return [];const fq=softQ(qlc),out=[],tier=t=>softTier(t,qlc,fq);
+      const push=(k,rank,item)=>{if(rank>=0)out.push(Object.assign({kind:k,rank},item));};
+      const authors=new Map(),series=new Map(),tags=new Set();
+      for(const b of books){const tb=tier(b.title),ta=tier(b.author),ts=tier(b.series);const best=Math.min(...[tb,ta,ts].filter(x=>x>=0).concat([9]));
+        if(best<9)push("book",best+(tb===best?0:.5),{id:b.id,label:b.title||"Untitled",sub:[b.author,seriesShown(b)?"in "+seriesShown(b):""].filter(Boolean).join(" · ")});
+        if(isColl(b))for(const en of (b.entries||[])){const ea=String(en.author||"").trim(),te=tier(en.title),tea=ea?tier(ea):-1;const tb2=Math.min(...[te,tea].filter(x=>x>=0).concat([9]));
+          if(tb2<9)push("story",tb2+(te===tb2?0:.5),{id:b.id,en:en.id,label:en.title||"Untitled",sub:"in "+(b.title||"Untitled")+(ea?" · "+ea:"")});if(ea&&!authors.has(ea))authors.set(ea,tea);}
+        const a=String(b.author||"").trim();if(a&&!authors.has(a))authors.set(a,ta);const se=String(b.series||"").trim();if(se&&!series.has(se))series.set(se,ts);allKeywordsOf(b).forEach(k=>tags.add(k));}
+      authors.forEach((t,a)=>push("author",t,{label:a,sub:"author"}));series.forEach((t,x)=>push("series",t,{label:x,sub:"series"}));
+      Object.keys(genres||{}).forEach(g=>push("genre",tier(g),{label:g,sub:"genre"}));tags.forEach(k=>push("tag",tier(k),{label:k,sub:"tag"}));
+      const ORDER={book:0,story:1,author:2,series:3,genre:4,tag:5};
+      out.sort((a,b)=>a.rank-b.rank||ORDER[a.kind]-ORDER[b.kind]||String(a.label).localeCompare(String(b.label)));return out.slice(0,12);};
+    const sig=h=>JSON.stringify(h.map(x=>[x.kind,x.label,x.sub,x.id,x.en,x.rank]));
+    return await onShelf(list,async()=>{
+      const words=["marzenka","tor vel","shadun briquel","ka","x","ño"];let tWalk=0,tKept=0,n=0;
+      JUMP_IDX=null;jumpIndex();
+      for(const w of words)for(let i=1;i<=w.length;i++){const q=w.slice(0,i);
+        let t0=performance.now();const a=walk(q);tWalk+=performance.now()-t0;
+        t0=performance.now();const b=jumpHits(q);tKept+=performance.now()-t0;n++;
+        must(sig(a)===sig(b),"a different list for "+q+": "+sig(b).slice(0,300)+" where the walk gave "+sig(a).slice(0,300));}
+      const kept=JUMP_IDX;jumpHits("mar");
+      must(JUMP_IDX===kept,"the folded list was made again with nothing changed");
+      const b0=books[17];b0.title="Quillowind Unheard";b0.modified=Date.now();
+      must(jumpHits("quillowind").some(h=>h.id===b0.id)&&JUMP_IDX!==kept,"a book renamed in memory was not found by its new name");
+      const k2=JUMP_IDX;await dbPut("books",Object.assign(blankBook("jx-new"),{title:"Brandnewtitle Here",author:"Ann Fixture"}));
+      must(JUMP_IDX===null,"a book written did not let the list go");await dbDel("books","jx-new");
+      must(tKept*2<tWalk,"no quicker than the walk: "+Math.round(tKept)+" ms against "+Math.round(tWalk)+" ms for "+n+" letters");
+      return n+" letters on 3,000 stand-in books, the same twelve each time: "+(tWalk/n).toFixed(1)+" ms a letter walked, "+(tKept/n).toFixed(1)+" ms kept; kept between letters, made again for a renamed book or a write";});});
   /* 📥 New in your Drive: the arrivals a look noted, sorted and offered, nothing linked until pressed */
   await check("new in your Drive: arrivals sorted as sure, might-be and unmatched; one list or headings; leaving and bringing back; the count Today reads",async()=>{
     const kd=settings.drive,km=drvFilesMemo,kl=settings.drvNewLeft,kn=settings.drvConnNot,ks=localStorage.getItem(DRV_NEW_SUM);
