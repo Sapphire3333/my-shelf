@@ -19367,6 +19367,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-03.23",lines:["<b>📄 A scan's pages stand in line.</b> A scanned book's pages are each a little off on their sheet, so one drawn under another stepped left or right and stood bigger or smaller. The reader now finds the print on each page, on cream or grey paper too, and cuts every sheet to its own, so the print lands at the same place and size page after page. Once per file, in the background; ☰ → Aa says when it's done.","<b>📄 Words on a scan read better.</b> The running head at the top of every page goes, whatever size its letters are, along with the page number. A chapter's big first letter, which came out as a letter of its own (an L for an I) with the next line's first word spoilt, is read as the letter that makes a word of the book with the fragment beside it, and the lines beside it are one paragraph. An “IT” at the start of a sentence is “I” or “It” by which the book's own words follow."]},
   {v:"2026-12-03.22",go:["tab:overview"],lines:["<b>🎄 Advent is a tile in Your day.</b> In December, Your day on 🏠 Today has a tile for the day's door, with what it asks and whether it is open yet, and the strip at the top shows a pip for it until it is — so a forgotten door is forgotten in plain sight.","<b>🎪 The Shelf Show's squares are anyone's guess.</b> From the next month's board on, every square can be any game of the wall; a square is named only once the wheel lands on it, and no game sits on two squares while another is still in the hat."]},
   {v:"2026-12-03.21",go:["tab:overview"],lines:["<b>🏠 The book in your hands wears its cover.</b> On a phone, Today's reading card shows the cover at its usual size, with the title, the author and your page beside it; 📖 Read is still on the first screen.","<b>✨ For you gets its posters first.</b> On 📺 On screen, the films at the top of the tab are looked up before the rest, so they stop standing there grey.","<b>☁ Drive covers you can tell apart.</b> In the Drive tab a file's cover, and the fan of covers on a folder, are half as big again."]},
   {v:"2026-12-03.20",go:["arc:flr"],lines:["<b>🗺 The floor plan keeps its culprit to itself.</b> A clue that put the victim due north of someone, due west of them, or a wall apart from them could name the culprit in one line, since the room where it happened is only a square or two deep. Those clues are no longer dealt between the two of them."]},
@@ -48719,6 +48720,29 @@ function ocrTc(lines,H){
       return {str:l[0],dir:"ltr",width:Math.max(1,l[3]-l[1]),height:fh,transform:[fh,0,0,fh,l[1],H-l[4]+0.2*fh],fontName:"ocr",hasEOL:true};}),
     styles:{ocr:{fontFamily:"serif",ascent:0.8,descent:-0.2,vertical:false}}};
 }
+/* what the whole scan has taught, for 📄 Words (pdfWordsBuild, given this as lore):
+   the words the book uses and how often (know, lower-cased), the lines standing at
+   the head or the foot of three sheets or more (heads, folded to their letters: a
+   running head, with or without its page number), which words follow "I" and which
+   "It" (after), and the letters the book's words begin with, commonest first
+   (letters). Made again as more sheets are read */
+const ocrFold=t=>String(t||"").toLowerCase().replace(/[^\p{L}]+/gu,"");
+function ocrLore(P){
+  const O=P.ocr;if(!O)return null;
+  const ks=Object.keys(O.pages);
+  if(O.lore&&O.lore.n===ks.length)return O.lore;
+  const know=new Map(),ends=new Map(),after=new Map(),init=new Map();
+  const tok=t=>String(t).split(/[^\p{L}'’]+/u).map(w=>w.replace(/^['’]+|['’]+$/g,"")).filter(Boolean);
+  ks.forEach(k=>{const ls=O.pages[k];if(!Array.isArray(ls)||!ls.length)return;
+    let top=null,bot=null;
+    ls.forEach(l=>{if(!top||l[2]<top[2])top=l;if(!bot||l[4]>bot[4])bot=l;
+      const ws=tok(l[0]);ws.forEach((w,j)=>{const lw=w.toLowerCase();know.set(lw,(know.get(lw)||0)+1);init.set(lw[0],(init.get(lw[0])||0)+1);
+        if((lw==="i"||lw==="it")&&j+1<ws.length){const key=lw+"|"+ws[j+1].toLowerCase();after.set(key,(after.get(key)||0)+1);}});});
+    [top,bot].forEach(l=>{if(!l)return;const f=ocrFold(l[0]);if(f.length>=3&&f.length<=40)ends.set(f,(ends.get(f)||0)+1);});});
+  const heads=new Set();ends.forEach((n,f)=>{if(n>=3)heads.add(f);});
+  const letters=[...init.keys()].sort((a,b)=>init.get(b)-init.get(a)).map(c=>c.toUpperCase());
+  return O.lore={n:ks.length,know,heads,after,letters};
+}
 function ocrArm(s){
   const P=s.pdf;if(!P||P.comic||P.ocrArmed)return;P.ocrArmed=true;
   const real=P.doc;
@@ -49966,8 +49990,17 @@ const pdfLabel=(P,i)=>(P.labels&&P.labels[i])||String(i+1);
    │ is found is kept on the device, in the scans' cache (pdfTidyLoad, Save):  │
    │ T.box[i] is undefined until seen, 0 for white, or [l,r,t,b], the white    │
    │ at each edge as a fraction of the sheet. Only pure white counts           │
-   │ (PDF_INK): a scan on cream paper has no edges and no white sheets, and   │
-   │ stays as it is. A sheet with words in its text layer is never white.     │
+   │ (PDF_INK) on a printed file. A SCAN has no white: its paper is cream or  │
+   │ grey to the sheet's edge, and its pages stand each a little off, so one   │
+   │ drawn under another steps left or right. A sheet that is mostly not       │
+   │ white (PDF_SCAN_INK) is measured by its print instead (pdfScanBox: the    │
+   │ paper's tone is what most of the sheet has, ink what stands well below   │
+   │ it, a row or column nearly all dark is the scanner's edge, and the rim   │
+   │ is never print), and its box carries a 1 as a fifth value. When half the │
+   │ sheets seen are scans (T.scanBook) each sheet is cut to its own print,   │
+   │ so the print of every page lands at the same place and size; until then │
+   │ a scan box counts as no edges (pdfBx), so a photo on a white page is     │
+   │ never cut. A sheet with words in its text layer is never white.          │
    │ THE EDGES. T.typ is the median edges of the full pages. Every sheet shows │
    │ the larger of that and its own print (pdfCut), and the one scale is       │
    │ worked out from T.typ (pdfBaseK), so the letters stay one size and a page │
@@ -49990,14 +50023,17 @@ const pdfLabel=(P,i)=>(P.labels&&P.labels[i])||String(i+1);
    │ shrink. pdfHold puts you back after a change of size, and moves s.jump's  │
    │ land with you, or the shift reads as having scrolled off a jump.          │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const PDF_LOOK_W=150,PDF_INK=238,PDF_WHITE_PX=2,PDF_TAIL_H=.16,PDF_TAIL_TOP=.125,PDF_TAIL_SLIP=.015,PDF_SPILL=.25,PDF_PAD=3;
+const PDF_LOOK_W=200,PDF_INK=238,PDF_SCAN_INK=.3,PDF_SCAN_RIM=.015,PDF_SCAN_SOLID=.6,PDF_WHITE_PX=2,PDF_TAIL_H=.16,PDF_TAIL_TOP=.125,PDF_TAIL_SLIP=.015,PDF_SPILL=.25,PDF_PAD=3;
 const PDF_LOOK_FIRST=10,PDF_LOOK_FIRST_MS=2500,PDF_LOOK_ENOUGH=30,PDF_LOOK_SETTLE=40,PDF_PAPER_AT=.9;
 const pdfWait=ms=>new Promise(r=>setTimeout(r,ms));
 const pdfPad=()=>{const v=settings.rdPdfPad;return v>=0&&v<=10?+v:PDF_PAD;};
 const pdfWhite=(P,i)=>!!(P.tidy&&P.tidy.on&&P.tidy.box[i]===0);
+/* a sheet's edges as they count: a scan's print box only in a book of scans */
+const PDF_NO_EDGE=[0,0,0,0];
+const pdfBx=(T,i)=>{const a=T.box[i];return a&&a[4]&&!T.scanBook?PDF_NO_EDGE:a;};
 /* short, at the top of its sheet, just after a page that ran to the foot of its own */
 const pdfTailShape=(a,h)=>!!(a&&h&&a[2]<=PDF_TAIL_TOP&&1-a[2]-a[3]<=PDF_TAIL_H&&h[3]<=a[2]+PDF_TAIL_SLIP);
-function pdfTail(P,i){const T=P.tidy;return !!(T&&T.on&&T.spill&&i>0&&i<P.n&&pdfTailShape(T.box[i],T.box[i-1]));}
+function pdfTail(P,i){const T=P.tidy;return !!(T&&T.on&&T.spill&&i>0&&i<P.n&&pdfTailShape(pdfBx(T,i),pdfBx(T,i-1)));}
 const pdfGone=(P,i)=>pdfWhite(P,i)||pdfTail(P,i);
 /* the sheets you actually go through, for the pace and the chapter's pages left */
 function pdfRealN(P){
@@ -50018,9 +50054,11 @@ function pdfLand(s,n,d){
 /* the white at each edge that doesn't show on this sheet */
 function pdfCut(s,i){
   const P=s.pdf,T=P.tidy;if(!T||!T.on||!T.typ)return [0,0,0,0];
-  const [w,h]=P.sz.get(i)||P.size0,pw=pdfPad()/100,ph=pw*w/h,m=T.box[i]||T.typ,ty=T.typ,tail=pdfTail(P,i),head=pdfTail(P,i+1);
+  const [w,h]=P.sz.get(i)||P.size0,pw=pdfPad()/100,ph=pw*w/h,m=pdfBx(T,i)||T.typ,ty=T.typ,tail=pdfTail(P,i),head=pdfTail(P,i+1);
+  /* a scan: each sheet cut to its own print, so page after page the print stands at one place */
+  if(T.scanBook)return [Math.max(0,m[0]-pw),Math.max(0,m[1]-pw),Math.max(0,m[2]-ph),Math.max(0,m[3]-ph)];
   /* a page and its tail share their sides, or the two pieces wouldn't line up */
-  const o=head?T.box[i+1]:tail?T.box[i-1]:m;
+  const o=head?pdfBx(T,i+1):tail?pdfBx(T,i-1):m;
   let l=Math.max(0,Math.min(ty[0],m[0],o[0])-pw),r=Math.max(0,Math.min(ty[1],m[1],o[1])-pw);
   /* one width of paper, by showing more of the sheet's own white, if the screen has room */
   if(T.paper){const want=Math.min(1,T.paper+2*pw),[W,H]=pdfRoomOf(P);
@@ -50140,10 +50178,27 @@ async function pdfTidyMeasure(page){
   if(ink<=PDF_WHITE_PX){
     const tc=await page.getTextContent();
     return {sz,box:tc.items.some(y=>y.str&&y.str.trim())?[0,0,0,0]:0};}
+  /* mostly not white: a scan's paper, measured by its print */
+  if(ink>W*H*PDF_SCAN_INK){const sb=pdfScanBox(d,W,H);if(sb)return {sz,box:sb};}
   let l=0,r=W-1;while(l<W&&!cols[l])l++;while(r>=0&&!cols[r])r--;
   /* a pixel of room: the small look can't say where in the pixel the ink stops */
   const f=(a,n)=>+Math.max(0,a/n).toFixed(4);
   return {sz,box:[f(l-1,W),f(W-2-r,W),f(t-1,H),f(H-2-b,H)]};
+}
+/* the print on a scanned sheet, as the white at each edge is found on a printed one */
+function pdfScanBox(d,W,H){
+  const n=W*H,lum=new Uint8Array(n),hist=new Int32Array(256);
+  for(let p=0,q=0;p<n;p++,q+=4){const v=Math.min(d[q],d[q+1],d[q+2]);lum[p]=v;hist[v]++;}
+  let acc=0,paper=255,dark=-1;for(let v=0;v<256;v++){acc+=hist[v];if(dark<0&&acc>=n*.02)dark=v;if(acc>=n*.5){paper=v;break;}}
+  const thr=paper-Math.max(40,(paper-Math.max(0,dark))*.5);
+  if(!(thr>0))return null;
+  const rx=Math.ceil(W*PDF_SCAN_RIM),ry=Math.ceil(H*PDF_SCAN_RIM),rows=new Int32Array(H),cols=new Int32Array(W);
+  for(let y=ry;y<H-ry;y++)for(let x=rx,p=y*W+rx;x<W-rx;x++,p++)if(lum[p]<thr){rows[y]++;cols[x]++;}
+  const okR=y=>rows[y]>=3&&rows[y]<=W*PDF_SCAN_SOLID,okC=x=>cols[x]>=3&&cols[x]<=H*PDF_SCAN_SOLID;
+  let t=0,b=H-1,l=0,r=W-1;while(t<H&&!okR(t))t++;while(b>=0&&!okR(b))b--;while(l<W&&!okC(l))l++;while(r>=0&&!okC(r))r--;
+  if(t>=b||l>=r)return null;
+  const f=(a,m)=>+Math.max(0,a/m).toFixed(4);
+  return [f(l-1,W),f(W-2-r,W),f(t-1,H),f(H-2-b,H),1];
 }
 function pdfTidyNew(n,on){return {on,box:new Array(n),typ:null,seam:new Map(),seen:0,white:0,tailish:0,spill:false,done:false,walking:false,wasGood:false};}
 /* a sheet's answer joins the rest */
@@ -50157,16 +50212,18 @@ function pdfTidyNote(T,P0,i,res){
    may not be seen yet; whether the file is built this way doesn't */
 const pdfShort=a=>!!a&&1-a[2]-a[3]<=PDF_TAIL_H;
 function pdfTidyCount(T){
-  let tails=0,seen=0,white=0;
-  for(let i=0;i<T.box.length;i++){const a=T.box[i];if(a===undefined)continue;seen++;if(a===0)white++;else if(pdfShort(a)&&a[2]<=PDF_TAIL_TOP)tails++;}
-  T.seen=seen;T.white=white;T.tailish=tails;
+  let tails=0,seen=0,white=0,scans=0;
+  for(let i=0;i<T.box.length;i++){const a=T.box[i];if(a===undefined)continue;seen++;if(a===0)white++;else if(a[4])scans++;}
+  T.seen=seen;T.white=white;T.scans=scans;T.scanBook=seen>=3&&scans*2>=seen;
+  for(let i=0;i<T.box.length;i++){const a=pdfBx(T,i);if(a&&pdfShort(a)&&a[2]<=PDF_TAIL_TOP)tails++;}
+  T.tailish=tails;
   T.spill=seen>=8&&(white+tails)/seen>=PDF_SPILL;
 }
 /* the median edges of the full pages; a white sheet or a strip isn't one, nor a
    dedication alone on its sheet. Strips were half of one file: they'd make every
    page not yet seen a few lines tall */
 function pdfTidyTyp(T){
-  const F=T.box.filter(a=>a&&!pdfShort(a));
+  const F=T.box.map((a,i)=>pdfBx(T,i)).filter(a=>a&&!pdfShort(a));
   if(F.length<3)return null;
   const med=k=>{const v=F.map(a=>a[k]).sort((x,y)=>x-y);return v[Math.floor(v.length/2)];};
   return [med(0),med(1),med(2),med(3)];
@@ -50175,19 +50232,20 @@ function pdfTidyTyp(T){
    goes to the sheet's edge stays wider, or nothing would be trimmed for any page */
 function pdfTidyPaper(T){
   if(!T.typ)return 0;
-  const v=T.box.filter(a=>a&&!pdfShort(a)).map(a=>1-Math.min(T.typ[0],a[0])-Math.min(T.typ[1],a[1])).sort((x,y)=>x-y);
+  const v=T.box.map((a,i)=>pdfBx(T,i)).filter(a=>a&&!pdfShort(a)).map(a=>1-Math.min(T.typ[0],a[0])-Math.min(T.typ[1],a[1])).sort((x,y)=>x-y);
   return v.length?+v[Math.floor((v.length-1)*PDF_PAPER_AT)].toFixed(4):0;
 }
 const pdfTidyKey=(rk,size)=>"/tidy/"+String(strHash(String(rk)+"|"+(size||0))).replace(/[^A-Za-z0-9]/g,"")+".json";
 async function pdfTidyLoad(rk,size,n){
   try{const c=await caches.open(OCR_STORE),r=await c.match(pdfTidyKey(rk,size));if(!r)return null;
-    const d=await r.json();if(!d||d.v!==1||d.n!==n||!Array.isArray(d.box))return null;
+    /* v 2: a scan's sheets measured by their print; what v 1 knew of them was nothing */
+    const d=await r.json();if(!d||d.v!==2||d.n!==n||!Array.isArray(d.box))return null;
     return d;}catch(e){return null;}
 }
 async function pdfTidySave(s){
   const P=s.pdf,T=P.tidy;if(!T)return;
   try{const c=await caches.open(OCR_STORE);
-    await c.put(pdfTidyKey(s.rk,P.size),new Response(JSON.stringify({v:1,n:P.n,done:T.done,typ:T.typ,sizes:T.sizes||null,box:Array.from(T.box,a=>a===undefined?null:a)}),{headers:{"content-type":"application/json"}}));}catch(e){}
+    await c.put(pdfTidyKey(s.rk,P.size),new Response(JSON.stringify({v:2,n:P.n,done:T.done,typ:T.typ,sizes:T.sizes||null,box:Array.from(T.box,a=>a===undefined?null:a)}),{headers:{"content-type":"application/json"}}));}catch(e){}
 }
 /* before the book opens: what this device already knows, or a few sheets looked at
    across the book, so the first page drawn already stands at its final size */
@@ -50235,7 +50293,7 @@ function pdfSeamOf(s,i){
   const P=s.pdf,T=P.tidy;if(!T||!T.on||!T.typ)return;
   const head=pdfTail(P,i+1),tail=pdfTail(P,i);if(!head&&!tail)return;
   const c=q("canvas",P.els[i]);if(!c)return;
-  const m=T.box[i],W=c.width,H=c.height,band=Math.ceil(H*.05),hit=(row)=>{let got=0;for(let k=0,p=0;k<W;k++,p+=4)if(row[p]<PDF_INK||row[p+1]<PDF_INK||row[p+2]<PDF_INK)got++;return got>=2;};
+  const m=pdfBx(T,i),W=c.width,H=c.height,band=Math.ceil(H*.05),hit=(row)=>{let got=0;for(let k=0,p=0;k<W;k++,p+=4)if(row[p]<PDF_INK||row[p+1]<PDF_INK||row[p+2]<PDF_INK)got++;return got>=2;};
   let at=null;
   try{const x=c.getContext("2d");
     if(head){const y0=Math.max(0,Math.floor(H*(1-m[3]))-band),n=Math.min(H-y0,band+Math.ceil(H*.01)),d=x.getImageData(0,y0,W,n).data;
@@ -50289,14 +50347,15 @@ function pdfTidySay(s){
   const bits=[];
   if(T.white)bits.push(`${T.white.toLocaleString()} white sheet${T.white===1?"":"s"} skipped`);
   if(tails)bits.push(`${tails.toLocaleString()} broken page${tails===1?"":"s"} joined`);
-  if(T.typ&&T.typ.some(v=>v>.02))bits.push("white edges trimmed");
+  if(T.scanBook)bits.push("the print of each scanned page lined up with the next");
+  else if(T.typ&&T.typ.some(v=>v>.02))bits.push("white edges trimmed");
   return bits.length?bits.join(", ").replace(/^./,c=>c.toUpperCase())+".":"Nothing to tidy: its pages reach their edges.";
 }
 function pdfTidyPaint(s){const n=q("#rdkTidySay",s.el);if(n)n.textContent=pdfTidySay(s);}
 function pdfTidyHtml(s){
   const T=s.pdf.tidy;if(!T)return "";
   return `<div class="rdlh">📄 This file's pages</div>
-    <label class="rdlc"><input type="checkbox" id="rdkTidy"${T.on?" checked":""}> Skip white sheets, trim white edges, and join a page broken over two sheets</label>
+    <label class="rdlc"><input type="checkbox" id="rdkTidy"${T.on?" checked":""}> ${T.scanBook?"Line up the print of the scanned pages, trimming the paper round it":"Skip white sheets, trim white edges, and join a page broken over two sheets"}</label>
     <label class="rdlf">White left around the print <b id="rdkPadN">${pdfPad()}%</b><input type="range" id="rdkPad" min="0" max="10" step="1" value="${pdfPad()}"></label>
     <div class="hint" style="margin:0" id="rdkTidySay">${esc(pdfTidySay(s))}</div>`;
 }
@@ -50346,7 +50405,17 @@ function pdfGoPage(s,i){
    │ paragraph where a line is indented, follows a gap, or the line before    │
    │ stopped short; bigger letters a heading; a word broken at a line's end   │
    │ joined. A paragraph running on to the next sheet keeps no gap (.rdwe,    │
-   │ .rdwc), though it does start a new line. A sheet with fewer than         │
+   │ .rdwc), though it does start a new line. A SCAN'S SHEET (its words read  │
+   │ by ocrLoop; pdfWordsOf passes ocrLore) is read with what the whole book   │
+   │ says: a line at the head or foot of three sheets or more goes, whatever  │
+   │ its size (a running head's letters are bigger than the body's), and the  │
+   │ band at each edge is wider; a drop cap — a letter two or three lines    │
+   │ tall, read as a line of its own, often the wrong letter, the lines      │
+   │ beside it indented by its width, its foot glued to a line's first word   │
+   │ — is put back as the letter that makes a word of the book with the      │
+   │ fragment beside it, and the lines beside it are no new paragraphs; a    │
+   │ sentence's "IT" is "I" or "It" by which the book's words follow.        │
+   │ A sheet with fewer than                                                  │
    │ PDF_WORDS_FEW letters and a picture on it (pdfHasPicture) is drawn as    │
    │ printed, as wide as the column (.rdpgpic); one with no words at all too,  │
    │ and its words are read as a scan's are. TRAPS: a sheet not yet drawn has │
@@ -50354,11 +50423,11 @@ function pdfGoPage(s,i){
    │ (pdfWordsGuess, P.wh), one let go keeps its height, and every change of  │
    │ height is made inside pdfHold so the words you're on don't move.         │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const PDF_WORDS_FEW=400,PDF_WORDS_EDGE=.12;
+const PDF_WORDS_FEW=400,PDF_WORDS_EDGE=.12,PDF_WORDS_EDGE_SCAN=.2;
 const pdfZ=P=>P.words?1:P.zoom;
 const pdfTL=e=>e?q(".textLayer,.rdwords",e):null;
-function pdfWordsBuild(items,view){
-  const [vx,vy,vx1,vy1]=view,H=vy1-vy;
+function pdfWordsBuild(items,view,lore){
+  const [vx,vy,vx1,vy1]=view,H=vy1-vy,scan=!!lore,EDGE=scan?PDF_WORDS_EDGE_SCAN:PDF_WORDS_EDGE;
   const med=a=>{const b=a.slice().sort((x,y)=>x-y);return b.length?b[b.length>>1]:0;};
   const pct=(a,f)=>{const b=a.slice().sort((x,y)=>x-y);return b.length?b[Math.min(b.length-1,Math.floor(b.length*f))]:0;};
   /* upright pieces only: words on their side are a margin's, not the story's */
@@ -50371,8 +50440,11 @@ function pdfWordsBuild(items,view){
   /* lines, top to bottom, each left to right */
   its.sort((a,c)=>c.y-a.y||a.x-c.x);
   let lines=[];
+  /* a scan's drop cap, a letter or two half as tall again as the rest, stands as a line of its own:
+     its foot reaches the line beside it, and joined to that line it would make the line a heading */
+  const psize=med(its.filter(p=>p.s.trim()).map(p=>p.size)),tall=p=>scan&&p.size>=psize*1.5&&/^\s*\p{L}{1,2}\s*$/u.test(p.s);
   for(const p of its){const L=lines[lines.length-1];
-    if(L&&Math.abs(L.y-p.y)<=Math.max(L.size,p.size)*.45)L.it.push(p);else lines.push({y:p.y,size:p.size,it:[p]});}
+    if(L&&!L.tall&&!tall(p)&&Math.abs(L.y-p.y)<=Math.max(L.size,p.size)*.45)L.it.push(p);else lines.push({y:p.y,size:p.size,it:[p],tall:tall(p)});}
   lines.forEach(L=>{L.it.sort((a,c)=>a.x-c.x);let t="",end=-1e9;
     for(const p of L.it){if(t&&!/\s$/.test(t)&&!/^\s/.test(p.s)&&p.x-end>p.size*.15)t+=" ";t+=p.s;end=Math.max(end,p.x+p.w);}
     L.t=t.replace(/\s+/g," ").trim();L.x0=L.it[0].x;L.x1=end;L.size=med(L.it.filter(p=>p.s.trim()).map(p=>p.size))||L.size;});
@@ -50384,21 +50456,28 @@ function pdfWordsBuild(items,view){
   /* the page's number and the book's name in the margins */
   const num=t=>/^[-–—|·.(\[\s]*([0-9]{1,4}|[ivxlcdm]{1,7})[-–—|·.)\]\s]*$/i.test(t);
   const apart=(L,o)=>!o||Math.abs(L.y-o.y)>pitch*2;
-  const edge=(L,o)=>num(L.t)||(L.t.length<=70&&L.size<=size*1.12&&apart(L,o));
+  /* a scan's running head: the same line at the head or foot of sheet after sheet, in
+     bigger letters than the body's, with the page's number beside it or not */
+  const known=L=>!!(lore&&lore.heads.size&&lore.heads.has(ocrFold(L.t)));
+  const numd=t=>t.length<=40&&/^[0-9]{1,4}\s+\S|\S\s+[0-9]{1,4}$/.test(t);
+  const shout=t=>/\p{Lu}/u.test(t)&&!/\p{Ll}/u.test(t);
+  const edge=(L,o)=>num(L.t)||known(L)||(scan&&numd(L.t))||(L.t.length<=70&&(L.size<=size*1.12||(scan&&(shout(L.t)||L.t.length<=40)))&&apart(L,o));
   for(let pass=0;pass<2;pass++){
-    const a=lines[0];if(a&&a.y+a.size>H*(1-PDF_WORDS_EDGE)&&edge(a,lines[1]))lines.shift();
-    const z=lines[lines.length-1];if(z&&z.y<H*PDF_WORDS_EDGE&&edge(z,lines[lines.length-2]))lines.pop();}
+    const a=lines[0];if(a&&(a.y+a.size>H*(1-EDGE)||known(a))&&edge(a,lines[1]))lines.shift();
+    const z=lines[lines.length-1];if(z&&(z.y<H*EDGE||known(z))&&edge(z,lines[lines.length-2]))lines.pop();}
   if(!lines.length)return {html:"",n:0};
   /* paragraphs: an indented line, a gap, or the line before stopping short starts one.
      Where the page marks paragraphs by indenting, only a line stopping well short
      counts: a page set ragged ends its lines anywhere in the last tenth or so */
   const ind=size*.8,col=right-left,dented=body.some(L=>L.x0>left+ind&&L.x0<left+col*.2),short=col*(dented?.3:.12);
+  if(scan)pdfWordsCaps(lines,lore,size,left,col);
+  lines=lines.filter(L=>!L.gone);if(!lines.length)return {html:"",n:0};
   const join=(a,b)=>/\p{L}[-\u00ad]$/u.test(a)&&/^\p{Ll}/u.test(b)?a.slice(0,-1)+b:/[—–]$/.test(a)||/^[—–]/.test(b)?a+b:a+" "+b;
   const paras=[];let cur=null;
   lines.forEach((L,k)=>{const prev=lines[k-1],head=L.size>size*1.25;
-    const mid=!head&&L.x0-left>col*.12&&right-L.x1>col*.12&&Math.abs((L.x0-left)-(right-L.x1))<size*1.5;
+    const mid=!head&&!L.beside&&L.x0-left>col*.12&&right-L.x1>col*.12&&Math.abs((L.x0-left)-(right-L.x1))<size*1.5;
     let brk=!cur||cur.head!==head||mid||cur.mid;
-    if(!brk){const gap=prev.y-L.y;if(gap>Math.max(pitch,L.size*1.25)*1.5||(!head&&(L.x0>left+ind||prev.x1<right-short)))brk=true;}
+    if(!brk){const gap=prev.y-L.y;if(gap>Math.max(pitch,L.size*1.25)*1.5||(!head&&((L.x0>left+ind&&!L.beside)||prev.x1<right-short)))brk=true;}
     if(brk){cur={head,mid,t:L.t,first:L,last:L};paras.push(cur);}else{cur.t=join(cur.t,L.t);cur.last=L;}});
   /* the page before running into this one, and this one into the next */
   const p0=paras[0],pz=paras[paras.length-1],plain=p=>p&&!p.head&&!p.mid;
@@ -50409,6 +50488,46 @@ function pdfWordsBuild(items,view){
     return `<p${c?` class="${c}"`:""}>${esc(p.t)}\n</p>`;}).join("");
   return {html,n:paras.reduce((a,p)=>a+p.t.length,0)};
 }
+/* a scan's drop cap, and a wrong "IT". The cap: a line of one or two letters, half as
+   tall again as the rest, at the left (or a tall line that begins with it), with
+   lines beside it that start after it. The letter: the one that, with the fragment
+   beside it, is a word the book uses ("L" beside "f his" is "If"); if the fragment
+   is a word by itself, the cap is one too, I for a tall thin stroke read as L, J, T
+   or 1, A for a 4. The lines beside keep no indent and start no paragraph, and a
+   capital glued to the first word of one, where the cap's foot was read, goes when
+   the word without it is the book's and with it isn't ("Jturn"). "IT" before a
+   small word is "I" or "It" by which of the two the book's words follow more */
+const PDF_CAP_AS={L:["I","E"],J:["I"],T:["I"],"1":["I"],"|":["I"],"!":["I"],"l":["I"],"4":["A"],"0":["O"],"O":["Q","D"],"5":["S"],"8":["B"],"6":["G"],"2":["Z"],"C":["G","O"],"E":["F","B"],"F":["E"],"P":["R"],"R":["P","B"],"V":["Y","W"],"Y":["V"]};
+function pdfWordsCaps(lines,lore,size,left,col){
+  const kn=t=>lore.know.get(String(t).toLowerCase())||0;
+  const caps=[];
+  lines.forEach(L=>{if(L.size<size*1.5||L.x0>=left+col*.35)return;
+    if(/^\p{L}{1,2}$/u.test(L.t))caps.push(L);
+    else{const m=/^(\p{Lu})(\p{Ll}.*)$/su.exec(L.t);
+      /* the cap read as the first letter of a tall first line */
+      if(m&&L.t.length>25){caps.push({t:m[1],x0:L.x0,x1:L.x0+L.size*.7,y:L.y,size:L.size,of:L});L.t=m[2];L.size=size;}}});
+  caps.forEach(C=>{
+    const beside=lines.filter(L=>L!==C&&!L.gone&&!L.beside&&L.size<size*1.3&&L.x0>C.x0-size*.3&&L.x0<left+col*.35&&L.y+L.size>C.y-size*1.2&&L.y<C.y+C.size+size*.3).sort((a,b)=>b.y-a.y);
+    if(!beside.length)return;
+    beside.forEach(L=>{L.beside=true;
+      if(L!==C.of&&L.x0<C.x1-size*.3){const m=/^(\p{Lu})(\p{Ll}[^\s]*)(.*)$/su.exec(L.t);
+        if(m&&kn(m[2].replace(/[^\p{L}'’]+$/u,""))>0&&!kn((m[1]+m[2]).replace(/[^\p{L}'’]+$/u,"")))L.t=m[2]+m[3];}
+      L.x0=Math.max(L.x0,C.x1);});
+    const F=beside[0],m=/^(\S+)(.*)$/s.exec(F.t),c=C.t.length===1?C.t.toUpperCase():"",w=m?m[1]:"",rest=m?m[2]:"";
+    const bare=w.replace(/[^\p{L}'’]+$/u,""),tail=w.slice(bare.length);
+    let pick="",joined=false;
+    if(/^\p{Ll}/u.test(bare)){
+      /* the letter read, then the letters it is read for, then any letter that makes the book's commonest word */
+      for(const X of [...new Set([c,...(PDF_CAP_AS[c]||[])].filter(Boolean))]){if(kn(X+bare)>0&&kn(X+bare)>=kn(bare)){pick=X;joined=true;break;}}
+      if(!pick){let best=0;lore.letters.forEach(X=>{const n=kn(X+bare);if(n>best&&n>=kn(bare)){best=n;pick=X;joined=true;}});}
+    }
+    if(!pick)pick=/^[ILJTl1|!]$/.test(c)?"I":/^[A4]$/.test(c)?"A":c;
+    if(pick)F.t=joined?pick+bare+tail+rest:pick+" "+F.t;
+    if(!C.of)C.gone=true;
+  });
+  if(lore.after.size)lines.forEach(L=>{if(L.gone||!/\bIT\b/.test(L.t))return;
+    L.t=L.t.replace(/(^|[\s“"'‘(])IT(\s+)(?=[\p{Ll}'’])([\p{L}'’]+)/gu,(m0,pre,sp,w)=>{const a=lore.after.get("i|"+w.toLowerCase())||0,b=lore.after.get("it|"+w.toLowerCase())||0;return pre+(a>b?"I":"It")+sp+w;});});
+}
 async function pdfHasPicture(P,page){
   try{const O=(P.lib&&P.lib.OPS)||{},want=new Set([O.paintImageXObject,O.paintInlineImageXObject,O.paintImageXObjectRepeat,O.paintImageMaskXObject,O.paintInlineImageXObjectGroup,O.paintJpegXObject].filter(x=>x!=null));
     if(!want.size)return false;
@@ -50416,8 +50535,8 @@ async function pdfHasPicture(P,page){
 }
 async function pdfWordsOf(s,i,page){
   const P=s.pdf;let wd=P.wd.get(i);if(wd)return wd;
-  const tc=await page.getTextContent();
-  wd=pdfWordsBuild(tc.items,page.view||[0,0,P.size0[0],P.size0[1]]);
+  const tc=await page.getTextContent(),scan=!!(P.ocr&&P.ocr.pages[i]!==undefined&&tc.styles&&tc.styles.ocr);
+  wd=pdfWordsBuild(tc.items,page.view||[0,0,P.size0[0],P.size0[1]],scan?ocrLore(P):null);
   if(wd.n<PDF_WORDS_FEW)wd.pic=!wd.n||await pdfHasPicture(P,page);
   P.wd.set(i,wd);return wd;
 }
