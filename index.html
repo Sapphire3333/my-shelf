@@ -12497,6 +12497,32 @@ const jumpNear=(x,w)=>{
 /* softTier, on a name folded beforehand; the words test is softWords's */
 const jumpTier=(x,qlc,fq)=>!fq?0:x.t.includes(qlc)?0:x.h.includes(fq)?1:(softQW.get(fq)||[fq]).every(w=>x.h.includes(w)||jumpNear(x,w))?2:-1;
 function jumpSig(){let x=books.length;for(const b of books)x=(x*31+((b&&b.modified)||0)%1000000007)|0;return books.length+":"+x;}
+/* ┌─ SHELF CARE KEEPS ITS ANSWERS ───────────────────────────────────────────┐
+   │ Shelf care read the whole shelf again at every draw: 3.4 to 3.7 s until  │
+   │ the page settled on a computer with a shelf of several thousand books,   │
+   │ and again after each press of the Count through switch. Its answers only │
+   │ change when a book does, so the readings that cost the most are kept    │
+   │ here the way the jump list is (🔎 THE LIST IS BUILT ONCE): careKeep(name,│
+   │ extra, fn) gives back the kept answer while careSig, the shelf array and │
+   │ `extra` (whatever else that reading reads, as text) are all the same, and │
+   │ dbPut and dbDel on "books", or another tab's write, drop every one. Kept: │
+   │ blbTargets (the blurbs card asked for it five times a draw), storyCopies │
+   │ (twice a draw), tagDupePairs (extra: kwCats) and markDupes's indexes of  │
+   │ the shelf (dupeIndex); the import rows are still marked afresh. Each     │
+   │ book's plain blurb is kept beside the text it came from (blbPlainOf), so │
+   │ after one book changes only that book's is made again. The smoke checks │
+   │ that every kept answer equals a fresh one, before and after a change.    │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+let CARE_KEPT=new Map();
+/* jumpSig with each book's id folded in too: a different shelf of the same length whose
+   stamps happen to match (two made in one millisecond) is never taken for the kept one */
+function careSig(){let x=books.length;for(const b of books){if(!b)continue;x=(x*31+(b.modified||0)%1000000007)|0;
+  const id=String(b.id);for(let i=0;i<id.length;i++)x=(x*31+id.charCodeAt(i))|0;}return books.length+":"+x;}
+function careKeep(name,extra,fn){
+  const sig=careSig()+"|"+(extra||""),k=CARE_KEPT.get(name);
+  if(k&&k.sig===sig&&k.of===books)return k.v;
+  const v=fn();CARE_KEPT.set(name,{sig,of:books,v});return v;
+}
 /* ┌─ 🔎 JUMP GOES TO PLACES IN THE APP TOO ──────────────────────────────────┐
    │ A card or a setting had to be walked to: Shelf care, scroll, find it.   │
    │ Jump finds places now, after the books: every screen (TAB_DEFS), each   │
@@ -13387,7 +13413,7 @@ const st=(s,m)=>db.transaction(s,m).objectStore(s);
 const dbPut=(s,v)=>new Promise((res,rej)=>{
   const tx=db.transaction(s,"readwrite");let g=null;
   const fail=()=>{const e=tx.error||(g&&g.error)||new Error("write failed");storeFullNote(e);rej(e);};
-  tx.oncomplete=()=>{if(s==="covers"&&v&&v.id!=null)coverKeysTouch(v.id,true);if(s==="books")JUMP_IDX=null;tabSay({t:"put",s,k:v&&(v.id!=null?v.id:(v.k!=null?v.k:v.key))});res(true);};
+  tx.oncomplete=()=>{if(s==="covers"&&v&&v.id!=null)coverKeysTouch(v.id,true);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();}tabSay({t:"put",s,k:v&&(v.id!=null?v.id:(v.k!=null?v.k:v.key))});res(true);};
   tx.onabort=fail;
   try{g=tx.objectStore(s).put(v);}catch(e){storeFullNote(e);rej(e);}});
 const dbGet=(s,k)=>new Promise(res=>{const g=st(s,"readonly").get(k);g.onsuccess=()=>res(g.result||null);g.onerror=()=>res(null);});
@@ -13396,7 +13422,7 @@ const dbGet=(s,k)=>new Promise(res=>{const g=st(s,"readonly").get(k);g.onsuccess
    try again, where a book that is genuinely gone means the upload can be dropped. */
 const dbGetOrThrow=(s,k)=>new Promise((res,rej)=>{const g=st(s,"readonly").get(k);g.onsuccess=()=>res(g.result||null);g.onerror=()=>rej(g.error||new Error("read failed"));});
 const dbDel=(s,k)=>new Promise(res=>{const g=st(s,"readwrite").delete(k);
-  g.onsuccess=()=>{if(s==="covers")coverKeysTouch(k,false);if(s==="books")JUMP_IDX=null;tabSay({t:"del",s,k});res();};g.onerror=()=>res();});
+  g.onsuccess=()=>{if(s==="covers")coverKeysTouch(k,false);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();}tabSay({t:"del",s,k});res();};g.onerror=()=>res();});
 const dbAll=s=>new Promise(res=>{const g=st(s,"readonly").getAll();g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
 const dbAllKeys=s=>new Promise(res=>{const g=st(s,"readonly").getAllKeys();g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
 const dbAllRange=(s,range)=>new Promise(res=>{const g=st(s,"readonly").getAll(range);g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
@@ -16181,7 +16207,7 @@ function syncBinnedNote(b){
 if(TABS)TABS.onmessage=e=>{
   const m=e.data;
   if(!m||typeof m!=="object")return;
-  if(m.s==="books"){tabHeard.books.add(m.k);JUMP_IDX=null;}
+  if(m.s==="books"){tabHeard.books.add(m.k);JUMP_IDX=null;CARE_KEPT.clear();}
   else if(m.s==="covers"){tabHeard.covers.add(m.k);if(m.t==="put"||m.t==="del")coverKeysTouch(m.k,m.t==="put");}
   else if(m.s==="images")tabHeard.imgs.add(m.k);
   else if(m.s==="meta")tabHeard.meta.add(m.k);
@@ -19172,6 +19198,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-03.3",go:["tab:care"],lines:["<b>⚡ Shelf care settles faster.</b> 🧰 Shelf care no longer reads your whole shelf again every time you open it or press Count through: what it found (blurbs to fill, books that are already stories, tags spelled two ways, files to connect, rows already on your shelf) is kept until a book changes, so on a big shelf it settles in about a third of the time."]},
   {v:"2026-12-03.2",go:["tab:insights"],lines:["<b>⚡ Insights opens faster.</b> Only the tab you are on is drawn now, and another is drawn when you press it, so ✨ Insights no longer works out all five tabs to show you one: on a big shelf it opens several times faster. 🗓 Time's chapters card also stopped working out your whole reading timeline once for every chapter. A link to a card in another tab still opens that tab, and a tab with nothing in it yet says so."]},
   {v:"2026-12-03.1",lines:["<b>🦉 The owl's tips.</b> When you do something the long way, the owl now says one line about the shorter one, and a press on it takes you there: adding books one at a time (📷 Books from a photo), ⋯ More and then a screen on the phone (🔎 goes there by name), looking books up one at a time (a corrections file), pasting covers one by one (🖼 Pictures from your files), and answering <b>a tag</b> to new word after new word (it offers to put every new word on as a tag without asking; 🧰 Shelf care → Tags that repeat a genre asks again). One tip a day at most, the same one not twice in a week, <b>Not this one again</b> on each, and none while the owl is set to Never."]},
   {v:"2026-12-02.29",go:["tab:library"],lines:["<b>👀 A taste starts at chapter one.</b> In the bookshop, 👀 A taste now asks the book's own table of contents where its first chapter or prologue is, and opens there, past an author's note, a preface, a foreword or an introduction. A book whose contents don't name its chapters still has those pages passed by from their headings."]},
@@ -45255,7 +45282,15 @@ function drvManyWire(box,go,one){
   btn.onclick=async()=>{btn.disabled=true;await go(new Set(ticked().map(c=>c.dataset.dmany)));};
   q("[data-dmanyone]",box).onclick=async e=>{e.currentTarget.disabled=true;await one();};
 }
+/* kept for one list of files and one set of books asked about, until a book changes —
+   see SHELF CARE KEEPS ITS ANSWERS; a list fetched again is a new list */
+let DRV_LIST_IDS=new WeakMap(),DRV_LIST_N=0;
 function drvConnectFind(files,only){
+  let id=DRV_LIST_IDS.get(files);if(!id)DRV_LIST_IDS.set(files,id=++DRV_LIST_N);
+  const ok=only?[...only].sort().join("|"):"*";
+  return careKeep("drvConn|"+ok,id+":"+files.length,()=>drvConnectFindNow(files,only));
+}
+function drvConnectFindNow(files,only){
   const held=new Set();books.forEach(b=>{if(!b)return;if(b.driveFile)held.add(b.driveFile.id);(b.entries||[]).forEach(en=>{if(en&&en.driveFile)held.add(en.driveFile.id);});});
   const words=t=>drvNorm(t).split(" ").filter(w=>w&&!DRV_LITTLE.has(w));
   /* a name cut short by Drive's length ends inside "(2017, Publisher, 978-…" with
@@ -77225,7 +77260,9 @@ function refreshDupes(){
    │ never folded: its row says what, and opens both. ✕ Not the same is       │
    │ settings.storyCopyLeave, which follows you.                              │
    └──────────────────────────────────────────────────────────────────────────┘ */
-function storyCopies(){
+/* kept until a book changes — see SHELF CARE KEEPS ITS ANSWERS */
+function storyCopies(){return careKeep("storyCopies",JSON.stringify(settings.storyCopyLeave||[]),storyCopiesNow);}
+function storyCopiesNow(){
   const idx=titleIndex(),leave=new Set(settings.storyCopyLeave||[]),out=[];
   books.forEach(c=>{if(!c||!isColl(c))return;
     (c.entries||[]).forEach(en=>{if(!en||!en.id||!String(en.title||"").trim())return;const v={b:c,en};
@@ -79684,7 +79721,9 @@ function tagPairCandidates(names){
   });
   return [...got].sort((a,b)=>a-b).map(k=>[Math.floor(k/n),k%n]);
 }
-function tagDupePairs(){
+/* kept until a book or a tag's family changes — see SHELF CARE KEEPS ITS ANSWERS */
+function tagDupePairs(){return careKeep("tagDupes",JSON.stringify(kwCats||{}),tagDupePairsNow);}
+function tagDupePairsNow(){
   const names=[...new Set(books.flatMap(allKeywordsOf))].filter(Boolean);
   /* ---- EACH TAG'S BOOKS COUNTED ONCE ----
      kwUsers walked the whole shelf for both words of every pair it found,
@@ -96420,7 +96459,10 @@ function titleIndex(){
 }
 /* `rows` asks the same question of rows that are not the import list's — the
    suggestions of MORE LIKE THIS, NOT ON MY SHELF — and leaves the list alone */
-function markDupes(rows){
+/* the shelf's side of the question, kept until a book changes — see SHELF CARE KEEPS ITS ANSWERS;
+   markDupes only reads it */
+function dupeIndex(){return careKeep("dupeIdx","",dupeIndexNow);}
+function dupeIndexNow(){
   const byKey=new Map(),byIsbn=new Map(),byNear=new Map(),byWork=new Map(),tIdx=titleIndex();
   const put=(m,k,v)=>{if(k&&!m.has(k))m.set(k,v);};
   /* a fic is the same fic by its AO3 number, whatever its title has become */
@@ -96461,6 +96503,10 @@ function markDupes(rows){
       storyAlsoNames(b,en).forEach(x=>{put(byKey,dupeKey(x,entAuthorOf(b,en)),{b,en});tIdx.put(x,{b,en});});
     }
   }
+  return {byKey,byIsbn,byNear,byWork,tIdx};
+}
+function markDupes(rows){
+  const {byKey,byIsbn,byNear,byWork,tIdx}=dupeIndex();
   const sameHand=(it,t)=>authorsOverlap(it.author,t.en?entAuthorOf(t.b,t.en):t.b.author);
   (rows||importQueue).forEach(it=>{
     let hit=byWork.get(ao3WorkId(it.link))||(it.isbn?(byIsbn.get(it.isbn)||byIsbn.get(isbn13Of(it.isbn))):null)||byKey.get(dupeKey(it.title,it.author));
@@ -103231,12 +103277,17 @@ function blbLoad(){
   return BLB.loading;
 }
 async function blbSave(k){try{await dbPut("meta",{k:"blurb:"+k,v:BLB[k]||{}});}catch(e){}}
-function blbTargets(){
+/* a book's or story's blurb as plain text, kept beside the text it was made from */
+const BLB_PLAIN=new WeakMap();
+const blbPlainOf=x=>{const raw=x.summary,k=BLB_PLAIN.get(x);if(k&&k.r===raw)return k.p;const p=blbPlain(raw);BLB_PLAIN.set(x,{r:raw,p});return p;};
+/* kept until a book changes — see SHELF CARE KEEPS ITS ANSWERS */
+function blbTargets(){return careKeep("blb","",blbTargetsNow);}
+function blbTargetsNow(){
   const out=[];
   books.forEach(b=>{if(!b||kindOf(b)!=="book")return;
     const nums=isColl(b)?entNumbers(b):null;
     const one=en=>{const x=en||b,title=String((en?en.title:b.title)||"").trim();if(!title)return;
-      const s=blbPlain(x.summary),p=String(x.pages||"").trim(),flag=!!s&&BLB_OUT.test(s);
+      const s=blbPlainOf(x),p=String(x.pages||"").trim(),flag=!!s&&BLB_OUT.test(s);
       const need=!s||s.length<BLB_SHORT||flag,noPages=!p&&!(en&&isSplitTale(b,en));
       if(!need&&!noPages)return;
       const ser=en?`${b.title||""}${nums&&nums[en.id]?" #"+nums[en.id]:""}`:(seriesShown(b)?seriesShown(b)+(b.seriesNum?" #"+b.seriesNum:""):"");
