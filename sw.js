@@ -45,6 +45,8 @@ const SHARED_KEY = "shared-backup";
 /* a share with no file in it — a line selected in a reader, a link to a
    book's page — is kept here as JSON and the app is sent on with ?shared=t */
 const SHARED_TEXT_KEY = "shared-text";
+/* a picture shared from the phone's photos — see A PICTURE SHARED FROM THE PHONE in index.html */
+const SHARED_IMG_KEY = "shared-image";
 /* when the page last came out of the cache rather than off the network —
    see THE CODE AND ITS STAMP COME FROM THE SAME PLACE */
 let shellFromCacheAt = 0;
@@ -216,13 +218,22 @@ self.addEventListener("fetch", e => {
            a declared type is only ever a hint that gets the benefit of the
            doubt. */
         let isWords = false, wordsText = "";
-        if (file && file.size && file.size < 20000) {
+        const isPic = !!(file && file.size && /^image\//.test(file.type || ""));
+        if (!isPic && file && file.size && file.size < 20000) {
           try {
             wordsText = await file.text();
-            isWords = !/^\s*[\[{]/.test(wordsText) && !/^PK/.test(wordsText) && /\S/.test(wordsText);
+            /* a control character is a binary file — a small picture with no type declared is not words */
+            isWords = !/^\s*[\[{]/.test(wordsText) && !/^PK/.test(wordsText) && /\S/.test(wordsText) && !/[\x00-\x08]/.test(wordsText);
           } catch (er) { isWords = false; }
         }
-        if (isWords) {
+        if (isPic) {
+          const c = await caches.open(SHARE);
+          await c.put(SHARED_IMG_KEY, new Response(file, {
+            headers: { "content-type": file.type,
+                       "x-shared-name": encodeURIComponent(file.name || "photo") }
+          }));
+          ok = "i";
+        } else if (isWords) {
           const text = wordsText;
           const c = await caches.open(SHARE);
           await c.put(SHARED_TEXT_KEY, new Response(JSON.stringify({ title: "", text, url: "", at: Date.now() }), {
