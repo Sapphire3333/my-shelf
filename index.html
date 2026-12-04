@@ -16583,6 +16583,8 @@ function jobsPlan(t0){
     ["new chapters",30*m,40000,()=>mdNewSoon()],
     ["books' files fetched ahead",30*m,50000,()=>rdAheadSoon(1000)],
     ["what comes next",60*m,NX_WAIT,()=>nxTry()],
+    /* see 📅 THE YEAR A BOOK CAME OUT, LOOKED UP BY ITSELF: one book every two minutes */
+    ["the year a book came out",2*m,70000,()=>yearTick()],
     /* while you are in the window its own looks do this; out of it, every five minutes */
     ["your other device's changes",5*m,5*m,()=>{if(!SYNC.on||!SYNC.user||!navigator.onLine||(!document.hidden&&document.hasFocus())||Date.now()-lastFocusPull<4*m)return;
       lastFocusPull=Date.now();return flushQueue().then(pullAll);}],
@@ -19548,6 +19550,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-04.17",go:["el:insights:#secDecades"],lines:["<b>📅 Years for By decade.</b> A book you add from today on gets the year it first came out by itself, from Open Library, while the app is open: one book every two minutes, only when the title and the author are surely that book's, and never asked twice. The books already on your shelf get theirs from a corrections file, which 🧰 Shelf care → 📥 Corrections from a file shows before anything changes."]},
   {v:"2026-12-04.16",go:["el:insights:#secTbr"],lines:["<b>⛰ The mountain's names stand apart.</b> Near the top, “you · camp 8” was written over “🚩 top of climb 1” on a photo of your own. The top's name now finds a free place: beside the summit, or a line or two lower, never on the climber or its words."]},
   {v:"2026-12-04.15",go:["tab:challenges"],lines:["<b>🃏 Your own card back on both devices.</b> A card back you chose before the choice started following you stayed on the device you chose it on, so the other one dealt its cards in the weave. Open the app on the device you chose it on, then on the other, and the other wears it too. The picture itself is in 🎲 Challenges → 🛍 Shop → 🎉 Fun → 🖼 Your own card back."]},
   {v:"2026-12-04.14",go:["tab:library"],lines:["<b>🎬 A film's mark to a tenth.</b> Beside a film's or series' stars stands the same ★ box a book has: type 9.7, press ✓ or Enter, and that is its mark. The stars still give a whole number with one tap, and they fill to show the box's mark.",
@@ -36555,6 +36558,57 @@ const langLine=b=>langOf(b)?`<div class="vline2">🗣 Read in ${esc(langOf(b))}<
    book's own, not a story's. */
 const pubYearOf=b=>{const y=String((b&&b.pubYear)||"").trim();return /^\d{3,4}$/.test(y)?y:"";};
 const pubLine=b=>pubYearOf(b)?`<div class="vline2">📅 First published ${esc(pubYearOf(b))}</div>`:"";
+/* ┌─ 📅 THE YEAR A BOOK CAME OUT, LOOKED UP BY ITSELF ─────────────────────────┐
+   │ Insights' By decade counts the books with a Published year, and on a shelf │
+   │ of six thousand it held eleven: the box was filled by hand or by 🔎        │
+   │ Auto-fill, one book at a time. The books on the shelf on 4 December 2026   │
+   │ take theirs from a corrections file (kind "year" in CORR_DO); one added    │
+   │ from YEAR_FROM on is looked up by the jobs clock (jobsPlan, "the year a    │
+   │ book came out"), one a beat: Open Library's search by title and author,     │
+   │ and yearPick takes the first answer whose title, without its series in    │
+   │ brackets or its subtitle, and its first author's surname are the book's,   │
+   │ with a year between 1450 and this one. Found or not, the book is marked    │
+   │ asked (b.pubYearAsked, the day) and never asked again; found, the year is  │
+   │ written as filmKeep writes, saved and sent with no step of ↶. Books only:  │
+   │ a collection's series has no one year, a story keeps none, and fics and AI │
+   │ stories are on no publisher's list.                                         │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const YEAR_FROM="2026-12-04";
+const yearKey=t=>titleKey(String(t||"").replace(/\s*[([][^)\]]*[)\]]\s*/g," ").split(/\s*:\s/)[0]);
+/* a surname without its accents, from "First Last" or "Last, First" */
+const yearFold=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+const yearSurname=a=>{const s=String((authorParts(a||"")[0])||a||"").trim(),n=(s.includes(",")?s.split(",")[0]:s).trim().split(/\s+/);return yearFold(n[n.length-1]||"");};
+function yearPick(b,docs){
+  const tk=yearKey(b&&b.title),sn=yearSurname(b&&b.author),now=new Date().getFullYear();
+  if(!tk)return "";
+  for(const d of docs||[]){
+    const y=parseInt(d&&d.first_publish_year);if(!(y>=1450&&y<=now))continue;
+    if(yearKey(d.title)!==tk)continue;
+    if(sn&&!(d.author_name||[]).some(a=>yearFold(a).split(/[\s.,]+/).includes(sn)))continue;
+    return String(y);}
+  return "";
+}
+const yearWants=b=>!!b&&!isColl(b)&&!b._story&&(b.kind||"book")==="book"&&!pubYearOf(b)&&!b.pubYearAsked
+  &&!!String(b.title||"").trim()&&addedOf(b)>=Date.parse(YEAR_FROM+"T00:00");
+const YEAR={busy:false,test:null};
+async function yearTick(){
+  if(YEAR.busy||(!YEAR.test&&(TEST_RUN||navigator.onLine===false||!jobsMine())))return false;
+  const b=books.find(yearWants);if(!b)return false;
+  YEAR.busy=true;
+  try{
+    let y="";
+    const ask=YEAR.test||(u=>fetchJson(u,1,8000));
+    try{const j=await ask("https://openlibrary.org/search.json?limit=5&fields=title,author_name,first_publish_year&title="+encodeURIComponent(b.title)+(b.author?"&author="+encodeURIComponent(authorParts(b.author)[0]||b.author):""));
+      y=yearPick(b,j&&j.docs);}
+    catch(e){return false;}   /* no answer is no verdict: asked again on a later beat */
+    const before=JSON.parse(JSON.stringify(b));
+    b.pubYearAsked=todayStr();if(y)b.pubYear=y;touchBook(b,true);
+    if(!(await putOrRestore(b,before)))return false;
+    if(SYNC.on)enqueue({kind:"book",id:b.id});
+    try{await rebaseOpenBook(b.id);}catch(e){}
+    return y||"none";
+  }finally{YEAR.busy=false;}
+}
 /* ---- CAME FROM — who sent you the book ----
    b.from is one free name: a person, a shop, a podcast. The editor's box
    offers the names already used (fromsUsed) so a name is typed once; the
@@ -106769,7 +106823,7 @@ function blbPaint(){
 /* 12 a kind to start: 30 stood the card 3,622 px tall in Shelf care's 570 px column */
 const CORR_VER=1,CORR_SHOW=12,CORR_FOLD=60,CORR_PRESS=200;
 const CORR_KINDS=[["whole","📚 Series made whole"],["series","📚 Series"],["fic","✍️ Fics on your import list"],["blurb","📝 Blurbs"],["pages","📄 Page counts"],["dates","📅 A story's stage and dates"],["words","🏷 Genres, 🔖 tags and 🗺 Set in"],
-  ["rename","🧹 One name written two ways"],["author","👤 Who an author is"],["screen","🎬 On screen"],["cover","🖼 Covers"],["upcoming","🔎 Coming next"],["similar","🧭 Books like your favourites"],["drvgenre","🗂 A series' genre folder on your Drive"],["drive","🔗 Drive files for your books"],["prizes","🏆 Prizes"]];
+  ["rename","🧹 One name written two ways"],["author","👤 Who an author is"],["screen","🎬 On screen"],["cover","🖼 Covers"],["upcoming","🔎 Coming next"],["similar","🧭 Books like your favourites"],["drvgenre","🗂 A series' genre folder on your Drive"],["drive","🔗 Drive files for your books"],["prizes","🏆 Prizes"],["year","📅 The year each book came out"]];
 let CORR=null,CORR_LOADED=false;
 /* wordOff: the words switched off on a "words" row, "i|part|word"; wAddOpen: its fold of rows that only add;
    covPick: the cover tapped on a collection's row, by row (see COVERS, BY FILE) */
@@ -106792,6 +106846,9 @@ const CORR_DO={
     use:(t,c)=>{const l=prizeClean(c.to);if(l.length)corrX(t).prizes=l;else delete corrX(t).prizes;}},
   pages:{now:t=>String(corrX(t).pages||"").trim(),to:c=>String(c.to==null?"":c.to).replace(/\D/g,""),was:c=>String(c.was==null?"":c.was).replace(/\D/g,""),
     use:(t,c)=>{corrX(t).pages=String(c.to).replace(/\D/g,"");}},
+  /* the year a book first came out, into the Published box — see 📅 THE YEAR A BOOK CAME OUT, LOOKED UP BY ITSELF */
+  year:{now:t=>pubYearOf(corrX(t)),to:c=>String(c.to==null?"":c.to).replace(/\D/g,"").slice(0,4),was:c=>String(c.was==null?"":c.was).replace(/\D/g,"").slice(0,4),
+    use:(t,c)=>{const x=corrX(t),y=String(c.to).replace(/\D/g,"").slice(0,4);if(/^\d{3,4}$/.test(y))x.pubYear=y;x.pubYearAsked=x.pubYearAsked||todayStr();}},
   /* a book's or story's own stage and readings put back as a copy had them: `to` and
      `was` are {status, dnf, readings:[{start, end, open}]}; "" status is a tale that
      answers with its volume's ("same") */
