@@ -16261,6 +16261,7 @@ async function bootSweep(){
   backfilled.push(...await undateOldGuesses());     /* once, and sent the same way */
   backfilled.push(...await collReadingToDefault());  /* likewise */
   backfilled.push(...await aiStoriesTidy());         /* once — see AI STORIES ALREADY ON THE SHELF, ONCE */
+  backfilled.push(...await aiReadToFix());           /* once — see WHAT IS BROUGHT IN IS READ */
   bootStage("repairs");   /* see ⏱ WHERE THE TIME GOES */
   const g=await dbGet("meta","genres");genres=g?g.v:{};
   const d=await dbGet("meta","dnfReasons");dnfCustom=d?d.v:[];
@@ -19730,6 +19731,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-05.13",go:["tab:overview"],lines:["<b>🤖 An AI story is read to its last chapter.</b> Its chapters already counted as read on the day Claude wrote them, but its own bookmark stayed at nothing, so Today and the Library said “no page yet”. It now stands at its last page whenever chapters come in, and the AI stories already on your shelf were moved there once. The line under the bar says the chapters' pace and that you're caught up to the newest one, not “done today”. Opened in 📖 Read it here for the first time, it starts at its beginning."]},
   {v:"2026-12-05.12",lines:["<b>📖 AI stories in the reader.</b> An AI story with no file of its own now opens in 📖 Read it here as its chapters, a book: each chapter under its heading (☰ lists them), the chat's italics and bold kept, your place, look, highlights and Listen as for any book. Its row and Today's card wear 📖 Read, and chapters the 🤖 bookmark brings are there the next time you open it.",
     "<b>✕ on the notes.</b> The brown notes at the foot of the screen (“… Press ↶ to undo”) wear a ✕ now. A press anywhere on one still shuts it.",
     "<b>🦉 The owl stays where you put it in Firefox.</b> Scrolling in a browser tab moved it toward the middle: each time the browser's toolbar slid in or out, it was put again while sliding aside, and landed a slide's width off. It's measured standing still now, and a toolbar sliding no longer moves it."]},
@@ -26458,6 +26460,12 @@ function paceOf(b){
 }
 /* the line under the bar: "about 38 pages a day · at this pace, done Sun 7 Sep" */
 const paceLine=b=>{
+  /* an AI story is read as it is written, so it is never "done today": its pace is its
+     chapters' (aiDays, from its first one to today) and it is caught up to the newest —
+     see WHAT IS BROUGHT IN IS READ */
+  if(b&&b.kind==="ai"&&aiDays(b)){const d=aiDays(b),ks=Object.keys(d).sort(),w=ks.reduce((a,k)=>a+d[k].words,0),
+      per=w/WORDS_PER_PAGE/Math.max(1,daysApart(ks[0],todayStr())+1),last=ks[ks.length-1];
+    return `<div class="hint vpace" title="From its chapters, each on the day Claude wrote it">⏱ ${per<1?`about ${Math.max(1,Math.round(per*7))} pages a week`:`about ${Math.round(per)} page${Math.round(per)===1?"":"s"} a day`} · caught up to its newest chapter, ${esc(aiStripDay(last))}</div>`;}
   const p=paceOf(b);if(!p)return "";
   /* an audiobook's pages are its minutes at AUDIO_PPH — said back in time,
      by the book's own minutes to the page */
@@ -53449,7 +53457,9 @@ async function openReader(id,enId,loose,goMark,look){
      on here opens at the page you had reached */
   /* a file several books share has no one bookmark to start from: its place, or a book's own start */
   const mk=x&&(shares.length>1?null:hold?markTarget(b,hold):x);
-  const bmk=!mk?0:parseInt(mk.pages)?(parseInt(mk.progress)||0)/parseInt(mk.pages):(parseInt(mk.pct)||0)/100;
+  /* an AI story's bookmark stands at its last page (WHAT IS BROUGHT IN IS READ): opened here
+     the first time, it is read again from its beginning, not shown its last line */
+  const bmk=!mk||(b&&aiReadable(b))?0:parseInt(mk.pages)?(parseInt(mk.progress)||0)/parseInt(mk.pages):(parseInt(mk.pct)||0)/100;
   /* …and a place kept during an EARLIER reading says nothing about this one:
      a re-read opened on the last page, and closing it at once moved the
      bookmark to the end and filed the whole book as read today */
@@ -94791,6 +94801,7 @@ function renderEditor(){
             const tt=aiTagSplit(cur.title||"");if(tt.model===t.model&&tt.title){cur.title=tt.title;q("#fTitle").value=tt.title;}}}
           /* the count follows the words while it is the app's own */
           if(aiPagesGrow(cur)){const pe=q("#fPages");if(pe)pe.value=cur.pages;}
+          if(aiReadToEnd(cur))try{renderProgress();}catch(e){}   /* see WHAT IS BROUGHT IN IS READ */
           renderChapters();scheduleSave();closeFetch();
           try{aiStreakDays();}catch(e){}
         });
@@ -110251,6 +110262,26 @@ document.addEventListener("click",e=>{
   qa("[data-aisd].on",card).forEach(y=>y.classList.remove("on"));el.classList.add("on");
   const say=q("[data-aisay]",card);if(say)say.textContent=aiStripLab(el.dataset.aisd,x)+", about "+Math.max(1,Math.round(x.words/WORDS_PER_PAGE)).toLocaleString()+" pages.";
 });
+/* ---- WHAT IS BROUGHT IN IS READ ----
+   A chapter counts as read on the day Claude wrote it (AN AI STORY IS READ AS IT
+   IS WRITTEN), and the story's own bookmark never followed: Today and the Library
+   said "no page yet, of 653" of a story read to its last chapter. The bookmark now
+   stands at its last page whenever chapters come (chatAdd, 💬 Bring in a chat),
+   and once at boot for the AI stories already on the shelf (aiReadToFix). Only
+   ever forward: a bookmark already further on is left alone, and nothing is
+   written onto the trail, which for an AI story is its chapters' days. */
+function aiReadToEnd(b){
+  if(!b||b.kind!=="ai"||!(b.chapters||[]).length)return false;
+  const p=parseInt(b.pages)||0;if(!p||(parseInt(b.progress)||0)>=p)return false;
+  b.progress=String(p);delete b.pct;return true;
+}
+async function aiReadToFix(){
+  try{const f=await dbGet("meta","aiReadTo");if(f&&f.v)return [];}catch(e){}
+  const ids=[];
+  for(const b of books){if(!aiReadToEnd(b))continue;b.modified=nextMod(b);try{await dbPut("books",b);ids.push(b.id);}catch(e){}}
+  try{await dbPut("meta",{k:"aiReadTo",v:Date.now()});}catch(e){}
+  return ids;
+}
 /* new chapters into a finished story: its last reading opens again — see A FINISHED AI STORY CARRIES ON */
 function aiReopen(b){
   const rs=readsOf(b);let r=null;
@@ -110285,6 +110316,7 @@ async function chatAdd(o,st,into){
   b.discussion=[...(b.discussion||[]),...n.discussion];
   if(!b.link&&o.here)b.link=o.here;
   aiPagesGrow(b);
+  aiReadToEnd(b);   /* see WHAT IS BROUGHT IN IS READ */
   touchBook(b);
   await dbPut("books",b);
   if(!into)books.unshift(b);
