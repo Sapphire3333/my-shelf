@@ -19706,6 +19706,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-05.8",go:["tab:today"],lines:["<b>📝 One line for today, mended.</b> When Claude's line ran long, the whole answer was lost (“cut off: it reached its limit of 300 tokens”) and the plain draft stood in. It has more room now, and a line that runs past the box keeps its last whole sentence. On a day you read an AI story, the line is told that day's chapters and their words, so it can say something about the story, not only that you finished it."]},
   {v:"2026-12-05.7",go:["tab:library"],lines:["<b>🤖 An AI story counts as you read it.</b> Each chapter the 🤖 bookmark brings counts as read on the day Claude wrote it, its words as pages (275 to a page): in your pages a day, your 📖 streak, the year and the challenges, with nothing to press. An AI story's page has a new card above its chapters, <b>📈 Your reading of it</b>: a bar for each day you read it, and the days, chapters, words and pages; tap a bar for its day.",
     "<b>Its page count grows with every chapter</b>, unless you typed one yourself. <b>New chapters into a story marked Finished put it back to 📖 Reading now</b>, as the same reading carrying on; mark it Finished again when it is, and nothing it earned is paid twice. And ✎ Edit's 💬 Bring in a chat now adds only what the story doesn't hold yet, as the bookmark does, so no chapter counts twice.",
     "<b>The model's tag stays, off the title.</b> A chat's name ending in a model and version, like F5.2, gives the story its title without it, and the tag stands beside the title as a chip in the Library and on its page. ✎ Edit changes it (under 📗 The book itself), and Search and the Library's find box find it. Your own marks, like V2, stay in the title. AI stories already on your shelf were split once."]},
@@ -38257,7 +38258,19 @@ async function diaryFacts(day){
         let cut=text.slice(a,Math.max(a+200,z));if(cut.length>DIARY_TEXT)cut=cut.slice(0,Math.floor(DIARY_TEXT/2))+" […] "+cut.slice(-Math.floor(DIARY_TEXT/2));
         if(cut.length>200){say+=`\nThe pages read today, from the file:\n«${cut}»`;texts++;}}}
     L.push(say);};
+  /* ---- an AI story's day is its chapters' day ----
+     Its chapters count as read on the day Claude wrote them (aiDays), and it
+     keeps no bookmark trail to read pages off, so the line was told only
+     "Finished …" and had nothing to say about the story. Today's chapters are
+     handed over instead, their text as a book's file text is, cut the same way. */
+  const aiOne=(b,ch)=>{const title=b.title||"Untitled";if(seen.has(title))return;seen.add(title);
+    let say=`“${title}”, an AI story the reader is writing chapter by chapter with Claude: ${ch.length} chapter${ch.length===1?"":"s"} today${ch.some(c=>c.title)?` (${ch.map(c=>c.title).filter(Boolean).slice(0,3).join("; ")})`:""}.`;
+    if(texts<DIARY_PER){let cut=ch.map(c=>String(c.text||"")).join("\n\n").replace(/\s+/g," ").trim();
+      if(cut.length>DIARY_TEXT)cut=cut.slice(0,Math.floor(DIARY_TEXT/2))+" […] "+cut.slice(-Math.floor(DIARY_TEXT/2));
+      if(cut.length>200){say+=`\nThe chapters read today:\n«${cut}»`;texts++;}}
+    L.push(say);};
   for(const b of books){if(!b||b.apart)continue;
+    if(b.kind==="ai"){const ch=(b.chapters||[]).filter(c=>aiChapDay(c)===day);if(ch.length){aiOne(b,ch);continue;}}
     if(!isColl(b)){await one(b,b,b.title||"Untitled");continue;}
     for(const en of (b.entries||[]))if(en&&en.id)await one(b,en,en.title||b.title||"Untitled");}
   const ended=[...new Set(rec.ended)];if(ended.length)L.push(`Finished today: ${ended.map(t=>`“${t}”`).join(", ")}.`);
@@ -38267,6 +38280,15 @@ async function diaryFacts(day){
   if(kept.length)L.push(`Lines kept today: ${kept.slice(0,4).join(" · ")}.`);
   return L.length?L:null;
 }
+/* ---- A LINE THAT RUNS LONG IS TRIMMED, NOT LOST ----
+   The answer is held to a schema, so an answer that ran past max_tokens is
+   broken JSON and the whole line was lost ("cut off: it reached its limit of
+   300 tokens"), the plain draft standing in. The room is 800 now (Haiku: under
+   half a cent at most), and a line longer than DIARY_MAX keeps its last whole
+   sentence inside it, or is cut at a word with "…", never mid-word. */
+const diaryTrim=t=>{const x=String(t||"").replace(/\s+/g," ").trim();if(x.length<=DIARY_MAX)return x;
+  const c=x.slice(0,DIARY_MAX),m=c.match(/^.*[.!?…](?=\s|$)/);if(m&&m[0].length>=40)return m[0];
+  return c.slice(0,DIARY_MAX-1).replace(/\s+\S*$/,"")+"…";};
 async function diaryAsk(redraw){
   const C=diaryLState();if(C.busy||!claudeReady())return false;
   const day=questToday();if(quests.diary&&quests.diary[day]&&quests.diary[day].t)return false;
@@ -38274,10 +38296,10 @@ async function diaryAsk(redraw){
   const draw=()=>{const di=q("#ydDiary");if(di&&document.activeElement===di&&di.value!==di.defaultValue)return;if(redraw)redraw();};
   C.busy=true;C.err="";draw();
   try{const facts=await diaryFacts(day);if(!facts)throw new Error("nothing read today yet");
-    const j=await claudeAsk({what:"📝 One line for today",kind:"ask",effort:"low",max_tokens:300,model:CLAUDE_HAIKU,system:meContext(),
+    const j=await claudeAsk({what:"📝 One line for today",kind:"ask",effort:"low",max_tokens:800,model:CLAUDE_HAIKU,system:meContext(),
       schema:{type:"object",properties:{line:{type:"string"}},required:["line"],additionalProperties:false},
       text:`A reader keeps one line a day in their private reading app, in their own words, about what they read. Here is today as the app recorded it, with the pages they actually read where the app holds the book's text:\n\n${facts.join("\n\n")}\n\n${meMoment()}\n\nWrite today's line for them, in the first person, as they might write it themselves in a reading diary: one or two short sentences, ${DIARY_MAX-30} characters at the very most. Name the book. Say something that happened in the pages read today, or a thought those pages leave — concrete, from the text, never a summary of the whole book, never praise of it, never a count of pages or minutes. If a line was kept today, let a few of its own words in. Plain and warm, no exclamation marks, nothing the text does not support. Only "line".`});
-    const line=String(((j&&j.json)||{}).line||"").replace(/\s+/g," ").trim().slice(0,DIARY_MAX);
+    const line=diaryTrim(((j&&j.json)||{}).line);
     if(!line)throw new Error("nothing came back");
     ydTextSet("diaryline",JSON.stringify({line,at:Date.now()}));}
   catch(e){C.err=String((e&&e.message)||"no answer").replace(/\.$/,"");}
