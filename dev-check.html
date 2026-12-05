@@ -810,6 +810,82 @@ const SMOKE=`
       must((await dbGet("books",b.id)).chapters.length===3,"the database copy has "+(await dbGet("books",b.id)).chapters.length);
       return "a new AI story of 2 chapters; again, nothing; one more chapter, just that one";
     }finally{if(b){const i=books.indexOf(b);if(i>=0)books.splice(i,1);await dbDel("books",b.id);}}});
+  /* an AI story read over weeks: each chapter counts on the day Claude wrote it, the
+     model's tag comes off the title and is kept, the page count follows the words, and
+     chapters into a finished story carry the same reading on (see AN AI STORY IS READ AS
+     IT IS WRITTEN, A MODEL'S TAG IS KEPT, NOT LOST, A FINISHED AI STORY CARRIES ON) */
+  await check("🤖 an AI story's chapters count on the day Claude wrote them, the model tag is kept off the title, and new chapters reopen a finished story",async()=>{
+    const today=todayStr(),at=n=>dayBack(today,n)+"T12:00:00Z";
+    const words=(n,k)=>("Chapter "+n+": The Orchard\\n\\n"+"The lanterns swung in the wet wind. ".repeat(k)).trim();
+    const msgs=[[20,1,60],[20,2,40],[13,3,90]].flatMap(([d,n,k])=>[{sender:"human",text:"Go on.",created_at:at(d)},{sender:"assistant",text:words(n,k),created_at:at(d)}]);
+    const o={myShelfChat:1,here:"https://claude.ai/chat/00000000-0000-4000-8000-0000000aiday",name:"The Lantern Orchard F5.2",chat_messages:msgs};
+    const keepS=JSON.stringify(streaks);let b=null;
+    try{
+      /* the tag: off the title, kept as the model; a reader's own mark stays */
+      must(aiTagSplit("The Lantern Orchard F5.2").model==="F5.2"&&aiTagSplit("The Kite Road V2").model===""&&aiTagSplit("The Kite Road V2").title==="The Kite Road V2"
+        &&aiTagSplit("Salt Stair O5.5").title==="Salt Stair"&&aiTagSplit("Salt Stair H4").model==="H4","the tag split is wrong");
+      const st=chatToStory(o);
+      must(st.chapters.length===3&&st.chapters.every(c=>c.at&&c.words>0),"read as "+st.chapters.length+" dated chapters");
+      const r1=await chatAdd(o,st,null);b=r1.b;
+      must(b.title==="The Lantern Orchard"&&b.model==="F5.2","new story: “"+b.title+"”, model "+b.model);
+      /* found again by a chat of the same name under another model, the tag off both sides */
+      must(chatHome({here:"https://claude.ai/chat/other"},{name:"The Lantern Orchard O5.5"})===b,"a later chat under another model did not find its story");
+      must(b.pagesAuto===true&&String(b.pages)===ficPages(st.chapters.reduce((a,c)=>a+c.words,0)),"pages "+b.pages+", worked out: "+b.pagesAuto);
+      /* the days: each chapter on its own day, the pages adding up to the story's */
+      const d20=shelfDayOf(Date.parse(at(20))),d13=shelfDayOf(Date.parse(at(13)));
+      const steps=trailSteps(b),sum=steps.reduce((a,x)=>a+x[1],0),pd=pagesPerDay();
+      must(steps.length===2&&steps[0][0]===d20&&steps[1][0]===d13,"steps fell on "+steps.map(x=>x[0]).join(", "));
+      must(sum===+b.pages,"the days add up to "+sum+" pages, the story has "+b.pages);
+      must((pd[d20]||0)>=steps[0][1]&&(pd[d13]||0)>=steps[1][1],"pagesPerDay does not hold the chapters' pages");
+      /* finishing writes the last page on the trail; the chapters still count once */
+      finishProgress(b);
+      must(trailSteps(b).reduce((a,x)=>a+x[1],0)===sum,"finishing counted the pages again");
+      /* the 📖 run holds both days */
+      must(streaks.read.days[d20]&&streaks.read.days[d13],"the run's days lack a chapter's day");
+      /* the strip on its page */
+      const strip=aiStripHtml(b),box=document.createElement("div");box.innerHTML=strip;
+      must(box.querySelectorAll("[data-aisd]").length===2&&strip.indexOf("Read on <b>2</b> days over")>=0&&strip.indexOf("Your reading of it")>=0,"the strip draws "+box.querySelectorAll("[data-aisd]").length+" bars");
+      must(aiStripHtml(Object.assign(blankBook("fx-plain"),{title:"A Plain Book"}))==="","a book with no chapters drew a strip");
+      /* finished, then two more chapters: the same reading opens again */
+      const r=openRead(b);delete r.open;r.end=dayBack(today,10);b.status="finished";syncReads(b);
+      const nReads=readsOf(b).length,pagesWas=+b.pages;
+      o.chat_messages.push({sender:"human",text:"More.",created_at:at(2)},{sender:"assistant",text:words(4,70),created_at:at(2)},
+        {sender:"human",text:"More.",created_at:at(1)},{sender:"assistant",text:words(5,70),created_at:at(1)});
+      const st2=chatToStory(o),r2=await chatAdd(o,st2,chatHome(o,st2));
+      must(r2.reopened&&statusOf(b)==="reading"&&readsOf(b).length===nReads&&openRead(b)===r&&r.firstEnd===dayBack(today,10),
+        "reopened "+r2.reopened+", "+statusOf(b)+", readings "+nReads+" to "+readsOf(b).length+", first end "+r.firstEnd);
+      must(+b.pages>pagesWas,"the page count stayed "+b.pages);
+      /* finished again today: one finish, counted on the day it was first finished */
+      delete r.open;r.end=today;b.status="finished";syncReads(b);
+      const hits=readsBetween(dayBack(today,30),today).filter(x=>x.u.book.id===b.id);
+      must(hits.length===1&&hits[0].end===dayBack(today,10)&&readEnd(r)===dayBack(today,10),"counted "+hits.length+" finish(es), at "+(hits[0]||{}).end);
+      /* a count typed by hand is left alone */
+      b.pages="999";delete b.pagesAuto;
+      o.chat_messages.push({sender:"human",text:"More.",created_at:at(0)},{sender:"assistant",text:words(6,70),created_at:at(0)});
+      const st3=chatToStory(o);await chatAdd(o,st3,chatHome(o,st3));
+      must(String(b.pages)==="999","a typed page count became "+b.pages);
+      /* a plain book's trail is its bookmark's, as before */
+      const pl=Object.assign(blankBook("fx-plain2"),{title:"A Plain Book",pages:"300",progLog:[{d:dayBack(today,3),p:40},{d:dayBack(today,2),p:90}]});
+      must(JSON.stringify(trailSteps(pl))===JSON.stringify([[dayBack(today,3),40],[dayBack(today,2),50]]),"a book's trail is "+JSON.stringify(trailSteps(pl)));
+      return "“The Lantern Orchard” + F5.2; 3 chapters on 2 days, "+sum+" pages = the story's; run days kept; reopened, one finish; typed 999 stays";
+    }finally{streaks=JSON.parse(keepS);if(b){const i=books.indexOf(b);if(i>=0)books.splice(i,1);await dbDel("books",b.id);}}});
+  await check("🤖 AI stories already on the shelf split their model tag and follow their words once",async()=>{
+    const wasF=await dbGet("meta","aiTidied");
+    const ch=[1,2,3].map(i=>({id:"c"+i,title:"Chapter "+i,text:"x",words:1100}));
+    const a=Object.assign(blankBook("fx-ai1"),{kind:"ai",title:"The Salt Stair H4.1",status:"reading",chapters:ch,pages:ficPages(2200)});
+    const v=Object.assign(blankBook("fx-ai2"),{kind:"ai",title:"The Kite Road V2",status:"reading",chapters:ch.slice(),pages:"500"});
+    const k=Object.assign(blankBook("fx-ai3"),{kind:"ai",title:"Ember Hall S5.5",model:"O5.5",status:"reading",chapters:ch.slice(),pages:""});
+    const onShelf=async(list,fn)=>{const kb=books.slice();try{books.length=0;books.push.apply(books,list);return await fn();}finally{books.length=0;books.push.apply(books,kb);}};
+    try{
+      await dbDel("meta","aiTidied");
+      const ids=await onShelf([a,v,k],()=>aiStoriesTidy());
+      must(a.title==="The Salt Stair"&&a.model==="H4.1","split to “"+a.title+"” + "+a.model);
+      must(a.pagesAuto&&String(a.pages)===ficPages(3300),"a count from two chapters' words did not follow all three: "+a.pages);
+      must(v.title==="The Kite Road V2"&&!v.model&&String(v.pages)==="500"&&!v.pagesAuto,"a reader's mark or a typed count moved: “"+v.title+"”, "+v.pages);
+      must(k.title==="Ember Hall S5.5"&&k.model==="O5.5"&&String(k.pages)===ficPages(3300),"a story with a model of its own was re-split, or its empty count stayed: "+k.pages);
+      must(ids.length===2&&(await onShelf([a],()=>aiStoriesTidy())).length===0,"ids "+ids.length+"; a second run did something");
+      return "H4.1 off one title; V2 and a typed 500 stay; an empty count follows the words; once";
+    }finally{for(const x of [a,v,k])await dbDel("books",x.id);if(wasF)await dbPut("meta",wasF);}});
   await check("delete to the bin, and restore",async()=>{
     const b=books.find(x=>x.id===id)||await dbGet("books",id);
     await removeBook(b);
