@@ -19578,6 +19578,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-05.5",go:["tab:library"],lines:["<b>🏛 Free to borrow finds two words written as one.</b> A book called “Sky Surfing” on your shelf was never found when Open Library writes it “skysurfing”. It now asks for both ways at once, and every book it found nothing for is asked once more over the next while, by itself."]},
   {v:"2026-12-05.4",lines:["<b>✓ Finishing a book goes deeper.</b> The window that opens when you finish a book you were reading has <b>In-between</b> beside What worked and What didn't, and a <b>▾ Go deeper</b> button under them: What stood out, Relationships and Tags, the same as in ✎ Edit, all saved with ✓ Save. Once you open it, it opens by itself after the next finish on this device, until you fold it away."]},
   {v:"2026-12-05.3",lines:["<b>🔈 Music goes all the way down.</b> The volume slider under what's playing, and the one for songs in the reader, stopped at 5%, which you can still hear. Both reach 0 now, which is silent."]},
   {v:"2026-12-05.2",go:["tab:library"],lines:["<b>🏛 Free to borrow is back in the Library.</b> Since yesterday it could only be found on 🔍 Search. It now stands at the top of the Library's ☰ Filters, beside your saved shelves, and stays on Search too."]},
@@ -104528,7 +104529,9 @@ const freeRank=s=>s==="want"?0:s==="reading"?1:2;
 function freeDue(){
   const at=freeLook.at,lim=freeAll?Infinity:freeDay()-FREE_AGAIN;
   const hit=freeLook.hit,again=k=>at[k]<FREE_SRC_DAY&&(!hit[k]||(hit[k].k==="p"&&!hit[k].src));
-  return freeUnits().filter(u=>!(at[u.key]>lim)||again(u.key)).sort((a,c)=>(at[a.key]||0)-(at[c.key]||0)||freeRank(freeStage(a))-freeRank(freeStage(c)));
+  /* found nothing before two words could be one — see TWO WORDS THAT ARE ONE */
+  const join=u=>at[u.key]<FREE_JOIN_DAY&&!hit[u.key]&&freeJoins((freeParts((u.en||u.b).title)[0])||"").length>0;
+  return freeUnits().filter(u=>!(at[u.key]>lim)||again(u.key)||join(u)).sort((a,c)=>(at[a.key]||0)-(at[c.key]||0)||freeRank(freeStage(a))-freeRank(freeStage(c)));
 }
 const freeLangOf=(x,b)=>FREE_LANGS[String(langOf(x)||langOf(b)||"").trim().toLowerCase()]||"eng";
 const freeUrl=(ask,n)=>"https://openlibrary.org/search.json?limit="+n+"&fields=key,title,author_name,first_publish_year,ebook_access,editions,editions.key,editions.title,editions.language,editions.ebook_access,editions.ia&q="+encodeURIComponent(ask);
@@ -104544,6 +104547,23 @@ async function freeSearch(terms,L,n){
   const k=await fetchJson(freeUrl(`${terms} language:${L} ebook_access:[borrowable TO *]`,n),1,12000),more=(k&&k.docs)||[];
   return [...more,...docs.filter(d=>!more.some(m=>m.key===d.key))];
 }
+/* ---- TWO WORDS THAT ARE ONE ----
+   Open Library is asked for the title as a phrase, and a phrase is matched word
+   by word: a shelf's "Sky Surfing" never found its "skysurfing" (0 answers; the
+   same ask with the joined form beside it, 1, borrowable). titleKey already
+   sets spaces aside when the answer is compared, so only the ask needed it:
+   freeTitleQ offers the title and up to four forms of it with one pair of
+   neighbouring words joined, in one request. Little words are never joined.
+   Every book asked before FREE_JOIN_DAY that found nothing is asked once more
+   (freeDue). The day is the one after this was built, since a book put on the
+   shelf that day was asked at once, the old way. */
+const FREE_JOIN_DAY=Math.floor(Date.UTC(2026,11,6)/864e5),FREE_LITTLE=new Set(["the","a","an","of","and","to","in","on","at","for","as","is","by","or","my","his","her","its","our","your","their"]);
+function freeJoins(w){
+  const ws=String(w||"").split(" "),out=[],ok=x=>/^\p{L}{3,}$/u.test(x)&&!FREE_LITTLE.has(x.toLowerCase());
+  for(let i=0;i<ws.length-1&&out.length<4;i++)if(ok(ws[i])&&ok(ws[i+1]))out.push([...ws.slice(0,i),ws[i]+ws[i+1].toLowerCase(),...ws.slice(i+2)].join(" "));
+  return out;
+}
+const freeTitleQ=w=>{const j=freeJoins(w);return j.length?`title:("${w}"${j.map(v=>` OR "${v}"`).join("")})`:`title:"${w}"`;};
 const freeParts=v=>String(v||"").replace(/[([].*$/,"").split(/\s*[:—–]\s*|\s+-\s+/).map(x=>x.replace(/["\\]/g," ").replace(/\s+/g," ").trim()).filter(Boolean);
 async function freeAsk(u){
   const x=u.en||u.b,raw=String(x.title||""),author=String((u.en?entAuthorOf(u.b,u.en):u.b.author)||"").trim(),first=authorParts(author)[0]||author,L=freeLangOf(x,u.b);
@@ -104554,7 +104574,7 @@ async function freeAsk(u){
   const called=v=>titleKey(v)===key||titleKey(v)===titleKey(t)||titleKey(v)===titleKey(long)||(parts.length<2&&(titleSame(v,raw)||freeParts(v).some(c=>titleKey(c)===key)));
   for(const w of t===long?[t]:[t,long]){
     if(w!==t)await freeWait();
-    for(const d of await freeSearch(`title:"${w}"${sur?` author:"${sur}"`:""}`,L,5)){const e=freeEd(d,L);
+    for(const d of await freeSearch(`${freeTitleQ(w)}${sur?` author:"${sur}"`:""}`,L,5)){const e=freeEd(d,L);
       if(e&&(called(d.title)||called(e.title))&&(!first||authorNear(first,(d.author_name||[]).join(" ")))){
         const h=freeHitOf(e,L);
         /* out of copyright: the clean edition, where Standard Ebooks or Gutenberg has it */
