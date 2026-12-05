@@ -1496,6 +1496,8 @@ try{var __th=localStorage.getItem("shelfTheme");if(__th)document.documentElement
   .fintn.on{background:var(--teal);color:#fff;border-color:var(--teal)}
   .fintn[disabled]{opacity:.45;cursor:default}
   .finsheet textarea.field{width:100%;box-sizing:border-box;resize:vertical}
+  .finsheet .findeep{width:100%;margin-top:12px;justify-content:center;flex-wrap:wrap;gap:0 6px}
+  .findeep .hint{margin:0}
   .fingrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px;margin-top:6px}
   .finpred{padding:4px 0;border-top:1px solid var(--line)}.finpred:first-child{border-top:0}
   .finearn{margin:10px 2px 0}
@@ -19576,6 +19578,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-05.4",lines:["<b>✓ Finishing a book goes deeper.</b> The window that opens when you finish a book you were reading has <b>In-between</b> beside What worked and What didn't, and a <b>▾ Go deeper</b> button under them: What stood out, Relationships and Tags, the same as in ✎ Edit, all saved with ✓ Save. Once you open it, it opens by itself after the next finish on this device, until you fold it away."]},
   {v:"2026-12-05.3",lines:["<b>🔈 Music goes all the way down.</b> The volume slider under what's playing, and the one for songs in the reader, stopped at 5%, which you can still hear. Both reach 0 now, which is silent."]},
   {v:"2026-12-05.2",go:["tab:library"],lines:["<b>🏛 Free to borrow is back in the Library.</b> Since yesterday it could only be found on 🔍 Search. It now stands at the top of the Library's ☰ Filters, beside your saved shelves, and stays on Search too."]},
   {v:"2026-12-05.1",lines:["<b>👤 All of an author's covers.</b> An author's page shows their first sixteen covers, and the “+5” after them was only words. It is a button now: press it for every cover, and ▴ Fewer folds them again."]},
@@ -86549,6 +86552,82 @@ const finKey=(id,en,rid)=>id+"|"+(en||"")+"|"+rid;
 let finSheet=null;   /* {id, en, rid, lines, next} while the window is open */
 const finDraftOf=k=>{const d=settings&&settings.finDraft;return d&&d.k===k?d:{k};};
 const finDraftPut=(k,o)=>{settings.finDraft=Object.assign(finDraftOf(k),o,{k});saveSettings();};
+/* ┌─ ▾ GO DEEPER, IN THE FINISH WINDOW ─────────────────────────────────────┐
+   │ The window held the mark, ♥, a few words and what worked and didn't;   │
+   │ the rest a reader keeps about a book lived in ✎ Edit alone. ▾ Go deeper │
+   │ folds open under the words: What stood out (the ASPECTS words, Art only │
+   │ for a comic or manga, ＋ for a word of your own), Relationships (the    │
+   │ ready-made SHIP_FAMILIES and the ones already used on books of the same │
+   │ series or author, or fics of the same fandom, with a box for a new one) │
+   │ and Tags (the twelve most used on the shelf and the book's own, with a  │
+   │ box that finds any tag). A story inside a collection has nowhere to keep │
+   │ relationships, so it gets the other two. Choices wait in the draft      │
+   │ (D.asp, D.ships, D.tags) and finSheetSave writes them with the rest, in │
+   │ the same one step of ↶. Opened once, the fold opens by itself after the │
+   │ next finish until it is folded again: FIN_DEEP_KEY, on this device.     │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const FIN_DEEP_KEY="shelfFinDeep",FIN_TAG_TOP=12,FIN_SHIP_MAX=30;
+const finDeepOn=()=>{try{return localStorage.getItem(FIN_DEEP_KEY)==="1";}catch(e){return false;}};
+function finDeepSet(on){try{if(on)localStorage.setItem(FIN_DEEP_KEY,"1");else localStorage.removeItem(FIN_DEEP_KEY);}catch(e){}}
+/* every tag on the shelf, most used first — counted once a window */
+let finTagMemo=null;
+function finTagsAll(){
+  if(finTagMemo)return finTagMemo;
+  const n=new Map();
+  const add=k=>{const t=String(k||"").trim();if(!t)return;const low=t.toLowerCase(),o=n.get(low);if(o)o.n++;else n.set(low,{t,n:1});};
+  books.forEach(b=>{(b.keywords||[]).forEach(add);(b.entries||[]).forEach(en=>(en.keywords||[]).forEach(add));});
+  return finTagMemo=[...n.values()].sort((a,c)=>c.n-a.n||a.t.localeCompare(c.t)).map(o=>o.t);
+}
+const finComic=(b,x)=>/manga|manhwa|manhua|comic|graphic|webtoon/i.test([...(b.genres||[]),...((x&&x!==b&&x.genres)||[]),fmtOf(b)].join(" "));
+/* the relationships typed on books like this one: same series or author for a book, same fandom for a fic */
+function finShipPool(b){
+  const isBook=kindOf(b)==="book",ser=String(b.series||"").trim().toLowerCase(),au=new Set(authorParts(b.author||"").map(a=>a.toLowerCase()));
+  const fd=new Set((b.fandoms||[]).map(f=>String(f).toLowerCase())),known=new Set(SHIP_STARTERS.map(s=>s.toLowerCase())),out=new Map();
+  books.forEach(o=>{if(o.id===b.id||(kindOf(o)==="book")!==isBook||!(o.ships||[]).length)return;
+    const near=isBook?(ser&&String(o.series||"").trim().toLowerCase()===ser)||authorParts(o.author||"").some(a=>au.has(a.toLowerCase()))
+      :(o.fandoms||[]).some(f=>fd.has(String(f).toLowerCase()));
+    if(near)o.ships.forEach(s=>{const low=String(s).toLowerCase();if(!known.has(low)&&!out.has(low))out.set(low,s);});});
+  return [...out.values()].sort((a,c)=>a.localeCompare(c)).slice(0,FIN_SHIP_MAX);
+}
+const finDeepWhat=en=>en?"what stood out, tags":"what stood out, relationships, tags";
+function finDeepHtml(P,D){
+  const {b,en,x}=P,sec=(t,body)=>`<div class="finsec"><div class="finsech">${t}</div>${body}</div>`;
+  const val=w=>encodeURIComponent(w);
+  const chip=(on,act,w,shown)=>`<button class="rsn${on?" on":""}" data-fin="${act}:${val(w)}">${on?"✓ ":""}${esc(shown==null?w:shown)}</button>`;
+  /* What stood out */
+  const asp=D.asp||x.aspects||{},comic=finComic(b,x);
+  const aspRows=ASPECTS.filter(([k])=>k!=="art"||comic||(asp.art||[]).length).map(([k,label,ws])=>{
+    const mine=(asp[k]||[]).filter(w=>!ws.some(([w2])=>w2===w));
+    return `<div class="asprow"><span class="asplab">${label}</span><span class="aspchips">${[...ws.map(([w])=>w),...mine].map(w=>chip((asp[k]||[]).includes(w),"as:"+k,w)).join("")}${
+      D.asAdd===k?`<input class="field finin" data-finin="as:${k}" placeholder="A word of your own, then Enter" style="padding:3px 8px;max-width:220px">`
+        :`<button class="rsn aspadd" data-fin="asadd:${k}" title="A word of your own about the ${label.toLowerCase()}">＋</button>`}</span></div>`;}).join("");
+  let h=sec("What stood out",aspRows);
+  /* Relationships — a book's own, never a story's */
+  if(!en){
+    const ships=D.ships||x.ships||[],on=new Set(ships.map(s=>String(s).toLowerCase())),known=new Set(SHIP_STARTERS.map(s=>s.toLowerCase()));
+    const yours=[...new Set([...ships.filter(s=>!known.has(String(s).toLowerCase())),...finShipPool(b)])];
+    const row=(label,list)=>`<div class="asprow"><span class="asplab">${esc(label)}</span><span class="aspchips">${list.map(s=>chip(on.has(String(s).toLowerCase()),"sh",s,stripFandomEcho(s,b.fandoms))).join("")}</span></div>`;
+    h+=sec("Relationships",SHIP_FAMILIES.map(([n,l])=>row(n,l)).join("")+(yours.length?row(kindOf(b)==="book"?"Same series or author":"Same fandom",yours):"")
+      +`<input class="field finin" data-finin="sh" placeholder="Another — type it, then Enter" style="margin-top:6px;width:100%;box-sizing:border-box">`);
+  }
+  /* Tags */
+  const tags=D.tags||x.keywords||[],ton=new Set(tags.map(t=>String(t).toLowerCase()));
+  const all=finTagsAll(),offer=[...new Set([...tags,...all.slice(0,FIN_TAG_TOP)])];
+  h+=sec("Tags",`<div class="hint" style="margin:0 0 4px">${tags.length?"Its own and the ones":"The ones"} you use most</div><span class="aspchips">${offer.map(t=>chip(ton.has(String(t).toLowerCase()),"tg",t)).join("")}</span>
+    <input class="field finin" data-finin="tg" list="finTagList" placeholder="Find any tag, or a new one, then Enter" style="margin-top:6px;width:100%;box-sizing:border-box">
+    <datalist id="finTagList">${all.filter(t=>!ton.has(t.toLowerCase())).slice(0,3000).map(t=>`<option value="${esc(t)}">`).join("")}</datalist>`);
+  return h;
+}
+/* a chip pressed (turns it on or off) or a word typed (add, only ever on): into the
+   draft, never onto the book until ✓ Save */
+function finDeepPut(k,P,D,kind,w,add){
+  const {x}=P;w=String(w||"").trim().slice(0,120);if(!w)return false;
+  const low=w.toLowerCase(),flip=(list,add)=>{const has=list.some(y=>String(y).toLowerCase()===low);return has&&!add?list.filter(y=>String(y).toLowerCase()!==low):has?list:[...list,w];};
+  if(kind.slice(0,3)==="as:"){const a=JSON.parse(JSON.stringify(D.asp||x.aspects||{})),c=kind.slice(3);a[c]=flip(a[c]||[],!!add);if(!a[c].length)delete a[c];finDraftPut(k,{asp:a,asAdd:""});return true;}
+  if(kind==="sh"){finDraftPut(k,{ships:flip([...(D.ships||x.ships||[])],!!add)});return true;}
+  if(kind==="tg"){const known=finTagsAll().find(t=>t.toLowerCase()===low);w=known||titleCase(w);finDraftPut(k,{tags:flip([...(D.tags||x.keywords||[])],!!add)});return true;}
+  return false;
+}
 function finSheetParts(S){
   const b=books.find(y=>y.id===S.id);if(!b)return null;
   const en=S.en?(b.entries||[]).find(e=>e.id===S.en):null,x=en||b;if(S.en&&!en)return null;
@@ -86582,7 +86661,9 @@ function finSheetHtml(S){
         ${g!=null?`<span class="hint" style="margin:0">You guessed <b>${g}</b></span>`:""}${was!=null?`<span class="hint" style="margin:0">Last time <b>★ ${was.toFixed(1)}</b></span>`:""}</div>`)}
     ${sec("A few words",`<textarea class="field" id="finWords" rows="3" placeholder="What you'll want to remember about it — it goes into your notes">${esc(D.words||"")}</textarea>
       ${en?"":`<div class="fingrid"><textarea class="field" id="finPros" rows="2" placeholder="What worked — a line each">${esc(D.pros||"")}</textarea>
+        <textarea class="field" id="finMeh" rows="2" placeholder="In-between — a line each">${esc(D.meh||"")}</textarea>
         <textarea class="field" id="finCons" rows="2" placeholder="What didn't — a line each">${esc(D.cons||"")}</textarea></div>`}`)}
+    <button class="btn findeep" data-fin="deep" aria-expanded="${finDeepOn()}">${finDeepOn()?"▴ Fold it away":`▾ Go deeper <span class="hint">${finDeepWhat(en)}</span>`}</button>${finDeepOn()?finDeepHtml(P,D):""}
     ${cap?sec("✉ The letter you wrote while reading it",`<div class="hint" style="margin:0 0 4px">Sealed ${esc(printDay(cap.sealedAt))}</div><div class="lettertext">${esc(cap.text).replace(/\n/g,"<br>")}</div>`):""}
     ${pw.length?sec("🔮 Were you right?",pw.map(p=>`<div class="hrow2 finpred" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="serif" style="flex:1 1 160px;min-width:0">${esc(p.t)}</span>
       ${["yes","half","no"].map(kk=>`<button class="pill${D["p:"+p.id]===kk?" on":""}" data-fin="pd:${kk}:${esc(p.id)}" title="${PRED_RES[kk][1]}">${PRED_RES[kk][0]}</button>`).join("")}</div>`).join("")
@@ -86599,7 +86680,7 @@ function finSheetHtml(S){
 function finSheetOpen(S){
   const old=q("#finSheet");if(old&&old.__close)old.__close();
   const P=finSheetParts(S);if(!P)return false;
-  finSheet=S;
+  finSheet=S;finTagMemo=null;
   const wrap=document.createElement("div");wrap.id="finSheet";wrap.className="ratepanel finsheet";wrap.setAttribute("role","dialog");wrap.setAttribute("aria-label","Finished");
   document.body.appendChild(wrap);
   /* the backdrop under the panel (.ratepanel stands at 85), as the wheel's is */
@@ -86607,14 +86688,22 @@ function finSheetOpen(S){
   const k=finKey(S.id,S.en,S.rid);
   const paint=()=>{const top=wrap.scrollTop;wrap.innerHTML=finSheetHtml(S);wrap.scrollTop=top;try{hydrateCovers(wrap);}catch(e){}
     const wb=q("#finWhenBox",wrap);if(wb)wireFinWhen(wb,S.rid,()=>paint());
-    [["#finWords","words"],["#finPros","pros"],["#finCons","cons"]].forEach(([sel,f])=>{const t=q(sel,wrap);if(t)t.oninput=()=>finDraftPut(k,{[f]:t.value});});};
+    [["#finWords","words"],["#finPros","pros"],["#finMeh","meh"],["#finCons","cons"]].forEach(([sel,f])=>{const t=q(sel,wrap);if(t)t.oninput=()=>finDraftPut(k,{[f]:t.value});});};
   wrap.__paint=paint;paint();
+  /* a word typed in a ▾ Go deeper box: added on Enter, and the box keeps the caret for the next — see ▾ GO DEEPER */
+  wrap.addEventListener("keydown",e=>{const t=e.target;if(e.key!=="Enter"||!(t&&t.dataset&&t.dataset.finin))return;e.preventDefault();
+    const P2=finSheetParts(S);if(!P2)return;const kind=t.dataset.finin;
+    if(finDeepPut(k,P2,finDraftOf(k),kind,t.value,true)){paint();if(kind.slice(0,3)!=="as:"){const n=q(`[data-finin="${kind}"]`,wrap);if(n)n.focus();}}});
   wrap.addEventListener("click",async e=>{const t=e.target.closest&&e.target.closest("[data-fin]");if(!t)return;e.stopPropagation();
     const v=t.dataset.fin,D=finDraftOf(k),P2=finSheetParts(S);if(!P2){close();return;}
     /* a whole number keeps the tenth already chosen (10 has none); a tenth goes on the whole number */
     if(v.slice(0,3)==="mk:"){const n=+v.slice(3),cur=D.mark!=null?D.mark:markNum(P2.x.rating),t=cur!=null&&n<10?Math.round((cur-Math.floor(cur))*10)/10:0;finDraftPut(k,{mark:Math.round((n+t)*10)/10});paint();return;}
     if(v.slice(0,3)==="tn:"){const t=+v.slice(3),cur=D.mark!=null?D.mark:markNum(P2.x.rating);if(cur==null||cur>=10)return;finDraftPut(k,{mark:Math.round((Math.floor(cur)+t/10)*10)/10});paint();return;}
     if(v==="fav"){finDraftPut(k,{fav:!(D.fav!=null?D.fav:!!P2.x.favorite)});paint();return;}
+    if(v==="deep"){finDeepSet(!finDeepOn());paint();return;}
+    if(v.slice(0,6)==="asadd:"){finDraftPut(k,{asAdd:v.slice(6)});paint();const n=q("[data-finin^='as:']",wrap);if(n)n.focus();return;}
+    if(v.slice(0,3)==="as:"){const i=v.indexOf(":",3);if(finDeepPut(k,P2,D,v.slice(0,i),decodeURIComponent(v.slice(i+1))))paint();return;}
+    if(v.slice(0,3)==="sh:"||v.slice(0,3)==="tg:"){if(finDeepPut(k,P2,D,v.slice(0,2),decodeURIComponent(v.slice(3))))paint();return;}
     if(v.slice(0,3)==="pd:"){const [,res,pid]=v.split(":");finDraftPut(k,{["p:"+pid]:D["p:"+pid]===res?"":res});paint();return;}
     if(v==="hlkeep"){finDraftPut(k,{hlKeep:!D.hlKeep});paint();return;}
     if(v==="hlsee"){await finSheetSave(S);close();await openBook(S.id,false);setTimeout(()=>{const c=q("#vMarks");if(c)c.scrollIntoView({block:"center"});},400);return;}
@@ -86630,12 +86719,16 @@ function finSheetOpen(S){
 async function finSheetSave(S){
   const k=finKey(S.id,S.en,S.rid),D=finDraftOf(k),P=finSheetParts(S);if(!P)return;
   const words=String(D.words||"").trim(),lines=t=>String(t||"").split(/\n+/).map(x=>x.trim()).filter(Boolean).slice(0,20);
-  const pros=lines(D.pros),cons=lines(D.cons),paid=[];
+  const pros=lines(D.pros),cons=lines(D.cons),meh=lines(D.meh),paid=[];
   const mut=bk=>{const x=S.en?(bk.entries||[]).find(e=>e.id===S.en):bk;if(!x)return false;
     if(D.mark!=null){x.rating=D.mark;if(!S.en&&isColl(bk))bk.ratingOwn=true;if(S.en&&isColl(bk)&&!bk.ratingOwn)try{syncCollRating(bk);}catch(e){}}
     if(D.fav!=null)x.favorite=!!D.fav;
     if(words){const p="<p>"+esc(words).replace(/\n/g,"<br>")+"</p>";if(S.en)x.notes=(x.notes||"")+p;else bk.canvasText=(bk.canvasText||"")+p;}
-    if(!S.en){if(pros.length)bk.pros=[...(bk.pros||[]),...pros];if(cons.length)bk.cons=[...(bk.cons||[]),...cons];
+    /* ▾ Go deeper's choices — see ▾ GO DEEPER, IN THE FINISH WINDOW */
+    if(D.asp){const a={};Object.keys(D.asp).forEach(c=>{if((D.asp[c]||[]).length)a[c]=D.asp[c].slice();});if(Object.keys(a).length)x.aspects=a;else delete x.aspects;}
+    if(D.tags){const was=new Set((x.keywords||[]).map(t=>String(t).toLowerCase()));D.tags.forEach(t=>{if(!was.has(String(t).toLowerCase()))try{unmarkMetaDel("kw:"+t);}catch(e){}});x.keywords=D.tags.slice();}
+    if(!S.en&&D.ships)bk.ships=D.ships.slice();
+    if(!S.en){if(pros.length)bk.pros=[...(bk.pros||[]),...pros];if(cons.length)bk.cons=[...(bk.cons||[]),...cons];if(meh.length)bk.meh=[...(bk.meh||[]),...meh];
       predsOf(bk).forEach(p=>{const res=D["p:"+p.id];if(!res||p.res)return;p.res=res;p.resAt=todayStr();if(p.open&&(res==="yes"||res==="half"))paid.push(Object.assign({},p));});
       if(bk.capsule&&bk.capsule.openAt&&!bk.capsule.opened)bk.capsule.opened=todayStr();
       if(D.hlKeep)[bk,...(bk.entries||[])].forEach(y=>{const ey=y===bk?null:y;hlListOf(y).filter(m=>!hlIsKept(bk,m)).forEach(m=>hlKeepInto(bk,ey,m.id));});}
