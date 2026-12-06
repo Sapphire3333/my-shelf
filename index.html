@@ -16279,6 +16279,7 @@ async function bootSweep(){
   backfilled.push(...await collReadingToDefault());  /* likewise */
   backfilled.push(...await aiStoriesTidy());         /* once — see AI STORIES ALREADY ON THE SHELF, ONCE */
   backfilled.push(...await aiReadToFix());           /* once — see WHAT IS BROUGHT IN IS READ */
+  backfilled.push(...await aiBareTidy());            /* once — see A PROMPT THAT ONLY SAYS "NEXT" */
   bootStage("repairs");   /* see ⏱ WHERE THE TIME GOES */
   const g=await dbGet("meta","genres");genres=g?g.v:{};
   const d=await dbGet("meta","dnfReasons");dnfCustom=d?d.v:[];
@@ -19748,6 +19749,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-06.3",lines:["<b>🤖 No more rows of “Next”.</b> An AI story's prompts no longer keep the ones that only say next, continue, more, go on or tālāk, misspelt or not (“Nexr”, “contiune”, “Next please”, “Write the next chapter”). The ones that say something, like “Next - …” with a direction after it, stay. They were taken off your AI stories once, and chats the 🤖 bookmark brings leave them out; its card says how many."]},
   {v:"2026-12-06.2",go:["tab:library"],lines:["<b>🖌 A picture editor, full screen.</b> A picture in a book's scrapbook (its ⋯ → 🖌 Edit) and a book's cover (🖌 Edit cover under it) open in a window of their own. <b>🖌 Paint away</b> greys what should go, <b>🩹 Paint back</b> takes the grey off, two fingers move and zoom. <b>✂ Lasso</b>: draw round the part to keep. <b>👆 Tap a colour</b> greys a flat background in one press. <b>Soft edge</b> so a cut-out isn't jagged, and 👁 See it shows the result.",
     "<b>⬚ Crop</b> (free, 2:3, square), <b>⟳ Turn</b>, <b>⇋ Flip</b>, <b>◢ Straighten</b> (drag four dots to the corners of a book photographed at an angle) and <b>☀ Light</b> (brightness, contrast, colour, warmth). ↶ steps back, ✓ Save trims the empty edges, and ↶ on the shelf takes the save back. The picture as it first was is kept on this device: <b>↺ Original</b> brings it back."]},
   {v:"2026-12-06.1",go:["tab:challenges"],lines:["<b>✓ The week's count and its list agree.</b> A goal's count never goes down, so a finish counted earlier in the week stays counted even after it stops being one (a date changed, or the book was split), and the card said “5 of 8” over four names. <b>Which ones counted</b> now says how many more were counted earlier and kept. And a part of a split book says the rule (it counts once, on the day its last part is finished) and how many parts are still to go, instead of naming its finish date."]},
@@ -99439,6 +99441,37 @@ function mkRow(t,m){
   return {id:uid(),title:first.length>2?title:"",
     text:t,words:wordCount(t),at:(m&&m.created_at)||""};
 }
+/* ┌─ A PROMPT THAT ONLY SAYS "NEXT" ──────────────────────────────────────────┐
+   │ Most of what a reader types between chapters is "next", "Nexr", "continue │
+   │ please", "go on", "tālāk": a press of a button, kept as a prompt, and a    │
+   │ story's prompt list ran sixty rows of it with the few that say something  │
+   │ lost among them. aiBarePrompt: lowercased, accents and punctuation off,   │
+   │ at most six words, every one of them a word of carrying on (AI_BARE_WORDS, │
+   │ English and Latvian) or a slip of one (a letter off "next", two off       │
+   │ "continue"), and one of them a word that asks for more (AI_BARE_CORE).    │
+   │ "Next - Crowley after the storm" says something and stays; so does "yes"  │
+   │ alone, which answers a question. chatToStory leaves them out of the       │
+   │ prompts (st.bare counts them, and the chat card says so), so the 🤖       │
+   │ bookmark never brings one again, and aiBareTidy takes them off the AI     │
+   │ stories already on the shelf, once a device.                              │
+   └────────────────────────────────────────────────────────────────────────────┘ */
+const AI_BARE_CORE=new Set(["next","continue","cont","more","go","keep","proceed","onward","onwards","carry","resume","talak","turpini","turpinam","turpinat","turpinot","nakamo","nakama","nakamais","vel"]);
+const AI_BARE_WORDS=new Set([...AI_BARE_CORE,"on","going","please","pls","plz","ok","okay","yes","yeah","yep","sure","chapter","part","one","the","a","now","and","then","lets","let","s","us","write","another","again","thanks","thank","you","ty","ludzu","labi","ja","paldies","nodala","nodalu","dalu","un"]);
+function aiLev1(a,b,max){if(Math.abs(a.length-b.length)>max)return false;const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;
+  for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++){d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+    if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1);}   /* two letters swapped is one slip */
+  return d[a.length][b.length]<=max;}
+function aiBarePrompt(t){
+  const x=String(t||"").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z]+/g," ").trim();
+  if(!x)return false;
+  const w=x.split(" ");if(w.length>6)return false;
+  let core=false;
+  for(const v of w){
+    const slip=(v.length>=3&&v.length<=5&&aiLev1(v,"next",1))||(v.length>=6&&aiLev1(v,"continue",2));
+    if(AI_BARE_CORE.has(v)||slip){core=true;continue;}
+    if(!AI_BARE_WORDS.has(v))return false;}
+  return core;
+}
 function chatToStory(conv){
   const msgs=(conv.chat_messages||conv.messages||[]);
   const replies=msgs.filter(m=>{
@@ -99454,12 +99487,12 @@ function chatToStory(conv){
     const t=chatText(m);
     return looksLikeChapter(t)||HEAD_ANYWHERE.test(t);
   });
-  const chapters=[],prompts=[],discussion=[];
+  const chapters=[],prompts=[],discussion=[];let bare=0;
   msgs.forEach(m=>{
     const who=(m.sender||m.role||"").toLowerCase();
     const t=chatText(m).trim();
     if(!t)return;
-    if(who==="human"||who==="user"){prompts.push({id:uid(),text:t,at:m.created_at||""});return;}
+    if(who==="human"||who==="user"){if(aiBarePrompt(t)){bare++;return;}prompts.push({id:uid(),text:t,at:m.created_at||""});return;}   /* see A PROMPT THAT ONLY SAYS "NEXT" */
     /* Two different things get confused if they are not kept apart. A whole
        reply that was conversation — "This is a wonderful premise!" — is
        discussion, and belongs on its own list. The working-out welded to the
@@ -99485,7 +99518,7 @@ function chatToStory(conv){
   });
   chapters.forEach((c,i)=>{if(!c.title)c.title="Chapter "+(i+1);});
   discussion.forEach((d,i)=>{if(!d.title)d.title="Reply "+(i+1);});
-  return {name:conv.name||conv.title||"Untitled chat",chapters,prompts,discussion,headed,
+  return {name:conv.name||conv.title||"Untitled chat",chapters,prompts,discussion,headed,bare,
     at:conv.created_at||conv.updated_at||""};
 }
 function readChatExport(text){
@@ -110673,6 +110706,16 @@ function aiReadToEnd(b){
   const p=parseInt(b.pages)||0;if(!p||(parseInt(b.progress)||0)>=p)return false;
   b.progress=String(p);delete b.pct;return true;
 }
+/* the prompts of the AI stories already on the shelf that only say "next", taken off once — see A PROMPT THAT ONLY SAYS "NEXT" */
+async function aiBareTidy(){
+  try{const f=await dbGet("meta","aiBareGone");if(f&&f.v)return [];}catch(e){}
+  const ids=[];
+  for(const b of books){if(!b||kindOf(b)!=="ai"||!(b.prompts||[]).length)continue;
+    const keep=b.prompts.filter(p=>!aiBarePrompt(p&&p.text));if(keep.length===b.prompts.length)continue;
+    b.prompts=keep;b.modified=nextMod(b);try{await dbPut("books",b);ids.push(b.id);}catch(e){}}
+  try{await dbPut("meta",{k:"aiBareGone",v:Date.now()});}catch(e){}
+  return ids;
+}
 async function aiReadToFix(){
   try{const f=await dbGet("meta","aiReadTo");if(f&&f.v)return [];}catch(e){}
   const ids=[];
@@ -110747,7 +110790,7 @@ function chatArrive(o){
       ${row("Messages",`${o.chat_messages.length.toLocaleString()} on screen: ${you} yours, ${(o.chat_messages.length-you).toLocaleString()} Claude's${other?`<small>${other} other version${other===1?"":"s"} of retried or edited messages left out</small>`:""}`)}
       ${row("Chapters",ch.length?`${ch.length} · ${ch.reduce((a,c)=>a+c.words,0).toLocaleString()} words<small>${st.headed?"found by their headings":"no headings, so every reply of "+CHAPTER_MIN_WORDS+" words or more"} · from “${esc(ch[0].title)}” to “${esc(ch[ch.length-1].title)}”</small>`:"<i>none found</i>")}
       ${row("Talk",`${st.discussion.length} repl${st.discussion.length===1?"y that isn't a chapter":"ies that aren't chapters"}`)}
-      ${row("Your prompts",String(st.prompts.length))}
+      ${row("Your prompts",String(st.prompts.length)+(st.bare?`<small>${st.bare.toLocaleString()} that only said “next” or “continue” left out</small>`:""))}
       ${row("Dates",`${o.created_at?esc(printDay(String(o.created_at).slice(0,10))):"?"} to ${o.updated_at?esc(printDay(String(o.updated_at).slice(0,10))):"?"}`)}</div>
     <div class="hrow2" style="gap:8px;flex-wrap:wrap;margin-top:12px">${home
         ?(hn.total?`<button class="btn pri" id="chatInto">＋ Into “${esc(stripHtml(home.title||"your story"))}”: ${esc(chatNewSay(hn))}</button>`
