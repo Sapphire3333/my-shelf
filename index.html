@@ -2583,6 +2583,12 @@ try{var __th=localStorage.getItem("shelfTheme");if(__th)document.documentElement
   .plantext{font-family:"Segoe UI",system-ui,sans-serif;font-size:13px;line-height:1.6;
     color:var(--mut);border-left:2px solid var(--line);padding:6px 0 2px 11px;margin-top:7px}
   .prow{align-items:baseline;gap:8px;padding:7px 2px}
+  /* ⧉ Copy on one chapter, one reply of the discussion, one prompt (data-chcp) */
+  .chcpline{display:flex;justify-content:flex-end;margin:0 0 6px}
+  .chcp{flex:none;font:600 12px/1 "Segoe UI",system-ui,sans-serif;color:var(--mut);background:none;
+    border:1px solid var(--line);border-radius:7px;padding:5px 9px;cursor:pointer;white-space:nowrap}
+  .chcp:hover{border-color:var(--mut);color:var(--ink)}
+  .plantext .chcpline{margin:0 0 4px}
   .ptext{flex:1;min-width:0;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
   /* fandom cards — two columns wide, one when there isn't room for two */
   .fdgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:10px;margin-top:4px}
@@ -9909,6 +9915,29 @@ function mwPanel(){
       ta.remove();}
   };
 }
+/* ┌─ COPY ONE OF THEM ─────────────────────────────────────────────────────────┐
+   │ An AI story's or a fic's page: ⧉ on each chapter (inside it, once open), │
+   │ on its working-out, on each reply of the discussion and on each prompt   │
+   │ (data-chcp "ch|id", "pl|id", "di|id", "pr|index"). What goes on the       │
+   │ clipboard is the stored words, line breaks and all, not the page's copy  │
+   │ of them. copyWords tries the clipboard and then the old textarea road,   │
+   │ which a phone's Firefox in a page without focus still takes.             │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+async function copyWords(txt){
+  try{await navigator.clipboard.writeText(txt);return true;}catch(e){}
+  const ta=document.createElement("textarea");ta.value=txt;ta.setAttribute("readonly","");
+  ta.style.cssText="position:fixed;left:-9999px;top:0;opacity:0";document.body.appendChild(ta);ta.select();
+  let ok=false;try{ok=document.execCommand("copy");}catch(e){}
+  ta.remove();return ok;
+}
+function chatPartText(b,ref){
+  const i=String(ref||"").indexOf("|"),k=String(ref).slice(0,i),id=String(ref).slice(i+1);
+  if(!b||i<0)return null;
+  if(k==="pr"){const p=(b.prompts||[])[+id];return p?String(p.text||""):null;}
+  const c=((k==="di"?b.discussion:b.chapters)||[]).find(x=>x&&x.id===id);
+  if(!c)return null;
+  return String((k==="pl"?c.plan:c.text)||"");
+}
 function wireAddIn(el,commit){
   if(!el)return;
   el.setAttribute("enterkeyhint","done");
@@ -11362,7 +11391,7 @@ const markTarget=(coll,en)=>isSplitTale(coll,en)?markHolder(coll,en):en;
 /* one file too, for the same reason — see A FILE, WHOEVER HOLDS IT. Whether its
    holder is "being read" is the volume's answer: the first tale may be long
    finished while the third is open in the reader */
-const DRV_RECENT=20,DRV_RECENT_MAX=5*1024*1024;   /* see KEEP A DRIVE FILE HERE */
+const DRV_RECENT=20,DRV_RECENT_MAX=5*1024*1024,DRV_WATCH_MS=3000;   /* see KEEP A DRIVE FILE HERE, LET GO WHEN IT STOPS BEING READ */
 const entFileTarget=markTarget;
 const entFileReading=(coll,h)=>isSplitTale(coll,h)?volState(coll,markHolder(coll,h)).status==="reading":(entStatusOf(coll,h)==="reading"&&!entDnfOf(coll,h));
 /* a file with parts of it still to read: a volume with a tale left that this file is
@@ -14604,7 +14633,7 @@ const nextMod=b=>Math.max(Date.now(),((b&&b.modified)||0)+1,(b?seenFloor(b.id):0
    it as the last time you touched a book. Every merge stamped every book it
    reached, so one merge buried the books just filled in, under dozens that
    only lost a spelling. What changed still lists each of them. */
-const touchBook=(b,quiet)=>{if(!b)return 0;if(!quiet)b.edited=Date.now();return b.modified=nextMod(b);};
+const touchBook=(b,quiet)=>{if(!b)return 0;if(!quiet)b.edited=Date.now();drvWatchSoon();return b.modified=nextMod(b);};
 
 /* the two values being filled in — the address and the public key. Separate
    from syncConfigured because plenty can be done with just these two: an
@@ -15902,6 +15931,8 @@ async function pullAll(){
      if(lifted.length){touched=true;liftedN=lifted.length;lifted.forEach(id=>enqueue({kind:"book",id}));}}
     /* chapters that came with it count on their days in the 📖 run too */
     try{aiStreakDays();}catch(e){}
+    /* a book finished on the other device lets its copy here go — see LET GO WHEN IT STOPS BEING READ */
+    drvWatchSoon();
     {let now="";try{now=JSON.stringify(SYNC.seen);}catch(e){}if(!now||now!==seenWas)dbPut("meta",{k:"seenMod",v:SYNC.seen});}
     setSync("synced");SYNC.pulledAt=Date.now();   /* read by tasksDiag */
     metaLeanSaveSoon();   /* see THE STAMPS OUTLAST A VISIT */
@@ -19749,6 +19780,10 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-07.1",go:["tab:today"],lines:["<b>🤖 AI stories have a card of their own on Today.</b> A story still being written is 📖 Reading now for months, so they filled In your hands and Also reading. They are now under <b>🤖 Being written</b>, newest chapter first, each with its chapters, words, the day of the newest one and 📖 Read. Their status hasn't changed: the Library's Reading pill, the counts and the goals see them as before.",
+    "<b>⧉ Copy on every chapter, reply and prompt</b> of an AI story or a fic: inside a chapter once it is open (and on its working-out), inside each reply of the Discussion, and beside each prompt. It copies the words as they were kept, line breaks and all.",
+    "<b>🖌 Edit on a story's cover</b> in a collection's ✎ Edit, beside 📋 Cover, opens the same full-screen picture editor as a book's cover. ↶ and Cancel take it back as with any cover.",
+    "<b>💾 A big book file goes when you finish it.</b> A copy over 5 MB downloaded while a book was Reading now waited for the once-a-day tidy, or for another download, so a 69 MB file could stay for days. It goes a few seconds after the book stops being read now, on this device or after a change from another. Smaller ones still stay among the 20 opened last."]},
   {v:"2026-12-06.3",lines:["<b>🤖 No more rows of “Next”.</b> An AI story's prompts no longer keep the ones that only say next, continue, more, go on or tālāk, misspelt or not (“Nexr”, “contiune”, “Next please”, “Write the next chapter”). The ones that say something, like “Next - …” with a direction after it, stay. They were taken off your AI stories once, and chats the 🤖 bookmark brings leave them out; its card says how many."]},
   {v:"2026-12-06.2",go:["tab:library"],lines:["<b>🖌 A picture editor, full screen.</b> A picture in a book's scrapbook (its ⋯ → 🖌 Edit) and a book's cover (🖌 Edit cover under it) open in a window of their own. <b>🖌 Paint away</b> greys what should go, <b>🩹 Paint back</b> takes the grey off, two fingers move and zoom. <b>✂ Lasso</b>: draw round the part to keep. <b>👆 Tap a colour</b> greys a flat background in one press. <b>Soft edge</b> so a cut-out isn't jagged, and 👁 See it shows the result.",
     "<b>⬚ Crop</b> (free, 2:3, square), <b>⟳ Turn</b>, <b>⇋ Flip</b>, <b>◢ Straighten</b> (drag four dots to the corners of a book photographed at an angle) and <b>☀ Light</b> (brightness, contrast, colour, warmth). ↶ steps back, ✓ Save trims the empty edges, and ↶ on the shelf takes the save back. The picture as it first was is kept on this device: <b>↺ Original</b> brings it back."]},
@@ -38471,12 +38506,25 @@ function readLastAt(u){
   if(!t)return one(b);
   return Math.max(one(t),one(entFileHolder(b,t)),isSplitTale(b,t)?one(markHolder(b,t)):0);
 }
+/* ┌─ STORIES BEING WRITTEN ───────────────────────────────────────────────────┐
+   │ An AI story is 📖 Reading now for as long as chapters are still coming,  │
+   │ which is months, and they took over Today: the door and Also reading     │
+   │ filled with stories that have nothing to pick up, since every chapter is │
+   │ read as it is brought in. aiBeingWritten picks them out: they are not    │
+   │ the book in your hands, nor in Also reading, nor the icon's shortcut,     │
+   │ and Today shows them in a card of their own, 🤖 Being written (#secAiOn), │
+   │ newest chapter first. Their status is untouched: the Library's Reading   │
+   │ pill, the counts and the goals see them as before.                        │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const aiBeingWritten=u=>!!(u&&!u.en&&!u.on&&u.book&&u.book.kind==="ai");
+/* the newest chapter's shelf day, "" with no dated chapter */
+const aiNewestDay=b=>(b.chapters||[]).reduce((m,c)=>{const d=aiChapDay(c);return d>m?d:m;},"");
 function handsOf(units){
   const at=new Map(units.map(u=>[u,readLastAt(u)]));
   return units.slice().sort((x,y)=>at.get(y)-at.get(x)||(+y.book.modified||0)-(+x.book.modified||0))[0]||null;
 }
 function iconReadingNow(){
-  const u=handsOf(stageUnits().filter(x=>!x.dnf&&!x.hold&&x.status==="reading"));
+  const u=handsOf(stageUnits().filter(x=>!x.dnf&&!x.hold&&x.status==="reading"&&!aiBeingWritten(x)));
   return u?{b:u.book,en:u.on||u.en||null}:null;
 }
 document.addEventListener("click",e=>{const t=e.target.closest&&e.target.closest("[data-dayopen],[data-doorlog]");if(!t)return;
@@ -44488,7 +44536,7 @@ async function refreshBookFiles(again){
     :"Sign in to count the cloud.";
   const keptLine=r=>`<div class="snap bfrow"><div style="min-width:0;flex:1"><div class="when" style="font-size:14px;overflow-wrap:anywhere"><button class="linkbtn" data-bfdopen="${esc(r.key)}">${esc(r.title)}</button></div>
       <div class="meta">☁ ${esc((r.df&&r.df.name)||"")}${r.df&&r.df.name?" · ":""}${fmtBytes(r.size)} here</div>
-      <div class="meta">${r.keep?"📌 kept until you forget it":r.live?(r.parts?"kept until its last part is read":"kept while it's Reading now"):`opened recently, goes by itself when ${DRV_RECENT} newer ones have come`}</div></div>
+      <div class="meta">${r.keep?"📌 kept until you forget it":r.live?(r.parts?"kept until its last part is read":"kept while it's Reading now")+(r.size>DRV_RECENT_MAX?`, then goes (over ${fmtBytes(DRV_RECENT_MAX)})`:""):r.size>DRV_RECENT_MAX?"no longer being read, goes in a moment":`opened recently, goes by itself when ${DRV_RECENT} newer ones have come`}</div></div>
       <button class="btn smallbtn" data-bfdx="${esc(r.key)}" title="Take this copy off the device — the file stays on your Drive">Forget</button></div>`;
   const keptHtml=kept.length?`<div class="hrow2" style="gap:8px;align-items:baseline;flex-wrap:wrap;margin-top:12px"><b>${kept.length} from your Drive</b><span class="none">${fmtBytes(kept.reduce((a,r)=>a+r.size,0))} on this device, none in the cloud</span></div>
       <div style="margin-top:6px">${kept.map(keptLine).join("")}</div>
@@ -52303,6 +52351,7 @@ function rdOpenBegin(rk,title,file){
 const drvCopyHolder=key=>{const [bid,eid]=String(key).slice(6).split("|"),b=books.find(x=>x.id===bid),en=b&&eid?(b.entries||[]).find(x=>x.id===eid):null;return {bid,eid,b,en,loose:bid.startsWith("drv:")};};
 const drvCopyLive=key=>{const {eid,b,en}=drvCopyHolder(key);return !!(eid?(en&&en.driveFile&&fileWanted(b,en)):(b&&b.driveFile&&fileWanted(b,null)));};
 async function drvRecentPrune(){
+  let gone=0;
   try{
     const spare=[];
     /* one at a time and let go of at once: these hold whole books */
@@ -52312,12 +52361,36 @@ async function drvRecentPrune(){
       if(r.keep&&stands)continue;
       const size=(r.pdf?r.pdf.size:0)||String(r.data||"").length;
       const linked=loose||(stands&&(en||b).driveFile&&(en||b).driveFile.id===r.v);
-      if(!linked||size>DRV_RECENT_MAX){await dbDel("images",k);if(r.v)drvKeptIds.delete(r.v);continue;}
+      if(!linked||size>DRV_RECENT_MAX){await dbDel("images",k);if(r.v)drvKeptIds.delete(r.v);gone++;continue;}
       spare.push({k,at:r.at||0,v:r.v});}
     spare.sort((a,c)=>c.at-a.at);
-    for(const x of spare.slice(DRV_RECENT)){await dbDel("images",x.k);if(x.v)drvKeptIds.delete(x.v);}
-    if(spare.length)sizeReport=null;
+    for(const x of spare.slice(DRV_RECENT)){await dbDel("images",x.k);if(x.v)drvKeptIds.delete(x.v);gone++;}
+    if(gone||spare.length)sizeReport=null;
   }catch(e){}
+  return gone;
+}
+/* ┌─ LET GO WHEN IT STOPS BEING READ ─────────────────────────────────────────┐
+   │ drvRecentPrune ran after a new copy landed and in the start-up sweep,   │
+   │ which runs once a day and only once the shelf has sat still. A 69 MB    │
+   │ file whose book was set to Finished stayed on a phone for days. Any     │
+   │ change to a book (touchBook) and every pull now ask, a moment later,    │
+   │ which copies are still wanted (drvCopyLive: keys only, nothing read); a │
+   │ copy that was wanted and is not any more sends drvRecentPrune, so one   │
+   │ over DRV_RECENT_MAX goes then. The first look of a visit has nothing to │
+   │ compare with and prunes if any copy is not wanted, which also clears    │
+   │ what was left behind before this. Nothing is asked before the shelf has │
+   │ loaded (BOOT.s.shelf), when no copy would find its book.                │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+function drvWatchSoon(){clearTimeout(drvWatchSoon.t);drvWatchSoon.t=setTimeout(drvWatch,DRV_WATCH_MS);}
+async function drvWatch(){
+  /* before the shelf has loaded no copy has a book, and every one would look unwanted */
+  try{if(BOOT.s.shelf==null){drvWatchSoon();return 0;}}catch(e){return 0;}
+  try{
+    const keys=(await dbKeysFrom("images","__drv|")).map(String).filter(k=>k.indexOf("__drv|")===0);
+    const live=new Set(keys.filter(drvCopyLive)),was=drvWatch.was;drvWatch.was=live;
+    if(was?keys.some(k=>was.has(k)&&!live.has(k)):keys.some(k=>!live.has(k)))return await drvRecentPrune();
+  }catch(e){}
+  return 0;
 }
 const drvKeptIds=new Set();
 async function drvKeptRows(){
@@ -78792,7 +78865,10 @@ async function renderHub(part){
   /* ---- THE DOOR ---- see THE BOOK IN YOUR HANDS. Its bar is the row's own, so
      Log my page unfolds the same strip (data-pgedit, found from data-open); a
      story with no strip of its own goes to its page instead (data-doorlog). */
-  const inHand=today?handsOf(reading):null;
+  /* the AI stories still being written have a card of their own — see STORIES BEING WRITTEN */
+  const aiOn=reading.filter(aiBeingWritten).sort((a,c)=>aiNewestDay(c.book).localeCompare(aiNewestDay(a.book))||(c.book.modified||0)-(a.book.modified||0));
+  const readingBooks=reading.filter(u=>!aiBeingWritten(u));
+  const inHand=today?handsOf(readingBooks):null;
   const doorHtml=inHand?(()=>{
     const b=inHand.book,t=inHand.on||inHand.en,px=t?storyProxy(b,t):b,m=t?markView(b,t):b;
     const title=t?(t.title||"Untitled"):(b.title||"Untitled"),author=t?entAuthorOf(b,t):b.author;
@@ -78814,7 +78890,7 @@ async function renderHub(part){
         ${dayStripHtml()}
       </div>
     </div>`;})():"";
-  const alsoReading=reading.filter(u=>u!==inHand);
+  const alsoReading=readingBooks.filter(u=>u!==inHand);
   /* 📖 Read on the rows under the door too. Only the door had it, so the second
      and third books you were reading, files and all, opened only from their own
      pages. readSign answers as it does for the door and the Library's rows: the
@@ -78825,7 +78901,16 @@ async function renderHub(part){
     <div class="heading"><h2 class="serif">${inHand?"Also reading":"Reading now"}</h2>${alsoReading.length>1?`<span class="n">(${alsoReading.length})</span>`:""}</div>
     ${alsoReading.length?`<div class="hcard" style="padding:6px 12px">${alsoReading.slice(0,6).map(u=>{const t=u.on||u.en,body=unitBody(u)+rnRead(u);return t?rnRow(u.book,body,t.id,t):rnRow(u.book,body);}).join("")}
       ${alsoReading.length>6?`<div class="hint" style="margin:6px 0 4px">…and ${alsoReading.length-6} more — the Library's 📖 Reading pill has them all.</div>`:""}
-    </div>`:`<div class="hcard"><div class="hint" style="margin:0 0 8px">Nothing set to 📖 Reading now. The 🎲 dare draws one blind; the Library's Want-to-read pill is the other door.</div>${dayStripHtml()}</div>`}
+    </div>`:`<div class="hcard"><div class="hint" style="margin:0 0 8px">Nothing set to 📖 Reading now${aiOn.length?` but the AI stories being written, in their own card below`:""}. The 🎲 dare draws one blind; the Library's Want-to-read pill is the other door.</div>${dayStripHtml()}</div>`}
+  </div>`:"";
+  const aiDayWord=k=>{if(!k)return "";const t=shelfDayOf(Date.now());return k===t?"today":k===shelfDayOf(Date.now()-864e5)?"yesterday":printDay(k);};
+  const aiOnBody=u=>{const b=u.book,ch=(b.chapters||[]).length,w=(b.chapters||[]).reduce((a,c)=>a+(+c.words||0),0),nd=aiNewestDay(b);
+    return `<div class="meta aionmeta">${ch.toLocaleString()} chapter${ch===1?"":"s"}${w?` · ${w.toLocaleString()} words`:""}${nd?` · newest ${aiDayWord(nd)}`:""}</div>${rnRead(u)}`;};
+  const aiOnHtml=today&&aiOn.length?`<div class="sec" id="secAiOn">
+    <div class="heading"><h2 class="serif">🤖 Being written</h2>${aiOn.length>1?`<span class="n">(${aiOn.length})</span>`:""}</div>
+    <div class="hcard" style="padding:6px 12px">${aiOn.slice(0,6).map(u=>rnRow(u.book,aiOnBody(u))).join("")}
+      ${aiOn.length>6?`<div class="hint" style="margin:6px 0 4px">…and ${aiOn.length-6} more — the Library's 📖 Reading pill has them all.</div>`:""}
+    </div>
   </div>`:"";
   /* a collection with a story already on the go is under Reading now, not here */
   const readingIn=new Set(reading.map(u=>u.book.id));
@@ -78982,6 +79067,7 @@ async function renderHub(part){
     ${readingNowHtml}
     ${today?(()=>{try{return insTodayHtml();}catch(e){return "";}})():""}
     ${upNextHtml}
+    ${aiOnHtml}
     ${today?(()=>{try{return budgetHtml();}catch(e){return "";}})():""}
     ${today?(()=>{try{return rrHtml();}catch(e){return "";}})():""}
     ${today?loansHtml():""}
@@ -79254,7 +79340,7 @@ async function renderHub(part){
     setTimeout(()=>{nextOutAuto(nextUp).catch(()=>{});},1200);}
   /* Reading now and Next in line: rows that open, covers that arrive after */
   /* #secRecap too: the month card's covers stood as drawn stand-ins for every story, its pictures never asked for */
-  ["#secDoor","#secReading","#secContinue","#secWaitColl","#secNextLine","#secUpNext","#secLoans","#secDusty","#secRecap"].forEach(id=>{const s=q(id,m);if(s){wireOpen(s,false);hydrateCovers(s);}});
+  ["#secDoor","#secReading","#secAiOn","#secContinue","#secWaitColl","#secNextLine","#secUpNext","#secLoans","#secDusty","#secRecap"].forEach(id=>{const s=q(id,m);if(s){wireOpen(s,false);hydrateCovers(s);}});
   try{wireTarot(m);}catch(e){}
   qa("[data-wheel]",m).forEach(b=>b.onclick=e=>{e.stopPropagation();wheelOpen();});
   /* ✓ Read it on a letter — see THE OWL'S THREE QUESTIONS */
@@ -84535,7 +84621,7 @@ async function measureStorage(){
     const n=(r&&r.pdf?r.pdf.size:0)||(r&&r.data||"").length;if(!n)return;
     const key=String(r.key||"");
     if(key.startsWith("__drv|")){const [bid,eid]=key.slice(6).split("|"),b=byId.get(bid),en=b&&eid?(b.entries||[]).find(x=>x.id===eid):null;
-      kind.files+=n;items.push({n,what:`${r.keep?"A Drive file kept here":"A Drive file you read here"} — ${((en||b)&&(en||b).title)||(r.df&&r.df.name)||"a book that is gone"}`,k:"files",note:r.keep?"📌 until you forget it, in Books to read here":`☁ goes by itself after ${DRV_RECENT} newer ones, unless it's Reading now`,go:b?{t:"book",id:b.id}:null});return;}
+      kind.files+=n;items.push({n,what:`${r.keep?"A Drive file kept here":"A Drive file you read here"} — ${((en||b)&&(en||b).title)||(r.df&&r.df.name)||"a book that is gone"}`,k:"files",note:r.keep?"📌 until you forget it, in Books to read here":n>DRV_RECENT_MAX?`☁ goes by itself once it's no longer being read (over ${fmtBytes(DRV_RECENT_MAX)})`:`☁ goes by itself after ${DRV_RECENT} newer ones, unless it's Reading now`,go:b?{t:"book",id:b.id}:null});return;}
     if(key.startsWith("__bg|")){kind.bg+=n;items.push({n,what:"A background",k:"bg",note:"",go:{t:"look"}});return;}
     if(key.startsWith("__pad|")){kind.pad+=n;items.push({n,what:"A notepad skin",k:"pad",note:"",go:{t:"look"}});return;}
     if(key.startsWith("__gart|")){
@@ -91155,9 +91241,9 @@ function renderBookView(){
         <span class="cht">${esc(c.title||"Untitled")}</span>
         ${c.mark?`<span class="mk ${c.mark}" title="${esc((chapMark(c.mark)||[])[2]||"")}">${(chapMark(c.mark)||[])[1]||""}</span>`:""}
         <span class="chw">${(c.words||0).toLocaleString()} w</span></button>
-      <div class="chtext" data-vcht="${esc(c.id)}" hidden>${c.plan?`<div class="planwrap">
+      <div class="chtext" data-vcht="${esc(c.id)}" hidden><div class="chcpline"><button class="chcp" data-chcp="ch|${esc(c.id)}" title="Copy this chapter's words">⧉ Copy the chapter</button></div>${c.plan?`<div class="planwrap">
           <button class="planTog" data-vplan="${esc(c.id)}">▸ Working out · ${wordCount(c.plan).toLocaleString()} w</button>
-          <div class="plantext" data-vplant="${esc(c.id)}" hidden>${esc(c.plan).replace(/\n+/g,"<br><br>")}</div>
+          <div class="plantext" data-vplant="${esc(c.id)}" hidden><div class="chcpline"><button class="chcp" data-chcp="pl|${esc(c.id)}" title="Copy the working-out">⧉ Copy the working-out</button></div>${esc(c.plan).replace(/\n+/g,"<br><br>")}</div>
         </div>`:""}${esc(c.text||"").replace(/\n+/g,"<br><br>")}</div>
     </div>`).join("")}</div></div>`;
   const disc=(b.discussion||[]);
@@ -91168,13 +91254,13 @@ function renderBookView(){
         <span class="chev">▸</span><span class="chn">${i+1}</span>
         <span class="cht">${esc(c.title||"Untitled")}</span>
         <span class="chw">${(c.words||0).toLocaleString()} w</span></button>
-      <div class="chtext" data-vcht="${esc(c.id)}" hidden>${esc(c.text||"").replace(/\n+/g,"<br><br>")}</div>
+      <div class="chtext" data-vcht="${esc(c.id)}" hidden><div class="chcpline"><button class="chcp" data-chcp="di|${esc(c.id)}" title="Copy this reply">⧉ Copy</button></div>${esc(c.text||"").replace(/\n+/g,"<br><br>")}</div>
     </div>`).join("")}</div></div>`;
   const promBox=!prom.length?"":`<div class="lbox promptbox"><div class="lhead">
       <h3>Prompts <span class="none" style="font-weight:400">${prom.length}</span></h3>
       <button class="btn" data-vpr="1">▸ Show them</button></div>
     <div id="vPromList" hidden>${prom.map((p,i)=>`<div class="chrow prow">
-      <span class="chn">${i+1}</span><span class="ptext">${esc(p.text)}</span></div>`).join("")}</div></div>`;
+      <span class="chn">${i+1}</span><span class="ptext">${esc(p.text)}</span><button class="chcp" data-chcp="pr|${i}" title="Copy this prompt" aria-label="Copy prompt ${i+1}">⧉</button></div>`).join("")}</div></div>`;
   /* Keeping a quote is the most reading-adjacent thing there is — you copy a
      line while looking at the book — and it was the one list this face would
      not take: quotes were read-only here, so the way in was ✎ Edit, find the
@@ -91899,6 +91985,14 @@ function renderBookView(){
     if(!t)return;
     t.hidden=!t.hidden;
     const ch=q(".chev",h);if(ch)ch.textContent=t.hidden?"▸":"▾";
+  });
+  /* ⧉ Copy on one chapter, its working-out, one reply, one prompt — see COPY ONE OF THEM */
+  qa("[data-chcp]",page).forEach(x=>x.onclick=async e=>{
+    e.stopPropagation();
+    const t=chatPartText(b,x.dataset.chcp);if(t==null)return;
+    const was=x.dataset.was||(x.dataset.was=x.textContent),ok=await copyWords(t);
+    x.textContent=ok?(was==="⧉"?"✓":"✓ Copied"):"Couldn't copy";
+    clearTimeout(x._t);x._t=setTimeout(()=>{x.textContent=was;},1600);
   });
   qa("[data-vplan]",page).forEach(b=>b.onclick=e=>{
     e.stopPropagation();
@@ -96049,6 +96143,7 @@ function renderEditor(){
                    fields are. -->
               ${lookupChip(cur,en)}
               <button class="cnt wordy" data-ecp="${en.id}" title="Copy a picture in any tab, then press this — it becomes this story's cover">📋 Cover</button>
+              ${curEnt[en.id]?`<button class="cnt wordy" data-epe="${en.id}" title="Full screen: paint away, lasso, crop, straighten a photographed cover, light">🖌 Edit</button>`:""}
               ${canLookUp(cur,en)&&en.cover?`<button class="cnt wordy" data-esh="${en.id}" title="Look online for a bigger copy of this story's cover. Nothing is replaced until you have seen it.">⤓ Sharper</button>`:""}
             </span>
             <span class="entmove">
@@ -96231,6 +96326,7 @@ function renderEditor(){
     qa("[data-ekw]",list).forEach(el=>el.onclick=()=>openEntKw(el.dataset.ekw));
     qa("[data-ec]",list).forEach(el=>el.onclick=()=>{pendingEnt=el.dataset.ec;q("#entCoverFile").click();});
     qa("[data-ecp]",list).forEach(el=>el.onclick=()=>pasteEntCover(el.dataset.ecp));
+    qa("[data-epe]",list).forEach(el=>el.onclick=()=>{const e2=find(el.dataset.epe);if(e2)entPicEd(e2);});
     covRunWire();
     qa("[data-esh]",list).forEach(el=>el.onclick=()=>{const e2=find(el.dataset.esh);if(e2)sharpenCover(cur,e2);});
     /* The reverse of folding a book in, which never had one — a book filed
@@ -104796,7 +104892,8 @@ function benchPiles(){
   return out.sort((a,c)=>c.n-a.n).slice(0,BENCH_PILES);
 }
 function benchHtml(){
-  const reading=stageUnits().filter(u=>u.status==="reading"&&!u.dnf&&!u.hold);
+  /* the AI stories being written are not what you pick up — see STORIES BEING WRITTEN */
+  const reading=stageUnits().filter(u=>u.status==="reading"&&!u.dnf&&!u.hold&&!aiBeingWritten(u));
   const rd=reading.length?`<div class="benchline"><b>📖 Reading now</b> ${reading.slice(0,8).map(u=>`<button type="button" class="linkbtn" data-benchopen="${esc(u.book.id)}|${esc(u.en?u.en.id:"")}">${esc((u.en||u.book).title||"Untitled")}</button>`).join('<span class="hint" style="margin:0"> · </span>')}${reading.length>8?`<span class="hint" style="margin:0"> and ${reading.length-8} more</span>`:""}</div>`
     :`<div class="benchline hint">Nothing on Reading now.</div>`;
   const P=benchPiles();
@@ -107711,6 +107808,26 @@ async function applyEntCoverBlob(en,f){
     const el=q(`#edPage [data-ec="${en.id}"]`);
     if(el)flashSpot(el,nxt||!(bookMode==="edit"&&(cur.entries||[]).length>1)?"There it is":"There it is — every story here has a cover now");
   },0);
+}
+/* 🖌 Edit on a story's row in ✎ Edit (data-epe): the picture editor on the story's
+   own cover, which is kept where applyEntCoverBlob keeps one — the images store
+   under "collection|story", edPendImg so ↶ and Cancel take it back, a redraw in
+   place. Only a cover of the story's own (curEnt): one borrowed from the
+   collection or a set is not this story's to change. */
+function entPicEd(en){
+  const coll=cur,src=coll&&curEnt[en.id];if(!src)return;
+  picEdOpen({src,title:"The cover of “"+(en.title||"Untitled")+"”",cover:true,origKey:"peorig|"+coll.id+"|"+en.id,save:async data=>{
+    if(cur!==coll)return;
+    const key=coll.id+"|"+en.id,wasE=curEnt[en.id]||null;
+    en.coverV=Date.now();en.covMine=true;
+    try{await dbPut("images",{key,data,v:en.coverV});}catch(e){alert("That cover couldn't be saved.");return;}
+    edPendImg(key,wasE,data);
+    curEnt[en.id]=data;en.cover=true;coverCache.set(key,data);bumpCovers();
+    if(SYNC.on)enqueue({kind:"img",key});
+    scheduleSave();
+    const place=view==="book"?bookPlace():null;
+    renderBook();
+    setTimeout(()=>{if(place)restoreBookPlace(place);const el=q(`#edPage [data-ec="${en.id}"]`);if(el)flashSpot(el,"There it is");},0);}});
 }
 /* ┌─ A RUN OF STORY COVERS ───────────────────────────────────────────────────┐
    │ 📋 Cover on a story was pressed one story at a time, hundreds of times:  │

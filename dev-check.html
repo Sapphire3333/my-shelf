@@ -9513,6 +9513,87 @@ const SMOKE=`
     }finally{settings.kwKeep=keep.kk;settings.genLeave=keep.gl;genres=keep.g;saveSettings();
       const nw=document.querySelector("#newWordAsk");if(nw&&nw.__close)nw.__close();else if(nw)nw.remove();
       view=keep.v;render();}});
+  /* a 69 MB file whose book was set to Finished stayed on a phone for days: the
+     prune ran after a new download and in the once-a-day start-up sweep only */
+  await check("💾 a Drive copy over 5 MB goes as soon as its book stops being read, a small one stays among the recent, and nothing is let go before the shelf has loaded",async()=>{
+    const big=B("fx-dvbig","A Long Book","Ann Fixture",{status:"reading",driveFile:{id:"fxdf1",name:"long.pdf"}});
+    const small=B("fx-dvsm","A Short Book","Ann Fixture",{status:"reading",driveFile:{id:"fxdf2",name:"short.pdf"}});
+    const kb="__drv|"+big.id,ks="__drv|"+small.id,wasW=drvWatch.was,wasS=BOOT.s.shelf;
+    try{return await onShelf([big,small],async()=>{
+      await dbPut("images",{key:kb,data:"",pdf:new Blob([new Uint8Array(DRV_RECENT_MAX+4096)]),v:"fxdf1",at:Date.now()});
+      await dbPut("images",{key:ks,data:"",pdf:new Blob([new Uint8Array(2048)]),v:"fxdf2",at:Date.now()});
+      big.status="finished";small.status="finished";drvWatch.was=null;
+      BOOT.s.shelf=null;await drvWatch();clearTimeout(drvWatchSoon.t);BOOT.s.shelf=wasS;
+      must(await dbGet("images",kb),"a copy went before the shelf had loaded");
+      big.status="reading";small.status="reading";
+      await drvWatch();
+      must(await dbGet("images",kb)&&await dbGet("images",ks),"a copy went while its book was being read");
+      clearTimeout(drvWatchSoon.t);drvWatchSoon.t=0;touchBook(small);
+      must(drvWatchSoon.t,"a change to a book asked nothing");clearTimeout(drvWatchSoon.t);
+      big.status="finished";small.status="finished";
+      await drvWatch();
+      must(!(await dbGet("images",kb)),"the big copy stayed after its book was finished");
+      must(await dbGet("images",ks),"the small copy went with it");
+      return "kept before the shelf loaded and while read; finished: the 5 MB+ copy gone at once, the small one kept";});}
+    finally{drvWatch.was=wasW;BOOT.s.shelf=wasS;clearTimeout(drvWatchSoon.t);for(const k of [kb,ks])try{await dbDel("images",k);}catch(e){}}});
+  /* an AI story is 📖 Reading now for months, and they filled the door and Also reading */
+  await check("🤖 the AI stories being written have a card of their own on Today, out of the book in your hands, Also reading and the icon's shortcut",async()=>{
+    const td=shelfDayOf(Date.now()),ch=(n,d)=>({id:"c"+n,title:"Chapter "+n,text:"The lamp swung. ".repeat(30),words:90,at:d+"T12:00:00"});
+    const list=[B("fx-ai1","The Salt Stair","",{kind:"ai",status:"reading",modified:9,chapters:[ch(1,"2026-01-02"),ch(2,td)]}),
+      B("fx-ai2","Glass Orchard","",{kind:"ai",status:"reading",modified:8,chapters:[ch(1,"2026-01-03")]}),
+      B("fx-ab1","Lamp Street","Ann Fixture",{status:"reading",modified:3}),
+      B("fx-ab2","Kite Days","Ann Fixture",{status:"reading",modified:2})];
+    const keepV=view;
+    try{return await onShelf(list,async()=>{
+      view="overview";await Promise.resolve(render());
+      const door=q("#secDoor"),also=qa("#secReading .rnrow").map(r=>r.dataset.open),ai=qa("#secAiOn .rnrow").map(r=>r.dataset.open);
+      must(door&&!/^fx-ai/.test(door.dataset.open),"an AI story is the book in your hands");
+      must(also.length===1&&!also.some(id=>/^fx-ai/.test(id)),"Also reading drew: "+also.join(", "));
+      must(ai.join(",")==="fx-ai1,fx-ai2","🤖 Being written drew: "+ai.join(", "));
+      must(/2 chapters/.test(q("#secAiOn").textContent)&&/newest today/.test(q("#secAiOn").textContent),"the rows don't say their chapters: "+q("#secAiOn").textContent.replace(/\\s+/g," ").slice(0,160));
+      const ic=iconReadingNow();must(ic&&!/^fx-ai/.test(ic.b.id),"the icon's shortcut opens an AI story");
+      return "door "+door.dataset.open+", Also reading 1, Being written 2 (newest chapter first)";});}
+    finally{view=keepV;await Promise.resolve(render());}});
+  /* 🖌 Edit was on the book's cover only; a story's own cover in a collection had none */
+  await check("🖌 a story's own cover in a collection opens in the picture editor, and what it saves is the story's",async()=>{
+    const c=B("fx-pec","Kite Tales","Ann Fixture",{type:"collection",entries:[E("r1","Kite One"),E("r2","Kite Two")]});
+    const was=settings.bookEdit;
+    const png=await new Promise(r=>{const cv=document.createElement("canvas");cv.width=cv.height=8;const x=cv.getContext("2d");x.fillStyle="#37a";x.fillRect(0,0,8,8);cv.toBlob(r,"image/png");});
+    try{return await onShelf([c],async()=>{
+      settings.bookEdit=true;await openBook(c.id,false);await wait(200);
+      const en=id=>cur.entries.find(e=>e.id===id);
+      await applyEntCoverBlob(en("r1"),png);await wait(80);covRun=null;
+      must(document.querySelector('[data-epe="r1"]')&&!document.querySelector('[data-epe="r2"]'),"🖌 Edit is on the wrong rows");
+      const v0=en("r1").coverV;await wait(5);
+      document.querySelector('[data-epe="r1"]').click();
+      for(let i=0;i<40&&!(PE&&PE.img);i++)await wait(50);
+      must(PE&&PE.img&&PE.opts.origKey==="peorig|fx-pec|r1","the editor didn't open on the story's cover");
+      await peSave(null);await wait(80);
+      const kept=await dbGet("images","fx-pec|r1");
+      must(en("r1").coverV>v0&&kept&&kept.data===curEnt.r1&&/^data:image/.test(kept.data),"the story's cover wasn't saved");
+      must(!en("r2").cover,"the other story got a cover");
+      return "🖌 Edit on the covered story only; opened, saved under the story";});}
+    finally{if(PE)peClose();covRun=null;settings.bookEdit=was;try{clearTimeout(saveTimer);saveWaiting=false;}catch(e){}
+      for(const k of ["fx-pec|r1","peorig|fx-pec|r1"])try{await dbDel("images",k);}catch(e){}
+      try{await dbDel("books","fx-pec");}catch(e){}view="overview";render();}});
+  /* each chapter, reply and prompt of an AI story, copied on its own */
+  await check("⧉ each chapter, its working-out, each reply of the discussion and each prompt of an AI story copies its own words",async()=>{
+    const b=B("fx-aicp","The Salt Stair","",{kind:"ai",status:"reading",
+      chapters:[{id:"c1",title:"Chapter 1",text:"The stair went down.\\n\\nSalt on every step.",words:8,plan:"Start at the stair."},{id:"c2",title:"Chapter 2",text:"The keeper waited.",words:3}],
+      discussion:[{id:"d1",title:"About the keeper",text:"He should be older.",words:4}],
+      prompts:[{id:"p1",text:"Write a story about a salt stair."},{id:"p2",text:"Make the keeper older"}]});
+    const was=settings.bookEdit,cw=copyWords;let got=[];
+    try{return await onShelf([b],async()=>{
+      settings.bookEdit=false;await openBook(b.id,false);await wait(200);
+      const btns=qa("#edPage [data-chcp],#app [data-chcp]");
+      const refs=[...new Set(btns.map(x=>x.dataset.chcp))].sort();
+      must(refs.join(",")==="ch|c1,ch|c2,di|d1,pl|c1,pr|0,pr|1","the copy buttons: "+refs.join(","));
+      copyWords=async t=>{got.push(t);return true;};
+      for(const r of ["ch|c1","pl|c1","di|d1","pr|1"]){const x=btns.find(y=>y.dataset.chcp===r);x.click();await wait(10);}
+      must(got[0]==="The stair went down.\\n\\nSalt on every step."&&got[1]==="Start at the stair."&&got[2]==="He should be older."&&got[3]==="Make the keeper older","copied: "+JSON.stringify(got));
+      must(/Copied|✓/.test(btns.find(y=>y.dataset.chcp==="ch|c1").textContent),"the button didn't say it was copied");
+      return "6 buttons; a chapter with its line breaks, the working-out, a reply and a prompt copied as stored";});}
+    finally{copyWords=cw;settings.bookEdit=was;try{await dbDel("books","fx-aicp");}catch(e){}view="overview";render();}});
   /* 📋 Cover on a story was pressed one story at a time, hundreds of times: a
      pasted story cover now starts a run to the next story without one */
   await check("a story's pasted cover starts a run: the next story without a cover is offered, not gone to; → Go to it rings it and Ctrl+V covers it; a volume's piece and a covered story are passed by; Skip and Stop end it",async()=>{
@@ -9677,7 +9758,11 @@ const SMOKE=`
       await band(1);
       const wc=document.querySelector(".chroombody .qweek"),cell=wc&&wc.closest(".qcell");
       must(wc&&getComputedStyle(cell).getPropertyValue("--k").trim()==="#0d9488"&&getComputedStyle(wc).borderTopWidth==="6px"&&cell.querySelector(".lbl .qdisc"),"the week's card isn't dressed");
-      must(wc.querySelector(".qbar")&&wc.querySelector('.qcovs [data-cover="fx-ea"]'),"the week's card has no thick bar, or not the cover that counted");
+      must(wc.querySelector(".qbar"),"the week's card has no thick bar");
+      /* the week draws its own goal (weekGoalOf), and a week of "Read 300 pages" has no covers:
+         the cover that counted is asked of a Finish a book card, whatever this week drew */
+      const fin=goalCardHtml({k:"finish",wk:wk,need:1,xp:120,got:0,paid:false,base:0,n:null},{drawn:"",idH:"fxH",idS:"fxS",what:"w"});
+      must(/class="qcovs"/.test(fin)&&/data-cover="fx-ea"/.test(fin),"a Finish a book card doesn't show the cover that counted");
       await band(2);
       const cu=document.querySelector(".chroombody .qcustom"),gh=document.querySelector(".chroombody .qghost");
       const fits=customFitRows(quests.custom[0]);
