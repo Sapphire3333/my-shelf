@@ -3299,6 +3299,9 @@ try{var __th=localStorage.getItem("shelfTheme");if(__th)document.documentElement
   #chatCard .pgv small{display:block;color:var(--mut);font-size:11.5px}
   /* a quote brought by the 🤖 bookmark, on its card — see ❝ A QUOTE FINDS ITS CHAPTER BY ITS WORDS */
   #chatCard .chatq{font-style:italic}
+  /* ❝ words selected in a chapter — see ❝ A LINE SELECTED IN A CHAPTER, KEPT */
+  .chqbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:900;display:flex;gap:6px;align-items:center;padding:6px;border-radius:14px;background:var(--card);border:1px solid var(--line);box-shadow:0 4px 18px rgba(0,0,0,.25)}
+  .chqbar[hidden]{display:none}
   #chatCard .chatqk{display:flex;gap:6px;align-items:center;margin-top:4px;font-size:13px;cursor:pointer}
   .qpasteln{margin-top:6px}
   .qpasteln .hint{margin:0}
@@ -10278,6 +10281,57 @@ function quoteFindCh(b,text){
 }
 const qChLabel=(list,c)=>{const i=(list||[]).indexOf(c);return "Ch "+(i+1)+(String((c&&c.title)||"").trim()?" · "+c.title:"");};
 const quoteHadAt=(b,t)=>{const k=qWordsOf(t);return (b.quotes||[]).findIndex(x=>qWordsOf(stripHtml(x))===k);};
+/* ┌─ ❝ A LINE SELECTED IN A CHAPTER, KEPT ────────────────────────────────────┐
+   │ A story's chapters are read on its own page, and a line selected there    │
+   │ had nowhere to go but Copy. Words selected inside one chapter's text      │
+   │ ([data-vcht]) raise #chQBar at the foot of the screen, ❝ Keep as a quote, │
+   │ which keeps them with that chapter as their place. A tap on a phone can   │
+   │ clear the selection before the press lands, so the words are taken as     │
+   │ they were selected (CHQ.sel) and the bar lingers CHQ_LINGER ms after the  │
+   │ selection goes. It is kept through quickEdit, which draws the page again: │
+   │ chqKeepPlace opens again the chapters that were open, and puts the one    │
+   │ the words came from back where it stood on the screen.                    │
+   └───────────────────────────────────────────────────────────────────────────┘ */
+const CHQ_LINGER=900,CHQ={sel:null,t:0,bar:null,look:0};
+function chqBar(){
+  if(CHQ.bar&&CHQ.bar.isConnected)return CHQ.bar;
+  const d=document.createElement("div");d.id="chQBar";d.className="chqbar";d.hidden=true;
+  d.innerHTML=`<button class="btn pri smallbtn" id="chQKeep">❝ Keep as a quote</button><button class="btn smallbtn" id="chQX" title="Not now" aria-label="Not now">✕</button>`;
+  d.addEventListener("mousedown",e=>e.preventDefault());
+  d.addEventListener("pointerdown",()=>clearTimeout(CHQ.t));
+  d.querySelector("#chQKeep").onclick=()=>chqKeep();
+  d.querySelector("#chQX").onclick=()=>{CHQ.sel=null;d.hidden=true;try{getSelection().removeAllRanges();}catch(e){}};
+  document.body.appendChild(d);return CHQ.bar=d;
+}
+function chqLook(){
+  let s=null;try{s=getSelection();}catch(e){}
+  const t=s&&s.rangeCount?String(s).trim():"";let box=null;
+  if(t&&view==="book"&&typeof cur!=="undefined"&&cur){const n=s.getRangeAt(0).commonAncestorContainer,el=n.nodeType===1?n:n.parentElement;box=el&&el.closest?el.closest("[data-vcht]"):null;}
+  if(box&&!box.hidden){CHQ.sel={id:box.dataset.vcht,book:cur.id,text:t};clearTimeout(CHQ.t);chqBar().hidden=false;return;}
+  if(!CHQ.bar||CHQ.bar.hidden)return;
+  clearTimeout(CHQ.t);CHQ.t=setTimeout(()=>{if(CHQ.bar)CHQ.bar.hidden=true;CHQ.sel=null;},view==="book"?CHQ_LINGER:0);
+}
+document.addEventListener("selectionchange",()=>{clearTimeout(CHQ.look);CHQ.look=setTimeout(chqLook,120);});
+async function chqKeepPlace(id,write){
+  const at=x=>`[data-vcht="${CSS.escape(x)}"]`,open=qa(".chtext[data-vcht]").filter(x=>!x.hidden).map(x=>x.dataset.vcht);
+  const a=q(at(id)),top=a?a.getBoundingClientRect().top:null;
+  await write();
+  for(const o of open){const t=q(at(o));if(!t)continue;t.hidden=false;const h=q(`[data-vch="${CSS.escape(o)}"] .chev`);if(h)h.textContent="▾";}
+  const b=q(at(id));if(b&&top!=null)window.scrollBy(0,b.getBoundingClientRect().top-top);
+}
+async function chqKeep(){
+  const S=CHQ.sel;CHQ.sel=null;clearTimeout(CHQ.t);if(CHQ.bar)CHQ.bar.hidden=true;
+  if(!S||view!=="book"||!cur||cur.id!==S.book)return;
+  let r=null;
+  await chqKeepPlace(S.id,()=>quickEdit(bk=>{
+    const t=quoteClean(S.text).slice(0,5000);if(!t)return false;
+    if(quoteHadAt(bk,t)>=0){r={had:true};return false;}
+    const c=(bk.chapters||[]).find(x=>x.id===S.id),i=pushQuote(bk,esc(t).replace(/\n/g,"<br>"));
+    if(c)listFromArr(bk)[i]=c.id;
+    r={where:c?qChLabel(bk.chapters,c):""};}));
+  try{getSelection().removeAllRanges();}catch(e){}
+  if(r)bannerNote(r.had?"❝ That quote is kept here already.":`❝ Kept as a quote${r.where?", from "+r.where:""}.`,4000);
+}
 /* the line onto the book, with its chapter when one holds it; dup:false refuses a line kept already */
 function quoteKeepOn(b,text,dup){
   const t=quoteClean(text);if(!t)return null;
@@ -19941,6 +19995,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-07.16",go:["tab:library"],lines:["<b>❝ Keep a line straight from a chapter.</b> On a story's page, select words in an open chapter and <b>❝ Keep as a quote</b> rises at the foot of the screen: it keeps them with that chapter, and the chapter stays open where you were."]},
   {v:"2026-12-07.15",go:["tab:library"],lines:["<b>📚 The chat button keeps a chat without opening My Shelf.</b> Press the round 📚 on a chat at claude.ai, with words selected if you want a quote: a note there says it is kept, and the chat's new chapters and the quote go into its story the next time My Shelf is open, at once if it is open in another tab. A note in My Shelf says what came; a chat that isn't one of your stories yet shows its card, so you can say where it goes.",
     "<b>📚 On the computer too.</b> The same button works in Firefox on the computer, with the Tampermonkey add-on: 🧰 Shelf care → 📥 Import → 📚 install the chat button. The 🤖 bookmark stays for when you want to see the card first. If you open My Shelf from your phone's home screen, the install link opens in a viewer the add-on can't use: ⋮ → Open in Firefox there."]},
   {v:"2026-12-07.14",go:["tab:library"],lines:["<b>❝ Quotes from your AI stories, with their chapter.</b> At claude.ai, select the words you want to keep and press the 🤖 bookmark: the card shows them as a quote, with the chapter they are in, and they are kept on the story along with any new chapters (untick <b>❝ Keep it as a quote</b> to leave them out). This needs the bookmark made again, from 🧰 Shelf care → 📥 Import; the phone's 📚 button takes it when Tampermonkey next updates it.",
