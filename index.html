@@ -19780,6 +19780,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-07.3",lines:["<b>📖 A word the page got wrong is looked up right.</b> A word drawn in fancy or coloured letters can reach the reader with letters missing or wrong, and Claude was asked about exactly those letters, so it found no meaning. Claude is now told the letters may be misread, works out the real word from the sentence, and the real word is what's kept, with the page's letters beside it."]},
   {v:"2026-12-07.2",go:["tab:overview"],lines:["<b>🧵 More than one book left, on Today.</b> When the last book of a collection is in your Drive, Today named only the first such collection, and went on naming it after you started that book. It names up to three now, leaves out one you are already reading, and says how many more there are, a press away on 🎲 Challenges → Loose ends.","<b>🗣 Your usual language in ⚙ Settings.</b> What a book with an empty Read in box counts as is in ⚙ Settings → 📖 The reader too, beside Words in Latvian too, as well as on ✨ Insights → Read in."]},
   {v:"2026-12-07.1",go:["tab:today"],lines:["<b>🤖 AI stories have a card of their own on Today.</b> A story still being written is 📖 Reading now for months, so they filled In your hands and Also reading. They are now under <b>🤖 Being written</b>, newest chapter first, each with its chapters, words, the day of the newest one and 📖 Read. Their status hasn't changed: the Library's Reading pill, the counts and the goals see them as before.",
     "<b>⧉ Copy on every chapter, reply and prompt</b> of an AI story or a fic: inside a chapter once it is open (and on its working-out), inside each reply of the Discussion, and beside each prompt. It copies the words as they were kept, line breaks and all.",
@@ -50615,17 +50616,27 @@ async function wordAsk(word,sentence,b){
      in Latvian too on, the same ask brings "lv", the meaning in Latvian, kept
      on the word as x.lv and shown after the English wherever the word is. */
   const lv=!!(settings&&settings.wordLv);
-  const schema={type:"object",properties:Object.assign({base:{type:"string"},meaning:{type:"string"}},lv?{lv:{type:"string"}}:{}),required:["base","meaning",...(lv?["lv"]:[])],additionalProperties:false};
+  /* ---- A WORD THE PAGE MISREAD ----
+     The letters come off the page, and a PDF's text, a scan or ornate lettering
+     can get them wrong: a title word drawn in coloured letters came through as
+     "CHIQROSCUR", Claude was asked about exactly that, and found no meaning.
+     So Claude is told the letters may be misread and asked for the word as it
+     is really spelt (word); a word mended that way is kept as the real one,
+     with the page's letters beside it (as), which a later look-up of the same
+     letters finds again (rdWordGo's "asked before"). */
+  const schema={type:"object",properties:Object.assign({word:{type:"string"},base:{type:"string"},meaning:{type:"string"}},lv?{lv:{type:"string"}}:{}),required:["word","base","meaning",...(lv?["lv"]:[])],additionalProperties:false};
   const text=`A reader of “${(b&&b.title)||"a book"}”${b&&b.author?` by ${b.author}`:""} looked up “${word}”${sentence?` in this sentence: “${sentence}”`:""}.\n`
+    +`The letters came off the page, which can misread them (a PDF's text, a scan, ornate or coloured lettering): letters dropped, swapped or wrong. word: the word as it is really spelt. If “${word}” is not a word that fits the sentence, work out from the sentence and the letters which word is meant and write that; otherwise write the letters as they are. Answer for that word.\n`
     +(lv?`lv: the same meaning in Latvian, one short plain line, under fifteen words.\n`:"")
     +`meaning: what it means${sentence?" here, in this sentence":""}, as one short plain line of English, under twenty words — whatever language the word is in. base: the word as a dictionary lists it (singular, the infinitive), in its own language.`;
   const j=await claudeAsk({what:"📖 A word you looked up",kind:"ask",text,schema,effort:"low",max_tokens:300,model:CLAUDE_HAIKU});
   const o=j.json||{};
-  return Object.assign({w:String(word).trim().slice(0,40),base:String(o.base||"").trim().slice(0,40),mean:String(o.meaning||"").trim().slice(0,200)||"No meaning came back.",
-    ctx:String(sentence||"").trim().slice(0,300),at:todayStr()},lv&&String(o.lv||"").trim()?{lv:String(o.lv).trim().slice(0,200)}:{});
+  const fixed=String(o.word||"").trim(),mended=!!fixed&&wordish(fixed)&&softFold(fixed)!==softFold(word);
+  return Object.assign({w:(mended?fixed:String(word).trim()).slice(0,40),base:String(o.base||"").trim().slice(0,40),mean:String(o.meaning||"").trim().slice(0,200)||"No meaning came back.",
+    ctx:String(sentence||"").trim().slice(0,300),at:todayStr()},mended?{as:String(word).trim().slice(0,40)}:{},lv&&String(o.lv||"").trim()?{lv:String(o.lv).trim().slice(0,200)}:{});
 }
-/* one entry a word on a book: a word looked up again takes the newer answer */
-function wordKeep(bk,e){bk.words=wordsOf(bk).filter(x=>softFold(x.w)!==softFold(e.w)).concat([e]).slice(-WORDS_MAX);return true;}
+/* one entry a word on a book: a word looked up again takes the newer answer, and so does one the page had misread */
+function wordKeep(bk,e){bk.words=wordsOf(bk).filter(x=>softFold(x.w)!==softFold(e.w)&&!(e.as&&softFold(x.w)===softFold(e.as))).concat([e]).slice(-WORDS_MAX);return true;}
 async function rdWordGo(again){
   const s=rdState;if(!s)return;
   let pick;
@@ -50640,7 +50651,7 @@ async function rdWordGo(again){
   rdOwnClear(s);
   /* asked before, on this book: what was kept is shown, and asking again
      about this sentence is a press away — see 📖 WORDS, IN THE BOOK */
-  if(!again){const f=softFold(text),had=wordsOf(b).find(x=>softFold(x.w)===f||(x.base&&softFold(x.base)===f));
+  if(!again){const f=softFold(text),had=wordsOf(b).find(x=>softFold(x.w)===f||(x.base&&softFold(x.base)===f)||(x.as&&softFold(x.as)===f));
     if(had){s.wdAgain={text,frac,ctx,src:src0};rdWdShow(s,had,true);return;}}
   if(again)rdMeanShut(s);
   say("📖 Looking up “"+text+"”…");
@@ -50708,7 +50719,7 @@ function rdWdShow(s,x,had){
   const n=rdWordsOf(s).length;
   s.mean={custom:`<div class="rdmeanq">📖 ${had?"You looked this one up before":"A word you looked up"}${x.src&&x.src!=="typed"?" · "+esc(x.src):""}${x.at?" · "+esc(printDay(x.at)):""}</div>
     <div class="rdmeana rdwdmean"><b>${esc(x.w)}</b>${x.base&&softFold(x.base)!==softFold(x.w)?` <span class="hint" style="margin:0">(${esc(x.base)})</span>`:""} — ${esc(x.mean)}${x.lv?` <i class="wdlv" lang="lv">· ${esc(x.lv)}</i>`:""}</div>
-    ${x.ctx?`<div class="hint rdwdctx">“${esc(x.ctx.length>240?x.ctx.slice(0,240)+"…":x.ctx)}”</div>`:""}`,
+    ${x.as?`<div class="hint rdwdctx">The page's letters said “${esc(x.as)}”.</div>`:""}${x.ctx?`<div class="hint rdwdctx">“${esc(x.ctx.length>240?x.ctx.slice(0,240)+"…":x.ctx)}”</div>`:""}`,
     btns:`${had&&s.wdAgain&&claudeReady()?`<button class="btn smallbtn pri" data-rdmean="wdre" title="Ask what it means in the sentence you selected it in now — well under 1¢">↻ Ask about this sentence</button>`:""}<button class="btn smallbtn" data-rdmean="wdlist">📖 All words here · ${n}</button><button class="btn smallbtn" data-rdmean="wdx:${esc(x.w)}" title="Take it off the book and out of the text">✕ Forget it</button>`};
   rdMeanDraw(s);
 }
