@@ -20073,6 +20073,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-08.2",go:["tab:history"],lines:["<b>🔄 A chat brought in never goes onto an old copy of its story.</b> A copy of My Shelf opened seldom, in a second browser on the same phone, took what the 📚 button kept the moment it opened, before it had fetched your other devices' changes, and its old copy of the story went over the newer one: quotes kept in the reader and the reader's notebook were lost from it. Now a kept chat waits until that copy has caught up with your cloud and has the story's newest copy. In a copy that isn't signed in, it waits for the sign-in, and a note says so."]},
   {v:"2026-12-08.1",go:["tab:overview"],lines:["<b>🧭 Built and never pressed leaves out the ✕ buttons.</b> The list of features you have never pressed reads them from What's new, where a new button is named in bold; a bold ✕ … is the way to shut something, and from a week after it was announced, ✕ Not this one again itself could stand in the list as a feature to try. A ✕ is never counted now."]},
   {v:"2026-12-07.18",go:["tab:library"],lines:["<b>❝ Paste a quote on the 🤖 AI stories tab.</b> Copy words in the Claude app or at claude.ai, open the 🤖 tab and press <b>❝ Paste a quote</b> at the end of the Show: row: My Shelf finds the story and the chapter the words are in and keeps them there, without opening the story. If more than one story holds them, or none does yet (the chapter may not be brought in), it asks which story.",
     "<b>Open it ›</b> on the note that says a quote was kept, from the 📚 button or from a paste: press the note and the story opens at its Quotes, the new line lit for a moment. Its ✕ only shuts it."]},
@@ -50275,23 +50276,28 @@ function rdLoosePos(fid,f,c){
   const ks=Object.keys(m);if(ks.length>RD_LOOSE_KEEP)ks.sort((a,c)=>m[a].at-m[c].at).slice(0,ks.length-RD_LOOSE_KEEP).forEach(k=>delete m[k]);
   settings.drvPos=m;saveSettings();
 }
+/* true once this device is known to hold the cloud's newest copy of the book
+   (fetched, or the cloud's is no newer, or the cloud has none); false when that
+   could not be found out — signed out, offline, no answer in 4 s */
 async function rdFreshen(id){
-  if(!SYNC.on||!SYNC.user||!SYNC.supa||!navigator.onLine)return;
+  if(!SYNC.on||!SYNC.user||!SYNC.supa||!navigator.onLine)return false;
   try{
     const ask=SYNC.supa.from("books").select("id,data,modified").eq("user_id",SYNC.user.id).eq("id",id).maybeSingle();
     const got=await Promise.race([ask,new Promise(r=>setTimeout(()=>r(null),4000))]);
-    const row=got&&got.data;if(!row||!row.data)return;
+    if(!got||got.error)return false;
+    const row=got.data;if(!row||!row.data)return true;
     const rb=row.data;rb.id=row.id;rb.modified=row.modified||rb.modified||0;
     if((rb.modified||0)>(SYNC.seen[id]||0))SYNC.seen[id]=rb.modified||0;
     const i=books.findIndex(b=>b.id===id),lb=books[i];
-    if(i<0||(rb.modified||0)<=(lb.modified||0))return;
+    if(i<0||(rb.modified||0)<=(lb.modified||0))return true;
     try{sanitizeBook(rb);}catch(e){}
     await dbPut("books",rb);books[i]=rb;delete SYNC.held[id];
     coverCache.delete(id);SYNC.triedCover.delete(id);
     if(cur&&cur.id===id)await rebaseOpenBook(id);
     /* its cover and pictures follow, not waited for: a press is waiting */
     syncBookAssets(rb).then(()=>{if(cur&&cur.id===id&&view==="book"&&!openDirty())return rebaseOpenBook(id);}).catch(()=>{});
-  }catch(e){}
+    return true;
+  }catch(e){return false;}
 }
 async function rdSave(final,sitting){
   const s=rdState;if(!s)return;
@@ -111976,6 +111982,8 @@ function chatArrive(o){
   q("#chatX",d).onclick=()=>close();
   const qKeep=()=>{const k=q("#chatQKeep",d);return qts.length>0&&(!k||k.checked);};
   const put=async into=>{
+    /* onto the cloud's newest copy of the story — see NOTHING IS WRITTEN ONTO A COPY THAT HAS NOT CAUGHT UP */
+    if(into&&SYNC.on){try{await rdFreshen(into.id);}catch(e){}into=books.find(b=>b.id===into.id)||into;}
     let r;try{r=await chatAdd(o,st,into,qKeep()?qts:[]);}catch(e){alert("Couldn't save — storage may be full.");return;}
     close();try{render();}catch(e){}
     const T=stripHtml(r.b.title||""),K=r.qk,qs=!K?"":K.had?" The quote was kept there already.":r.qks.length>1?` ❝ ${r.qks.length} quotes are kept.`:` ❝ The quote is kept${K.c?", from "+K.where:", its chapter not found"}.`;
@@ -112005,14 +112013,26 @@ function chatArrive(o){
    │ what it may forget. A chat taken twice adds nothing twice: chatAdd brings │
    │ only what the story lacks, and quoteHadAt keeps a line once. A note made  │
    │ while the tab is out of sight waits to be seen (CHIN.say).                │
+   │ NOTHING IS WRITTEN ONTO A COPY THAT HAS NOT CAUGHT UP. A copy of My Shelf │
+   │ opened seldom (a second browser on the same phone) took a chat at once,   │
+   │ before its first pull, onto its old copy of the story, and stamped that  │
+   │ the newest: the kept quotes and the reader's notebook another copy had    │
+   │ put on the story were gone everywhere. With sync on, a chat waits in the  │
+   │ queue until this device has pulled once since it opened (SYNC.pulledAt)  │
+   │ and rdFreshen has confirmed it holds the cloud's newest copy of that      │
+   │ story; until then it is tried again every CHIN_RETRY ms. Sync counts as   │
+   │ set up on every copy (config.js), and a copy not signed in queues its     │
+   │ edits for when it is, so a chat waits there too, and once the sign-in has │
+   │ been answered a note says so (CHIN.told). Only with no sync at all does   │
+   │ a chat go in at once, the note saying it stays on that copy.              │
    └───────────────────────────────────────────────────────────────────────────┘ */
-const CHIN={ready:false,busy:false,again:false,wait:false,say:"",go:null};
+const CHIN={ready:false,busy:false,again:false,wait:false,say:"",go:null,retry:0,told:false},CHIN_RETRY=8000;
 async function chatInboxTake(){
   const de=document.documentElement,raw=de.getAttribute("data-my-shelf-inbox");
   if(!CHIN.ready||!raw)return;
   if(CHIN.busy){CHIN.again=true;return;}
   CHIN.busy=true;
-  const took=[],said=[],went=[];let card=null;
+  const took=[],said=[],went=[];let card=null,held=false;
   try{
     let list=[];try{list=JSON.parse(raw);}catch(e){}
     for(const it of Array.isArray(list)?list:[]){
@@ -112023,7 +112043,9 @@ async function chatInboxTake(){
       if(!home){
         if(card||q("#chatCard")){CHIN.wait=true;continue;}
         card=Object.assign(o,{quotes:qs,kept:true});took.push(it.id);continue;}
-      try{await rdFreshen(home.id);}catch(e){}
+      if(SYNC.on){
+        let fresh=false;if(SYNC.user&&SYNC.pulledAt)try{fresh=await rdFreshen(home.id);}catch(e){}
+        if(!fresh){held=true;continue;}}
       const into=books.find(b=>b.id===home.id)||home;
       let r;try{r=await chatAdd(o,st,into,qs);}catch(e){continue;}
       took.push(it.id);
@@ -112037,12 +112059,16 @@ async function chatInboxTake(){
     CHIN.busy=false;
   }
   if(said.length){
-    CHIN.say=`📚 From claude.ai: ${said.join("; ")}.${said.length===1?" ↶ takes it back.":""}`;CHIN.go=went.length===1?went[0]:null;
+    CHIN.say=`📚 From claude.ai: ${said.join("; ")}.${said.length===1?" ↶ takes it back.":""}${SYNC.on?"":" This copy of My Shelf doesn't sync, so it stays here: your other devices won't see it."}`;CHIN.go=went.length===1?went[0]:null;
     const ae=document.activeElement,typing=!!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName));
     if(view!=="book"&&!typing&&!document.hidden){try{render();}catch(e){}}
     chatInboxSay();
   }
   if(card)chatArrive(card);
+  /* held until this copy has caught up — see NOTHING IS WRITTEN ONTO A COPY THAT HAS NOT CAUGHT UP */
+  clearTimeout(CHIN.retry);if(held)CHIN.retry=setTimeout(chatInboxTake,CHIN_RETRY);
+  if(held&&SYNC.on&&!SYNC.user&&BOOT.s.signin!=null&&!CHIN.told){CHIN.told=true;
+    bannerNote("📚 What the chat button kept at claude.ai waits here until this copy of My Shelf is signed in to your cloud (⚙ Settings → Sync). Then it goes into its story, on top of your other devices' changes.",12000);}
   if(CHIN.again){CHIN.again=false;chatInboxTake();}
 }
 function chatInboxSay(){if(!CHIN.say||document.hidden)return;const g=CHIN.go;
