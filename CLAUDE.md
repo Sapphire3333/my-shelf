@@ -4,6 +4,12 @@ The owner's standing instructions. They hold in every session, on their
 computer and in the cloud, until they say otherwise. The ship skill
 (`.claude/skills/ship/SKILL.md`) has the rest of how a change is finished.
 
+## Before changing the app
+
+Read `HOUSE-RULES.md` at the top of the repo: what the app keeps, what it
+does not do, and the routines every change follows. A cloud session reads
+it too.
+
 ## Asking them something
 
 Anything they need to do or answer goes in **bold**, and is repeated, in

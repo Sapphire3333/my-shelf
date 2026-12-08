@@ -39,8 +39,9 @@ continues between calls.
 
 When the pane is hidden or busy, run it instead in a headless Chrome of its
 own: `python -I .claude/skills/ship/headless.py smoke` (and `sweep`), with the
-app served on 8771. About 45 s for the smoke, 6 minutes for the sweep, no
-stubs needed, no sound, and nothing of the desktop's browser touched.
+app served on 8771. About 2 minutes for the smoke and 9 for the sweep
+(133 s and 547 s on 8 December), no stubs needed, no sound, and nothing of
+the desktop's browser touched.
 
 **What a fix was measured on becomes a check.** The cases you built to prove
 the change (the file names, titles and rows that went wrong) go into the
@@ -55,6 +56,11 @@ If rows fail at the very first step with `reading 'transaction'` or "opened
 undefined", that is a stray tab holding the database, not the build:
 `tabs_context`, close the strays, run again — or use the `my-shelf-check`
 server on 8767, a second origin with its own databases.
+
+**And once with the clock a week ahead** before a push is asked for:
+`python -I .claude/skills/ship/headless.py smoke --days=7`. A check whose day
+comes round fails on GitHub after the push otherwise (8 December). A month
+ahead (`--days=31`) shows what the new year will do.
 
 ## 3. The sweep — whenever anything visual moved
 
