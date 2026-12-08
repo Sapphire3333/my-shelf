@@ -99,6 +99,13 @@ build without a line looks, from outside, exactly like nothing changed.
   stamp cannot be read off afterwards.
 - Shape: `{v:"2026-10-05.1",go:["tab:library"],lines:["<b>📚 One-line headline.</b> What changed and where to find it…"]}`.
   `go` is optional: `"tab:<view>"` or `"el:<view>:<selector>"` to jump there.
+- Every entry names its place: `go`, or `nogo:1` for a line about no place
+  (a fix that changed no control). The smoke refuses an entry with neither.
+  🔎 Jump finds a place by the entry's headline; a thing with a name people
+  will type also gets a line in `JUMP_CARDS` (its name, the words for it and
+  its road: "📚 Library → ☰ Filters"), and a control that MOVED gets a line
+  in `JUMP_MOVED` (its link, the day, where it stood), so Jump says so for
+  two weeks. Search `EVERY PLACE HAS A NAME` in index.html.
 - Voice: speak to the reader ("your shelf", "you"), say what is different and
   where it lives. Never quote the shelf's contents back — no titles, authors or
   numbers off it — because the file is public.
