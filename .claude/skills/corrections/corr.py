@@ -485,6 +485,49 @@ class File:
         self.changes.append(c)
         return c
 
+    def bring(self, f, title, author="", series="", pos="", book=None, make=False, pages="", blurb="",
+              year="", isbn="", genres=(), tags=(), cover=None, row=None, why="", doubt=""):
+        """A Drive file that is a book the shelf doesn't have (kind "bring", build 2026-12-08 on): f is
+        a file of the copy's Drive list, {id, name, size, mime, ...}. book: the collection of its
+        series on the shelf, when there is one; make: a series new to the shelf, so the first of it
+        in a press makes its collection and the rest go into it (write those rows together, in
+        series order). pages, blurb (plain text, blank lines between paragraphs), year, isbn:
+        the book's own, a story keeping no year; genres and tags: the owner's own words, a new
+        collection taking its first book's. cover: {url, w, h} from a site that lets the page
+        download it (Apple, Open Library, Amazon), measured here with cover_look, never grey.
+        row: a fic, as the app's ficFileRow reads its file; it goes in as read. The app leaves out
+        a file a book holds, a title the shelf has by that author and a fic whose AO3 work is on
+        the shelf, and starts unticked a number the collection holds under another title, or a
+        row with `doubt`."""
+        t = re.sub(r"\s+", " ", str(title or "")).strip()
+        if not t or not f or not f.get("id"):
+            return None
+        c = {"kind": "bring", "file": {k: f.get(k) for k in ("id", "name", "size", "mime") if f.get(k) not in (None, "")},
+             "title": t[:200], "author": str(author or "").strip()}
+        if book is not None:
+            c["book"] = book["id"]
+        if series:
+            c["series"] = str(series).strip()
+        if pos not in (None, ""):
+            c["pos"] = str(pos).lstrip("#")
+        if make and series and book is None:
+            c["make"] = True
+        for k, v in (("pages", re.sub(r"\D", "", str(pages or ""))), ("blurb", str(blurb or "").strip()),
+                     ("year", re.sub(r"\D", "", str(year or ""))[:4]), ("isbn", re.sub(r"[^0-9Xx]", "", str(isbn or ""))),
+                     ("why", why), ("doubt", doubt)):
+            if v:
+                c[k] = v
+        if genres:
+            c["genres"] = [str(g) for g in genres if str(g).strip()]
+        if tags:
+            c["tags"] = [str(g) for g in tags if str(g).strip()]
+        if cover and cover.get("url"):
+            c["cover"] = {k: cover[k] for k in ("url", "w", "h") if cover.get(k)}
+        if row:
+            c["row"] = row
+        self.changes.append(c)
+        return c
+
     def similar(self, book, picks, mark=None, why=""):
         """About ten books or series like one favourite (kind "similar", build 2026-11-20.8 on).
         book: the favourite, a book or a collection (a series is one favourite, by its collection).
