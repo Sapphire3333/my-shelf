@@ -2,8 +2,11 @@
 
 Read this before changing the app, in any session, on this computer or in the
 cloud. Each line is a fact about the app that a change must keep, or a routine
-every change follows. Where a line names a function or a design note, search
-index.html for it.
+every change follows. Where a line names a function or a design note, find it
+with `python -I tools/map.py NAME`: it prints the line where it stands in
+index.html, and how many lines a function runs, so the file is read from there
+and no further. index.html is 9.8 MB: never read it without a starting line,
+and search the map before searching the file.
 
 ## How it is built
 
