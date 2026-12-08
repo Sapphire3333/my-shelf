@@ -20,6 +20,15 @@ hypothesis, not a finding.
 
 ## 2. The smoke — before every commit, no exceptions
 
+**The usual way: all three checks at once.**
+`python -I .claude/skills/ship/headless.py checks` runs the smoke, the smoke
+with the page's clock a week ahead, and the sweep dealt out to four Chromes,
+all at the same time, in headless Chromes of their own. It serves the repo
+itself, so nothing needs to be running first. 157 s for all three on
+8 December, against 133 + 133 + 544 s one after another. It exits 1 when
+anything failed and prints what. The pane recipes below are for watching a
+run by eye.
+
 It drives add / stage / rate / progress / finish / import / export / backup /
 bin / quests / every screen through the app's own functions, in a throwaway
 `myShelf-smoke` database. It is quick, and a commit that skipped it ("only
@@ -37,11 +46,11 @@ javascript    await new Promise(r=>{const t=setInterval(()=>{if(window.__smoke||
 Pass is `bad: 0`. If the second call comes back empty, call it again; the run
 continues between calls.
 
-When the pane is hidden or busy, run it instead in a headless Chrome of its
-own: `python -I .claude/skills/ship/headless.py smoke` (and `sweep`), with the
-app served on 8771. About 2 minutes for the smoke and 9 for the sweep
-(133 s and 547 s on 8 December), no stubs needed, no sound, and nothing of
-the desktop's browser touched.
+When the pane is hidden or busy, `headless.py smoke` or `headless.py sweep`
+runs just one of them the same way: no stubs needed, no sound, and nothing of
+the desktop's browser touched. Each Chrome gets a port the system says is
+free: several chats share this folder, and two Chromes given one port share
+one page, each run wrecking the other (8 December).
 
 **What a fix was measured on becomes a check.** The cases you built to prove
 the change (the file names, titles and rows that went wrong) go into the
@@ -57,10 +66,10 @@ undefined", that is a stray tab holding the database, not the build:
 `tabs_context`, close the strays, run again — or use the `my-shelf-check`
 server on 8767, a second origin with its own databases.
 
-**And once with the clock a week ahead** before a push is asked for:
-`python -I .claude/skills/ship/headless.py smoke --days=7`. A check whose day
-comes round fails on GitHub after the push otherwise (8 December). A month
-ahead (`--days=31`) shows what the new year will do.
+**And with the clock a week ahead**, which `checks` does by itself (alone:
+`headless.py smoke --days=7`). A check whose day comes round fails on GitHub
+after the push otherwise (8 December). A month ahead (`--days=31`) shows what
+the new year will do.
 
 ## 3. The sweep — whenever anything visual moved
 
@@ -78,7 +87,8 @@ javascript    (repeat until done — each ~26 s call also keeps the page awake)
               : document.getElementById("prog").textContent
 ```
 
-About four minutes: 266 cells, nineteen screens at fourteen widths, the
+About nine minutes in one tab, two and a half dealt out by `headless.py
+sweep`: 513 cells, twenty-seven screens at nineteen widths, the
 games column dealing every game a stand-in shelf of two dozen books can. Then
 close the tab.
 
