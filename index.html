@@ -20201,6 +20201,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-08.8",go:["tab:library"],lines:["<b>📓 The notebook knows the lines you have.</b> A line it suggests that is already among the book's quotes, kept from an earlier notebook, a chat, a paste or given back from Recently deleted, shows · kept instead of ❝ Keep, also when it comes a few words longer or shorter. ❝ Keep never adds a second copy."]},
   {v:"2026-12-08.6",go:["tab:library"],lines:["<b>❝ Quotes in the story's order.</b> A book's quotes now stand by chapter and then by page, wherever they were kept from: the reader, a chat, a paste. Quotes with no place stand after them, in the order you kept them. Once you put them in an order of your own with ⇅ Organize in ✎ Edit, that book keeps yours, and <b>↕ Story order</b> there goes back."]},
   {v:"2026-12-08.4",go:["tab:history"],lines:["<b>❝ Take back the quotes</b> at the top of History → 🗑 Recently deleted, when older versions there hold quotes your books no longer have: one press brings back only the quotes, each once, and leaves the books as they are. Do it on each device. Also mended: joining two copies of a story no longer brings back a chapter that was written again as a chapter of its own, and no longer marks the wrong notebook line as kept when the two notebooks offered different lines."]},
   {v:"2026-12-08.3",go:["tab:history"],lines:["<b>🧩 When two copies of a book meet, nothing added is lost.</b> If two of your devices both changed a book, the newer change used to win whole, and what the other had added went to 🗑 Recently deleted. Now the quotes, the reader's notebook, highlights, chapters, prompts, fandoms and characters that one copy has and the other lacks are kept on the book, and Claude's reading too where the other copy has none. The newer change still decides a rating or a stage. A line you deleted on one device can come back from the other's older copy.",
@@ -51660,7 +51661,7 @@ function nbQuotesHtml(s,mine,notes){
   const more=s.nbMore||new Set(),early=rows.length-NB_Q_PARTS;
   return (early>0?`<button class="btn smallbtn" data-nb="q-all" style="margin:4px 0 2px">${s.nbQAll?"▴ Only the newest parts":`▸ ${early} earlier part${early===1?"":"s"}`}</button>`:"")
     +(s.nbQAll||early<=0?rows:rows.slice(early)).map(({p,c})=>{const all=c.keep,open=more.has(p.k),n=open?all.length:Math.min(all.length,NB_KEEP_SHOW);
-    return `<div class="nbq" data-nbq="${esc(p.k)}"><div class="lbl" style="display:block;margin:8px 0 2px">${esc(p.t)}</div>${all.slice(0,n).map((l,i)=>`<div class="nbwho">❝ ${esc(l)} ${(c.kept||[]).includes(i)?`<span class="hint" style="margin:0">· kept</span>`:`<button class="btn smallbtn" data-nbkeep="${esc(c.k)}|${i}">❝ Keep</button>`}</div>`).join("")}${
+    return `<div class="nbq" data-nbq="${esc(p.k)}"><div class="lbl" style="display:block;margin:8px 0 2px">${esc(p.t)}</div>${all.slice(0,n).map((l,i)=>`<div class="nbwho">❝ ${esc(l)} ${((c.kept||[]).includes(i)||nbLineKept(l))?`<span class="hint" style="margin:0">· kept</span>`:`<button class="btn smallbtn" data-nbkeep="${esc(c.k)}|${i}">❝ Keep</button>`}</div>`).join("")}${
       all.length>NB_KEEP_SHOW?`<button class="btn smallbtn" data-nbmore="${esc(p.k)}" style="margin-top:4px">${open?"▴ Fewer":`＋ ${all.length-NB_KEEP_SHOW} more from this part`}</button>`:""}</div>`;}).join("");
 }
 function nbPaint(s,force){
@@ -52010,14 +52011,39 @@ function nbLikes(s){
     if(qs.length)out.push(stripHtml(String(qs[qs.length-1])).replace(/\s+/g," ").trim().slice(0,160));}
   return s.nbLikes=out.filter(Boolean);
 }
-const nbKeepHtml=c=>(c.keep||[]).map((l,i)=>`${i===c.keepN?`<div class="hint" style="margin:6px 0 0">A few less sure</div>`:""}<div class="nbwho">❝ ${esc(l)} ${(c.kept||[]).includes(i)?`<span class="hint" style="margin:0">· kept</span>`:`<button class="btn smallbtn" data-nbkeep="${esc(c.k)}|${i}">❝ Keep</button>`}</div>`).join("");
+const nbKeepHtml=c=>(c.keep||[]).map((l,i)=>`${i===c.keepN?`<div class="hint" style="margin:6px 0 0">A few less sure</div>`:""}<div class="nbwho">❝ ${esc(l)} ${((c.kept||[]).includes(i)||nbLineKept(l))?`<span class="hint" style="margin:0">· kept</span>`:`<button class="btn smallbtn" data-nbkeep="${esc(c.k)}|${i}">❝ Keep</button>`}</div>`).join("");
+/* ┌─ A LINE THE BOOK KEEPS ALREADY IS KEPT ───────────────────────────────────┐
+   │ The notebook knew only the lines kept from its own suggestions (c.kept). │
+   │ Quotes kept from an earlier notebook, a chat or a paste, or given back    │
+   │ from Recently deleted, were offered again with ❝ Keep, word for word or a │
+   │ few words longer or shorter. nbLineKept(line) says a suggestion is among  │
+   │ the book's quotes: one holding the other by their words, or the shorter's │
+   │ words four in five within the longer, so long as the shorter is at least  │
+   │ NB_SEEN_RATIO of the longer (a three-word quote does not swallow a long   │
+   │ line). Shown "· kept", and nbKeepLine adds no second copy of it.          │
+   └───────────────────────────────────────────────────────────────────────────┘ */
+const NB_SEEN={id:"",mod:-1,n:-1,list:[]},NB_SEEN_RATIO=0.6;
+function nbLineKept(line){
+  const s=typeof rdState!=="undefined"?rdState:null,b=s&&books.find(x=>x.id===s.id);if(!b)return false;
+  if(NB_SEEN.id!==b.id||NB_SEEN.mod!==(b.modified||0)||NB_SEEN.n!==(b.quotes||[]).length){
+    NB_SEEN.id=b.id;NB_SEEN.mod=b.modified||0;NB_SEEN.n=(b.quotes||[]).length;
+    NB_SEEN.list=(b.quotes||[]).map(q=>qWordsOf(stripHtml(String(q||"")))).filter(w=>w.trim()).map(w=>({w,ws:w.trim().split(" ")}));}
+  const w=qWordsOf(line),ws=w.trim().split(" ").filter(Boolean);if(ws.length<3)return false;
+  return NB_SEEN.list.some(h=>{
+    const a=ws.length<=h.ws.length?ws:h.ws,z=ws.length<=h.ws.length?h.ws:ws;
+    if(a.length/z.length<NB_SEEN_RATIO)return false;
+    if(h.w.includes(w)||w.includes(h.w))return true;
+    if(a.length<5)return false;
+    const big=new Set(z);let k=0;for(const x of a)if(big.has(x))k++;return k/a.length>=0.8;});
+}
 async function nbKeepLine(s,k,i){
   const c=nbNotes(s).get(k),line=c&&(c.keep||[])[i];if(!line)return;
   let where="";
   try{const r=s.pdf?null:rdFindText(s,line.slice(0,80));if(r&&r.hits.length)where=r.hits[0].say;}catch(e){}
   const h=nbHolder(s),id=s.id,en=s.en&&h?h.id:"",both=l=>[...new Set([...(l||[]),i])];
+  const dup=nbLineKept(line);   /* the book has it already — see A LINE THE BOOK KEEPS ALREADY IS KEPT */
   const mut=bk=>{
-    const n=pushQuote(bk,esc(line));if((where||en)&&bk.quotesFrom)bk.quotesFrom[n]=qJoin(en&&(bk.entries||[]).some(z=>z.id===en)?en:"",where);
+    if(!dup){const n=pushQuote(bk,esc(line));if((where||en)&&bk.quotesFrom)bk.quotesFrom[n]=qJoin(en&&(bk.entries||[]).some(z=>z.id===en)?en:"",where);}
     const x=en?(bk.entries||[]).find(z=>z.id===en):bk,sv=x&&x.nb&&(x.nb.ch||[]).find(z=>z&&z.k===k);if(sv)sv.kept=both(sv.kept);
     return true;};
   try{if(view==="book"&&cur&&cur.id===id)await quickEdit(mut);else await shelfMut(id,mut);}catch(e){return;}
