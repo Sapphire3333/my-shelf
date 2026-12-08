@@ -53,10 +53,28 @@ try {
   /* Neither call is given a timeout. The smoke waits on a real database and the
      sweep reloads the app once per width, so the only sensible limit is the
      job's own, set in the workflow. */
-  smoke = await page.evaluate(async () => {
+  const runSmoke = () => page.evaluate(async () => {
     const r = await window.__runSmoke();
     return { bad: r.bad, rows: r.rows.map((x) => ({ name: x.name, ok: x.ok, note: x.note })) };
   });
+  smoke = await runSmoke();
+
+  /* A check that failed is run again, the whole smoke on a fresh page, before
+     the run is called red. Three commits in one week did nothing but make a
+     check wait longer on this slower machine, and a red run mails whoever
+     pushed. A check that fails twice is a finding; one that passes the second
+     time is listed as flaky, as a warning, and does not fail the run. */
+  if (smoke.bad) {
+    const first = smoke;
+    await page.goto(BASE + "/dev-check.html", { waitUntil: "load", timeout: 60000 });
+    const again = await runSmoke();
+    const failedAgain = new Set(again.rows.filter((r) => !r.ok).map((r) => r.name));
+    const flaky = first.rows.filter((r) => !r.ok && !failedAgain.has(r.name));
+    const rows = first.rows.map((r) => (!r.ok && !failedAgain.has(r.name) ? Object.assign({}, r, { ok: true, flaky: true }) : r));
+    /* a check that passed the first time and failed the second counts too */
+    for (const r of again.rows) if (!r.ok && !first.rows.some((x) => x.name === r.name && !x.ok)) rows.push(r);
+    smoke = { bad: rows.filter((r) => !r.ok).length, rows, flaky: flaky.map((r) => ({ name: r.name, note: r.note })), tries: 2 };
+  }
 
   sweep = await page.evaluate(async () => {
     const r = await window.__runSweep();
@@ -80,8 +98,9 @@ try {
 const line = (s) => process.stdout.write(s + "\n");
 line("");
 if (smoke) {
-  line("SMOKE  " + (smoke.bad ? smoke.bad + " of " + smoke.rows.length + " FAILED" : "all " + smoke.rows.length + " passed"));
+  line("SMOKE  " + (smoke.bad ? smoke.bad + " of " + smoke.rows.length + " FAILED twice" : "all " + smoke.rows.length + " passed"));
   for (const r of smoke.rows) if (!r.ok) line("   x  " + r.name + " -- " + r.note);
+  for (const r of smoke.flaky || []) line("   ~  failed once, passed again: " + r.name + " -- " + r.note);
 } else {
   line("SMOKE  never finished");
 }
@@ -118,6 +137,9 @@ const ann = (title, msg) =>
   line("::error title=" + title + "::" + String(msg).slice(0, 900).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A"));
 notes.slice(0, 9).forEach(([t, m]) => ann(t, m));
 if (notes.length > 9) ann("More", notes.length - 9 + " more findings in check-report.json");
+/* the flaky ones as warnings: on the run's page, but no red run and no mail */
+if (smoke) for (const r of (smoke.flaky || []).slice(0, 9))
+  line("::warning title=Flaky, passed the second time::" + String(r.name + " -- " + r.note).slice(0, 900).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A"));
 
 /* A check that never ran counts against the run. Silence is not a pass. */
 const bad =

@@ -1,0 +1,60 @@
+# My Shelf: how it is built, and what it does not do
+
+Read this before changing the app, in any session, on this computer or in the
+cloud. Each line is a fact about the app that a change must keep, or a routine
+every change follows. Where a line names a function or a design note, search
+index.html for it.
+
+## How it is built
+
+- One file, index.html, with no build step. It works offline: IndexedDB on the
+  device is the source of truth, and the cloud is a copy kept in step.
+- The backup file's format stays readable by every older build.
+- config.js is public on purpose: it holds only the anonymous key.
+- Every count works in stage units: a collection's stories count one by one.
+  A split tale is part of its volume, never a book of its own.
+- A collection's stories take its author, series and tags, and anything that
+  counts must count the inherited value.
+- Books added by an import tick tasks and goals like books added by hand.
+
+## What it keeps, whatever happens
+
+- A medal, once earned, is never taken back.
+- ✕ DNF is a switch that keeps the readings: pages read count all reading done.
+- A mark (the rating) is never changed by the app. Suggestions are offered for
+  a press; nothing writes a mark by itself.
+- A file of corrections never changes what was typed by hand without a press:
+  only a file that fills empty boxes goes in by itself (A FILE THAT ONLY FILLS
+  GOES IN BY ITSELF).
+
+## What it does not do
+
+- Nothing is shared with other people: no friends, clubs, feeds, trading,
+  reading along, or wish lists to hand over. The one page it can share is a
+  read-only snapshot.
+- Nothing for paper books' labels or stickers, and no prices.
+- The only listening is 🎤 dictation in Your day. Nothing else uses the
+  microphone, and no book is added by voice.
+- No ambient sounds beyond rain, fire, forest and the radio.
+- No push notification but the evening nudge; no home-screen widget or
+  icon shortcuts.
+- AO3 is never fetched by the app; its works arrive through the reader's own
+  browser (the bookmarklet) or a CSV.
+- A game is won from what the screen shows. It never asks to recall one book
+  out of a shelf of thousands.
+
+## Routines
+
+- Every change is finished with the ship skill (.claude/skills/ship): smoke,
+  the sweep when anything visual moved, a What's new entry, a commit message
+  that describes the code.
+- Every What's new entry names its place (`go`) or says it has none
+  (`nogo:1`). A new place gets a line in JUMP_CARDS with its road; a control
+  that moves gets a line in JUMP_MOVED, so 🔎 Jump says it moved
+  (EVERY PLACE HAS A NAME, AND SAYS ITS ROAD).
+- Whatever is built for books is built for stories too, from the first build.
+- A commit on main that GitHub's main has moved past is refused by the
+  pre-commit hook: run `git merge origin/main`, then commit.
+- Nothing in the repo names a book, an author, a count or a device of the
+  shelf it was measured on: commits, comments, What's new and checks use
+  invented examples.
