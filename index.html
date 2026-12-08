@@ -15320,10 +15320,86 @@ function syncHeldNote(by,names){
 }
 /* in a try: render can run before this part of the script has (see sharedPrefs) */
 function syncHeldClear(){try{if(syncHeldWhat.size)syncHeldWhat=new Set();const el=document.getElementById("syncHeld");if(el)el.remove();}catch(e){}}
+/* ┌─ 🧩 TWO COPIES OF A BOOK: WHAT ONE HAS, THE OTHER KEEPS ─────────────────┐
+   │ Newest wins was the whole rule when two devices' copies of a book met: an  │
+   │ upload over a cloud copy changed since this device last saw it binned that │
+   │ copy and went up, and an edit sent after a newer one was binned and lost.  │
+   │ A copy of My Shelf opened seldom, a second browser on the same phone, took │
+   │ in a chapter on its old copy of a story and sent it: the quotes kept in   │
+   │ the reader and the reader's notebook, made on the other copy, were gone   │
+   │ from every device. bookMergeLists(into, from) adds to `into` what `from`   │
+   │ has and `into` lacks, for the things that are added to and are dear:      │
+   │ quotes with their place, day and mark (by their words, quoteHadAt); the    │
+   │ reader's notebook parts (nb.ch by k, `kept` joined) on the book and on     │
+   │ each story of a collection; marks (by id); chapters, prompts and talk (by │
+   │ id and by their words, chatKey); fandoms and characters; and, where `into` │
+   │ has none, Claude's reading (aiRead, its chapter summaries joined) and the  │
+   │ story notebook's empty boxes. Everything else stays `into`'s: the newer    │
+   │ edit still wins a rating or a stage. The losing copy still goes to        │
+   │ Recently deleted first. The cost, said when this was chosen: a line       │
+   │ deleted on one device can come back from the other's older copy. Run on   │
+   │ the way up (runOp, runBookBatch: both the copy that changed in the cloud  │
+   │ and the edit sent late, which is then sent merged, stamped one past the   │
+   │ cloud's), in rdFreshen when it takes a newer cloud copy over edits this    │
+   │ device has not sent yet, and by 🧩 Take what it had on an older version.  │
+   └───────────────────────────────────────────────────────────────────────────┘ */
+function bookMergeLists(into,from){
+  const said=[];if(!into||!from||into===from)return said;
+  const J=x=>JSON.parse(JSON.stringify(x)),empty=v=>v==null||v===""||(Array.isArray(v)&&!v.length)||(typeof v==="object"&&!Array.isArray(v)&&!Object.keys(v).length);
+  /* quotes, each with its companions in the slots beside it */
+  let nq=0;(from.quotes||[]).forEach((qt,i)=>{const t=stripHtml(String(qt||""));if(!t.trim()||quoteHadAt(into,t)>=0)return;
+    into.quotes=into.quotes||[];into.quotes.push(qt);const n=into.quotes.length-1;
+    listFromArr(into)[n]=(from.quotesFrom||[])[i]||"";listAtArr(into)[n]=(from.quotesAt||[])[i]||"";
+    const w=(from.quotesW||[])[i];listWArr(into,"quotes");if(w!=null)into.quotesW[n]=w;nq++;});
+  if(nq)said.push(nq+" quote"+(nq===1?"":"s"));
+  /* the reader's notebook and marks, on the book and on each story */
+  const holders=x=>[["",x],...((x.entries||[]).map(e=>[e.id,e]))];
+  const fromBy=new Map(holders(from).map(([k,h])=>[k,h]));
+  let np=0,nm=0;
+  holders(into).forEach(([k,h])=>{const f=fromBy.get(k);if(!f)return;
+    const fn=nbOf(f);
+    if(fn){const hn=nbOf(h);
+      if(!hn){h.nb=J(fn);np+=(fn.ch||[]).length;}
+      else{const have=new Map((hn.ch||[]).filter(c=>c&&c.k).map(c=>[c.k,c]));hn.ch=hn.ch||[];
+        (fn.ch||[]).forEach(c=>{if(!c||!c.k)return;const m=have.get(c.k);
+          if(!m){hn.ch.push(J(c));np++;}
+          else if((c.kept||[]).length)m.kept=[...new Set([...(m.kept||[]),...c.kept])];});
+        if(fn.on&&!hn.on)hn.on=true;}}
+    const fm=hlListOf(f);if(fm.length){const ids=new Set(hlListOf(h).map(m=>m&&m.id));
+      fm.forEach(m=>{if(m&&m.id&&!ids.has(m.id)){h.marks=[...hlListOf(h),J(m)];nm++;}});}});
+  if(np)said.push(np+" notebook part"+(np===1?"":"s"));
+  if(nm)said.push(nm+" mark"+(nm===1?"":"s"));
+  /* a chat's rows: by id, and by their words */
+  for(const [key,name] of [["chapters","chapter"],["prompts","prompt"],["discussion","reply of talk"]]){
+    const fr=from[key]||[];if(!fr.length)continue;
+    const ids=new Set((into[key]||[]).map(r=>r&&r.id)),words=new Set((into[key]||[]).map(chatKey));
+    const add=fr.filter(r=>r&&!ids.has(r.id)&&!words.has(chatKey(r)));
+    if(add.length){into[key]=[...(into[key]||[]),...J(add)];said.push(add.length+" "+(add.length===1?name:name==="reply of talk"?"replies of talk":name+"s"));}
+  }
+  if(said.some(x=>/chapter/.test(x)))try{aiPagesGrow(into);}catch(e){}
+  for(const key of ["fandoms","characters"]){const fr=from[key]||[];if(!fr.length)continue;
+    const have=new Set(into[key]||[]),add=fr.filter(x=>x&&!have.has(x));if(add.length){into[key]=[...(into[key]||[]),...add];said.push(add.length+" "+key.slice(0,-1)+(add.length===1?"":"s"));}}
+  /* what Claude was paid to write, where this copy has none */
+  if(from.aiRead&&typeof from.aiRead==="object"){
+    if(empty(into.aiRead)){into.aiRead=J(from.aiRead);said.push("Claude's reading");}
+    else{const R=into.aiRead,F=from.aiRead,n0=Object.keys(R.ch||{}).length;R.ch=Object.assign({},F.ch||{},R.ch||{});
+      ["whole","differs","setting","cover","cast"].forEach(k=>{if(empty(R[k])&&!empty(F[k]))R[k]=J(F[k]);});
+      if(Object.keys(R.ch).length>n0)said.push("Claude's reading of "+(Object.keys(R.ch).length-n0)+" more chapters");}}
+  if(from.notebook&&typeof from.notebook==="object"){
+    if(empty(into.notebook)){into.notebook=J(from.notebook);said.push("the story's notebook");}
+    else{let k0=0;Object.keys(from.notebook).forEach(k=>{if(empty(into.notebook[k])&&!empty(from.notebook[k])){into.notebook[k]=J(from.notebook[k]);k0++;}});
+      if(k0)said.push(k0+" notebook box"+(k0===1?"":"es"));}}
+  return said;
+}
+/* a merged copy onto this device's shelf, and onto its page if open */
+async function bookMergedHere(b){
+  await dbPut("books",b);const i=books.findIndex(x=>x.id===b.id);if(i>=0)books[i]=b;
+  try{await rebaseOpenBook(b.id);}catch(e){}
+}
 async function runOp(op){
   const s=SYNC.supa,uid=SYNC.user.id;
   if(op.kind==="book"){
-    const b=await dbGetOrThrow("books",op.id);if(!b)return;
+    let b=await dbGetOrThrow("books",op.id);if(!b)return;
     if(cloudSafe(b))await cloudSafeKeep(b);   /* see A CHARACTER THE CLOUD REFUSES */
     /* If the cloud holds an edit this device has never seen, both devices changed
        the book and this upload is about to erase the other one's work. Newest
@@ -15345,6 +15421,12 @@ async function runOp(op){
         await dbPut("trash",{id:op.id+"~late"+(b.modified||0),at:Date.now(),
           conflict:true,book:JSON.parse(JSON.stringify(b)),cover:null,images:{}});
         older=true;
+        /* what this late edit added goes up on the cloud's newer copy — see 🧩 TWO COPIES OF A BOOK */
+        const {data:full}=await s.from("books").select("data,modified").eq("user_id",uid).eq("id",op.id).maybeSingle();
+        if(full&&full.data){
+          const cb=full.data;cb.id=op.id;cb.modified=full.modified||cb.modified||0;try{sanitizeBook(cb);}catch(e){}
+          if(bookMergeLists(cb,b).length){cb.modified=(cb.modified||0)+1;if(cloudSafe(cb))await cloudSafeKeep(cb);await bookMergedHere(cb);b=cb;older=false;}
+        }
       }else if(cr&&(cr.modified||0)>seen&&(cr.modified||0)!==(b.modified||0)){
         const {data:full}=await s.from("books").select("data,modified").eq("user_id",uid).eq("id",op.id).maybeSingle();
         if(full&&full.data){
@@ -15353,6 +15435,8 @@ async function runOp(op){
              overwrites this same row instead of piling up copies */
           await dbPut("trash",{id:op.id+"~sync"+(full.modified||0),at:Date.now(),
             conflict:true,book:JSON.parse(JSON.stringify(cb)),cover:null,images:{}});
+          /* what the cloud's copy had and this one lacks comes along — see 🧩 TWO COPIES OF A BOOK */
+          if(bookMergeLists(b,cb).length){if(cloudSafe(b))await cloudSafeKeep(b);await bookMergedHere(b);}
           /* said, unless the page already said it while the book stood open */
           if(!deviceClashed.has(op.id))syncBinnedNote(cb);
         }
@@ -15539,7 +15623,12 @@ async function runBookBatch(ops){
       if((cloud.get(x.op.id)||0)>(x.b.modified||0)){
         await dbPut("trash",{id:x.op.id+"~late"+(x.b.modified||0),at:Date.now(),
           conflict:true,book:JSON.parse(JSON.stringify(x.b)),cover:null,images:{}});
-        live.splice(live.indexOf(x),1);delete SYNC.held[x.op.id];
+        /* what this late edit added goes up on the cloud's newer copy — see 🧩 TWO COPIES OF A BOOK */
+        let up=false;
+        try{const {data:full}=await s.from("books").select("data,modified").eq("user_id",uid).eq("id",x.op.id).maybeSingle();
+          if(full&&full.data){const cb=full.data;cb.id=x.op.id;cb.modified=full.modified||cb.modified||0;try{sanitizeBook(cb);}catch(e){}
+            if(bookMergeLists(cb,x.b).length){cb.modified=(cb.modified||0)+1;if(cloudSafe(cb))await cloudSafeKeep(cb);await bookMergedHere(cb);x.b=cb;cloud.set(x.op.id,cb.modified);up=true;}}}catch(e){}
+        if(!up){live.splice(live.indexOf(x),1);delete SYNC.held[x.op.id];}
       }
     }
     const conflicted=live.filter(({op,b})=>{
@@ -15555,6 +15644,9 @@ async function runBookBatch(ops){
            overwrites this same row instead of piling up copies */
         await dbPut("trash",{id:full.id+"~sync"+(full.modified||0),at:Date.now(),
           conflict:true,book:JSON.parse(JSON.stringify(cb)),cover:null,images:{}});
+        /* what the cloud's copy had and this one lacks comes along — see 🧩 TWO COPIES OF A BOOK */
+        const x=live.find(y=>y.op.id===full.id);
+        if(x&&bookMergeLists(x.b,cb).length){if(cloudSafe(x.b))await cloudSafeKeep(x.b);await bookMergedHere(x.b);}
       }
     }
   }catch(e){/* the safety net must never block the save itself */}
@@ -20073,6 +20165,8 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-08.3",go:["tab:history"],lines:["<b>🧩 When two copies of a book meet, nothing added is lost.</b> If two of your devices both changed a book, the newer change used to win whole, and what the other had added went to 🗑 Recently deleted. Now the quotes, the reader's notebook, highlights, chapters, prompts, fandoms and characters that one copy has and the other lacks are kept on the book, and Claude's reading too where the other copy has none. The newer change still decides a rating or a stage. A line you deleted on one device can come back from the other's older copy.",
+    "<b>🧩 Take what it had</b> on an older version in History → 🗑 Recently deleted: the book stays as it is and gets back what that version had and it lacks, without losing chapters added since. Put back still swaps the whole version in."]},
   {v:"2026-12-08.2",go:["tab:history"],lines:["<b>🔄 A chat brought in never goes onto an old copy of its story.</b> A copy of My Shelf opened seldom, in a second browser on the same phone, took what the 📚 button kept the moment it opened, before it had fetched your other devices' changes, and its old copy of the story went over the newer one: quotes kept in the reader and the reader's notebook were lost from it. Now a kept chat waits until that copy has caught up with your cloud and has the story's newest copy. In a copy that isn't signed in, it waits for the sign-in, and a note says so."]},
   {v:"2026-12-08.1",go:["tab:overview"],lines:["<b>🧭 Built and never pressed leaves out the ✕ buttons.</b> The list of features you have never pressed reads them from What's new, where a new button is named in bold; a bold ✕ … is the way to shut something, and from a week after it was announced, ✕ Not this one again itself could stand in the list as a feature to try. A ✕ is never counted now."]},
   {v:"2026-12-07.18",go:["tab:library"],lines:["<b>❝ Paste a quote on the 🤖 AI stories tab.</b> Copy words in the Claude app or at claude.ai, open the 🤖 tab and press <b>❝ Paste a quote</b> at the end of the Show: row: My Shelf finds the story and the chapter the words are in and keeps them there, without opening the story. If more than one story holds them, or none does yet (the chapter may not be brought in), it asks which story.",
@@ -50291,7 +50385,15 @@ async function rdFreshen(id){
     const i=books.findIndex(b=>b.id===id),lb=books[i];
     if(i<0||(rb.modified||0)<=(lb.modified||0))return true;
     try{sanitizeBook(rb);}catch(e){}
+    /* this device's edits not yet sent are not thrown away with its copy: kept
+       in Recently deleted, and what they added goes onto the newer copy and up
+       — see 🧩 TWO COPIES OF A BOOK. Lines kept in the reader and not yet sent
+       vanished here when the sitting ended, with no copy anywhere. */
+    const unsent=(SYNC.queue||[]).some(o=>o&&o.kind==="book"&&o.id===id);
+    if(unsent){await dbPut("trash",{id:id+"~late"+(lb.modified||0),at:Date.now(),conflict:true,book:JSON.parse(JSON.stringify(lb)),cover:null,images:{}});
+      if(bookMergeLists(rb,lb).length)rb.modified=(rb.modified||0)+1;}
     await dbPut("books",rb);books[i]=rb;delete SYNC.held[id];
+    if(unsent){enqueue({kind:"book",id});flushQueue();}
     coverCache.delete(id);SYNC.triedCover.delete(id);
     if(cur&&cur.id===id)await rebaseOpenBook(id);
     /* its cover and pictures follow, not waited for: a press is waiting */
@@ -84800,11 +84902,19 @@ async function refreshTrash(){
       <div><div class="when">${esc((t.book&&t.book.title)||"Untitled")}${t.conflict?" <span style='font-weight:400;color:var(--faint)'>· older version</span>":""}</div>
         <div class="meta">${esc((t.book&&t.book.author)||"Unknown author")} · ${t.conflict?(t.why==="undo"?"replaced by ↶ Undo":"overwritten by an edit from another device"):"deleted"} ${fmtWhen(t.at)} · ${left} day${left===1?"":"s"} left${t.elsewhere?" · from another device":""}</div></div>
       <div class="sp">
+        ${t.conflict&&books.some(b=>t.book&&b.id===t.book.id)?`<button class="btn" data-tmerge="${t.id}" title="Keep the story as it is and add back what this older version had and it lacks: quotes, the reader's notebook, chapters, Claude's reading">🧩 Take what it had</button>`:""}
         <button class="btn" data-tr="${t.id}" ${t.conflict?'title="Swap it back in — the version it replaces waits here in its turn"':""}>Put back</button>
         <button class="btn danger" data-tx="${t.id}" title="Delete for good">✕</button>
       </div>
     </div>`;}).join(""):'<div class="none" style="margin-top:9px">Nothing deleted lately.</div>';
   qa("[data-tr]",box).forEach(b=>b.onclick=async()=>{await restoreTrash(b.dataset.tr);});
+  /* see 🧩 TWO COPIES OF A BOOK: WHAT ONE HAS, THE OTHER KEEPS */
+  qa("[data-tmerge]",box).forEach(bt=>bt.onclick=async()=>{
+    const t=(await dbAll("trash")).find(x=>x.id===bt.dataset.tmerge);if(!t||!t.book)return;
+    let said=[];
+    const ok=await shelfMut(t.book.id,bk=>{said=bookMergeLists(bk,JSON.parse(JSON.stringify(t.book)));if(!said.length)return false;});
+    bannerNote(said.length&&ok?`🧩 “${stripHtml(t.book.title||"")}” has back ${said.join(", ")}. ↶ takes it back.`:`🧩 “${stripHtml(t.book.title||"")}” already has everything that version had.`,8000);
+  });
   qa("[data-tx]",box).forEach(b=>b.onclick=async()=>{
     const id=b.dataset.tx;
     const t=(await dbGet("trash",id))||(binLive(id)?{id,book:trashCloud[id].book}:null);

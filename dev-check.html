@@ -8804,6 +8804,79 @@ const SMOKE=`
     }finally{
       bannerNote=bn;const p=document.querySelector("#aiqPanel");if(p&&p.__close)p.__close();
       for(const id of ["fx-aiqa","fx-aiqb"]){const i=books.findIndex(x=>x.id===id);if(i>=0)books.splice(i,1);await dbDel("books",id);}}});
+  /* two copies of a book meet: what one has and the other lacks is kept */
+  await check("🧩 two copies of a book meet: quotes with their place, the reader's notebook and its kept lines, marks, chapters, Claude's reading and the notebook's empty boxes that one copy has are added to the other, once, the other's own edits standing",async()=>{
+    const W=(n,s)=>Array.from({length:n},(_,i)=>s+i).join(" ");
+    const old={id:"fx-mg",kind:"ai",title:"Merged Stand-In",rating:3,status:"reading",quotes:["first line kept","the second, from the reader"],quotesFrom:["mgc1",""],quotesAt:["2026-12-01","2026-12-07"],quotesW:[0,1],
+      nb:{v:1,on:true,ch:[{k:"h0",t:"Ch 1",kept:[0]},{k:"h1",t:"Ch 2",kept:[2]}]},marks:[{id:"mk1",t:"a mark"}],
+      chapters:[{id:"mgc1",title:"Chapter 1",text:W(200,"aa")}],aiRead:{whole:"what happens",ch:{mgc1:"a summary"}},notebook:{context:"a place",characters:""}};
+    const fresh={id:"fx-mg",kind:"ai",title:"Merged Stand-In",rating:5,status:"reading",quotes:["first line kept"],quotesFrom:["mgc1"],quotesAt:["2026-12-01"],quotesW:[0],
+      nb:{v:1,on:true,ch:[{k:"h0",t:"Ch 1",kept:[1]}]},marks:[],chapters:[{id:"mgc1",title:"Chapter 1",text:W(200,"aa")},{id:"mgc2",title:"Chapter 2",text:W(200,"bb")}],notebook:{context:"",characters:"them"}};
+    const said=bookMergeLists(fresh,old);
+    must(fresh.quotes.length===2&&fresh.quotesAt[1]==="2026-12-07"&&fresh.quotesW[1]===1&&fresh.quotesFrom[1]==="","the quote with its day and mark: "+JSON.stringify([fresh.quotes,fresh.quotesAt,fresh.quotesW]));
+    must(fresh.nb.ch.length===2&&fresh.nb.ch[0].kept.join()==="1,0"&&fresh.marks.length===1,"the notebook part, its kept lines joined, the mark");
+    must(fresh.chapters.length===2&&fresh.aiRead&&fresh.aiRead.whole==="what happens"&&fresh.notebook.context==="a place"&&fresh.notebook.characters==="them","chapters stand, the reading and the empty box filled, the full box kept");
+    must(fresh.rating===5,"the newer copy's rating stands");
+    must(bookMergeLists(fresh,old).length===0,"twice adds nothing: "+bookMergeLists(fresh,old).join(","));
+    return said.join(", ");});
+  /* the upload's two clashes, against a stand-in cloud: both keep what the other copy added */
+  await check("🧩 an upload meeting a cloud copy changed since keeps that copy's quote and its own rating; an edit sent after a newer one goes up on it, merged, stamped past it; one at a time and in a batch",async()=>{
+    const rows=new Map(),J=x=>JSON.parse(JSON.stringify(x)),keep={supa:SYNC.supa,user:SYNC.user,seen:J(SYNC.seen||{})},bn=bannerNote;
+    const from=()=>{const st={f:{},ins:null};const api={select(){return api;},eq(k,v){st.f[k]=v;return api;},in(k,v){st.ins=v;return api;},
+      async maybeSingle(){const r=rows.get(st.f.id);return {data:r?{id:st.f.id,data:J(r.data),modified:r.modified}:null};},
+      then(ok,no){return Promise.resolve({data:(st.ins||[]).filter(id=>rows.has(id)).map(id=>({id,data:J(rows.get(id).data),modified:rows.get(id).modified}))}).then(ok,no);},
+      async upsert(x){[].concat(x).forEach(r=>rows.set(r.id,{data:J(r.data),modified:r.modified}));return {error:null};}};return api;};
+    const mk=(id,m,x)=>Object.assign(blankBook(id),{title:"Clash Stand-In",kind:"ai",status:"reading",modified:m},x);
+    const put=async b=>{const i=books.findIndex(y=>y.id===b.id);if(i>=0)books[i]=b;else books.push(b);await dbPut("books",b);};
+    const ids=["fx-cl1","fx-cl2","fx-cl3"];
+    try{
+      bannerNote=()=>{};SYNC.supa={from};SYNC.user={id:"smoke"};
+      /* 1: this device's newer edit (a rating) over a cloud copy that gained a quote since it last looked */
+      rows.set("fx-cl1",{data:mk("fx-cl1",1500,{rating:2,quotes:["a line kept on the phone"],quotesFrom:[""],quotesAt:["2026-12-07"]}),modified:1500});
+      SYNC.seen["fx-cl1"]=1000;await put(mk("fx-cl1",2000,{rating:5}));
+      await runOp({kind:"book",id:"fx-cl1"});
+      const c1=rows.get("fx-cl1").data,l1=books.find(y=>y.id==="fx-cl1");
+      must(c1.rating===5&&(c1.quotes||[]).length===1&&(l1.quotes||[]).length===1,"1: the rating and the phone's quote, both: "+JSON.stringify([c1.rating,c1.quotes,l1.quotes]));
+      /* 2: an edit sent late (a quote) after the cloud's newer copy gained a chapter */
+      rows.set("fx-cl2",{data:mk("fx-cl2",3000,{chapters:[{id:"c2a",title:"Chapter 9",text:"nine words of the newest chapter here at last"}]}),modified:3000});
+      SYNC.seen["fx-cl2"]=900;await put(mk("fx-cl2",1000,{quotes:["kept on the computer"],quotesFrom:[""],quotesAt:["2026-12-06"]}));
+      await runOp({kind:"book",id:"fx-cl2"});
+      const c2=rows.get("fx-cl2");
+      must(c2.modified===3001&&(c2.data.chapters||[]).length===1&&(c2.data.quotes||[]).length===1,"2: merged and sent, one past the cloud: "+JSON.stringify([c2.modified,(c2.data.chapters||[]).length,c2.data.quotes]));
+      must((books.find(y=>y.id==="fx-cl2").chapters||[]).length===1,"2: and here");
+      /* 3: the batch, the first clash again */
+      rows.set("fx-cl3",{data:mk("fx-cl3",1500,{quotes:["another phone line"],quotesFrom:[""],quotesAt:["2026-12-07"]}),modified:1500});
+      SYNC.seen["fx-cl3"]=1000;await put(mk("fx-cl3",2000,{rating:4}));
+      await runBookBatch([{kind:"book",id:"fx-cl3"}]);
+      const c3=rows.get("fx-cl3").data;
+      must(c3.rating===4&&(c3.quotes||[]).length===1,"3: the batch keeps both: "+JSON.stringify([c3.rating,c3.quotes]));
+      return "rating 5 + the phone's quote; late quote on the new chapter at 3001; the batch alike";
+    }finally{
+      bannerNote=bn;SYNC.supa=keep.supa;SYNC.user=keep.user;SYNC.seen=keep.seen;
+      for(const id of ids){const i=books.findIndex(y=>y.id===id);if(i>=0)books.splice(i,1);await dbDel("books",id);}
+      for(const t of (await dbAll("trash")))if(ids.some(id=>String(t.id).indexOf(id+"~")===0))await dbDel("trash",t.id);}});
+  /* fetching a newer copy before a write keeps this device's unsent lines */
+  await check("🧩 a newer cloud copy taken before a write (rdFreshen) keeps the lines kept here and not yet sent, binned and merged, and sends them",async()=>{
+    const rows=new Map(),J=x=>JSON.parse(JSON.stringify(x)),keep={supa:SYNC.supa,user:SYNC.user,on:SYNC.on,seen:J(SYNC.seen||{}),q:J(SYNC.queue||[])},bn=bannerNote,wait=ms=>new Promise(r=>setTimeout(r,ms));
+    const from=()=>{const st={f:{},ins:null};const api={select(){return api;},eq(k,v){st.f[k]=v;return api;},in(k,v){st.ins=v;return api;},
+      async maybeSingle(){const r=rows.get(st.f.id);return {data:r?{id:st.f.id,data:J(r.data),modified:r.modified}:null};},
+      then(ok,no){return Promise.resolve({data:(st.ins||[]).filter(id=>rows.has(id)).map(id=>({id,data:J(rows.get(id).data),modified:rows.get(id).modified}))}).then(ok,no);},
+      async upsert(x){[].concat(x).forEach(r=>rows.set(r.id,{data:J(r.data),modified:r.modified}));return {error:null};}};return api;};
+    const b=Object.assign(blankBook("fx-cl4"),{title:"Freshen Stand-In",kind:"ai",status:"reading",modified:1000,quotes:["kept here, not sent"],quotesFrom:[""],quotesAt:["2026-12-08"]});
+    try{
+      bannerNote=()=>{};SYNC.supa={from};SYNC.user={id:"smoke"};
+      rows.set("fx-cl4",{data:Object.assign(J(b),{quotes:[],quotesFrom:[],quotesAt:[],modified:5000,rating:4}),modified:5000});
+      books.push(b);await dbPut("books",b);SYNC.queue=[{kind:"book",id:"fx-cl4"}];SYNC.on=true;
+      const ok=await rdFreshen("fx-cl4");
+      const here=books.find(y=>y.id==="fx-cl4");
+      must(ok===true&&here.rating===4&&(here.quotes||[]).length===1&&here.modified===5001,"the newer copy, with the unsent line, one past it: "+JSON.stringify([ok,here.rating,here.quotes,here.modified]));
+      must((await dbAll("trash")).some(t=>t.id==="fx-cl4~late1000"),"this device's copy kept in Recently deleted");
+      await wait(600);
+      return "taken, the line kept, stamped 5001, binned";
+    }finally{
+      SYNC.on=keep.on;bannerNote=bn;SYNC.supa=keep.supa;SYNC.user=keep.user;SYNC.seen=keep.seen;SYNC.queue=keep.q;
+      const i=books.findIndex(y=>y.id==="fx-cl4");if(i>=0)books.splice(i,1);await dbDel("books","fx-cl4");
+      for(const t of (await dbAll("trash")))if(String(t.id).indexOf("fx-cl4~")===0)await dbDel("trash",t.id);}});
   /* the mountain's path: a tap at 135% text in Firefox was kept a third further across, through getScreenCTM;
      Chrome measures both ways alike, so the fault can't be reproduced here: the way it is measured is the check */
   await check("⛰ a tap on your own mountain is kept as a share of the drawing's box, the way every other picture is, never through getScreenCTM",async()=>{
