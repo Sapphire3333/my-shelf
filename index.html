@@ -12168,6 +12168,12 @@ function wholeLens(b,ws){
   return tot?own:ws.map(()=>cp?Math.round(cp/ws.length):0);
 }
 function readUnits(){
+  /* within a draw, made once and handed out as copies — see A DRAW READS THE SHELF ONCE */
+  const M=drawMemo();
+  if(M){if(!M.ru)M.ru=readUnitsNow();return M.ru.slice();}
+  return readUnitsNow();
+}
+function readUnitsNow(){
   const out=[];
   for(const b of books){
     const ens=isColl(b)?((b.entries)||[]):[];
@@ -13328,7 +13334,9 @@ let CARE_KEPT=new Map();
 function careSig(){let x=books.length;for(const b of books){if(!b)continue;x=(x*31+(b.modified||0)%1000000007)|0;
   const id=String(b.id);for(let i=0;i<id.length;i++)x=(x*31+id.charCodeAt(i))|0;}return books.length+":"+x;}
 function careKeep(name,extra,fn){
-  const sig=careSig()+"|"+(extra||""),k=CARE_KEPT.get(name);
+  /* a draw changes no book, so it reads the shelf's signature once — see A DRAW READS THE SHELF ONCE */
+  const M=drawMemo(),cs=M?(M.sig||(M.sig=careSig())):careSig();
+  const sig=cs+"|"+(extra||""),k=CARE_KEPT.get(name);
   if(k&&k.sig===sig&&k.of===books)return k.v;
   /* made afresh: a slice of its name — see WHAT RAN IN A BUSY SPELL */
   const fr=sliceOpen(name);let v;try{v=fn();}finally{sliceClose(fr);}
@@ -15142,7 +15150,7 @@ const DRAW_KEY="myShelf.drawLog",DRAW_MAX=40;
 let drawBy="",drawOpen=false,DRAWS=null;
 /* and the screen change every tab and book goes through (vtGoAsync runs the change as run), so a press
    is named by what was pressed: goTab, openBook */
-const DRAW_SKIP=new Set(["render","renderKeepPlace","renderMain","drawNote","run","vtGoAsync","vtGo"]);
+const DRAW_SKIP=new Set(["render","renderNow","renderKeepPlace","renderMain","drawNote","run","vtGoAsync","vtGo"]);
 function drawLoad(){if(DRAWS)return DRAWS;try{DRAWS=JSON.parse(localStorage.getItem(DRAW_KEY)||"[]");}catch(e){}if(!Array.isArray(DRAWS))DRAWS=[];return DRAWS;}
 function drawNote(){try{
   let by=drawBy;drawBy="";
@@ -20508,6 +20516,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-09.9",go:["tab:overview","tab:care"],noguide:"nothing on any page looks or works differently: the same pages, drawn sooner",lines:["<b>🐢 Today and Shelf care open sooner on a big shelf.</b> Drawing Today went through the whole shelf again for every series it showed, every time it was drawn, so it slowed down faster than the shelf grew. It now reads the shelf once per drawing. Today's counts of what's missing, Claude's look in Shelf care, and Shelf care's list of tags that are also genres are kept until a book changes, instead of being worked out from the whole shelf at every visit. On a shelf of several thousand books, Today now draws in about half the time and Shelf care in about a quarter. Nothing on either page has changed."]},
   {v:"2026-12-09.8",go:["el:settings:#setTime"],noguide:"⚙ Settings has no chapter in the guide yet: it is on the guide's catch-up list",lines:["<b>⏱ A slow moment says what held it.</b> The app's diary put each slow moment down to the big job that was under way at the time, so anything that happened while changes were going up to your cloud was blamed on the sending. And Today and Shelf care were timed only up to the point where they start building the page, which left out most of the drawing. Now each slow moment, and each press that was slow to answer, keeps the parts of the app that actually ran in it and for how long. Today's and Shelf care's drawing times count the whole page. And why a page was drawn again names what asked for it instead of a one-letter stand-in. ⚙ Settings → 🩺 If something is wrong → ⏱ Where the time goes shows it under each day as ⏳ what held the page."]},
   {v:"2026-12-09.7",go:["el:settings:#secDoor","el:settings:#setBackups"],noguide:"⚙ Settings has no chapter in the guide yet: it is on the guide's catch-up list",lines:["<b>🚪 The door for Claude has a page.</b> Its card stood on no page of ⚙ Settings and fell to the foot of 🩺 If something is wrong. It is under 🔑 Keys and services now. And ⚙ Settings' Backups and room said how long since a backup without counting the daily copy to your Drive, so it could say days when one went this morning; it counts it now."]},
   {v:"2026-12-09.6",go:["el:settings:#secDoor"],lines:["<b>🚪 A door for Claude.</b> ⚙ Settings → 🔑 Keys and services has a new card. Once its three steps are done in Supabase, 🔑 Make the key gives an address that lets a Claude chat on your computer read your shelf and the app's diary as your cloud holds them now, instead of yesterday's backup. It only reads: nothing can be changed or added through it. The address is shown once and kept nowhere in the app; making the key again shuts the old one, and Close the door shuts it altogether. The card says when Claude last came through."]},
@@ -26557,7 +26566,33 @@ function hideTabBar(){
   if(bar)bar.hidden=true;if(more)more.hidden=true;
 }
 let drawView="";
+/* ┌─ A DRAW READS THE SHELF ONCE ────────────────────────────────────────────┐
+   │ A draw of Today asked seriesMates once for every series on the shelf,    │
+   │ in three places (the next in a series, the reading budget's bgSeries,    │
+   │ the errand), and each ask read every book: a third of a second of the    │
+   │ 1.2 s Today took on a shelf of several thousand books in Chrome, growing │
+   │ with the square of the shelf. And readUnits, the shelf as units read,    │
+   │ was made five times over in one draw. A draw changes no book, so while   │
+   │ one runs (render's own run, renderHub's page after its await, and each   │
+   │ of Shelf care's checks) DRAW_MEMO keeps what it has read: the shelf      │
+   │ grouped by series for seriesMates, and readUnits, each made at its first │
+   │ ask and handed out as a copy. It holds only while the shelf array is the │
+   │ same one at the same length, and goes when the draw ends (drawMemoClose, │
+   │ and a timer that clears any left open, since no draw is running when a   │
+   │ timer fires). Outside a draw every ask reads the shelf as before.        │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+var DRAW_MEMO=null,drawMemoDepth=0,drawMemoT=0;
+function drawMemoOpen(){
+  if(drawMemoDepth++===0){DRAW_MEMO={of:books,n:books.length};
+    if(!drawMemoT)drawMemoT=setTimeout(()=>{drawMemoT=0;drawMemoDepth=0;DRAW_MEMO=null;},0);}
+}
+function drawMemoClose(){if(drawMemoDepth>0&&--drawMemoDepth===0)DRAW_MEMO=null;}
+function drawMemo(){const M=DRAW_MEMO;return M&&M.of===books&&M.n===books.length?M:null;}
 function render(){
+  drawMemoOpen();
+  try{return renderNow();}finally{drawMemoClose();}
+}
+function renderNow(){
   drawNote();   /* see WHY THE PAGE REDREW */
   syncHeldClear();   /* what was held is drawn now — see A PAGE YOU ARE WORKING IN IS NOT REDRAWN UNDER YOU */
   /* nobody asked for this one: the place is kept — see A REDRAW YOU DIDN'T ASK FOR KEEPS YOUR PLACE */
@@ -41350,15 +41385,28 @@ function readWords(b,en){
       const line=`· ${e.title||"Untitled"}: ${s}`.slice(0,left);left-=line.length;own.push(line);});}
   return own.join("\n");
 }
-/* every book, collection and story with enough written about it to judge */
-function crUnits(){
+/* every book, collection and story with enough written about it to judge, each with the words it is
+   judged by (w). Kept until a book changes (careKeep): Shelf care's ✨ box asked for it twice a draw and
+   readSig read the words a third time, every blurb's markup stripped each time — 0.8 s after each Shelf
+   care draw on a shelf of several thousand books in Chrome. Read it, never change it: it is shared. */
+function crUnits(){return careKeep("crUnits","",crUnitsNow);}
+function crUnitsNow(){
   const out=[];
   for(const b of books){
     if(!b||b.apart)continue;
-    if(readWords(b,null).length>=READ_MIN)out.push({b,en:null});
-    if(isColl(b))(b.entries||[]).forEach(en=>{if(readWords(b,en).length>=READ_MIN)out.push({b,en});});
+    {const w=readWordsKept(b,null);if(w.length>=READ_MIN)out.push({b,en:null,w});}
+    if(isColl(b))(b.entries||[]).forEach(en=>{const w=readWordsKept(b,en);if(w.length>=READ_MIN)out.push({b,en,w});});
   }
   return out;
+}
+/* and each one's words kept beside the book, made again only when the book's stamp or the text they
+   come from changes: during a big load every book that arrives drops the kept list, and the list is then
+   made again from the words already kept for all the others */
+const READ_WORDS=new WeakMap();
+function readWordsKept(b,en){
+  const x=en||b,k=READ_WORDS.get(x),m=b.modified||0,s=x.summary,n=en?en.notes:(b.canvasText||b.notes);
+  if(k&&k.m===m&&k.s===s&&k.n===n)return k.w;
+  const w=readWords(b,en);READ_WORDS.set(x,{m,s,n,w});return w;
 }
 /* ┌─ READ ONCE, THEN ONLY WHAT IS NEW OR CHANGED ───────────────────────────┐
    │ Once every one had been read, the next press began the whole round      │
@@ -41374,7 +41422,7 @@ function crUnits(){
    │ are in SHARED_PREFS now — the door above said they followed you, and    │
    │ they never had.                                                          │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const readSig=u=>(strHash(readWords(u.b,u.en))>>>0).toString(36);
+const readSig=u=>(strHash(u.w!=null?u.w:readWords(u.b,u.en))>>>0).toString(36);
 const readSeen=()=>{const m=new Map();
   (Array.isArray(settings.claudeReadSeen)?settings.claudeReadSeen:[]).forEach(s=>{s=String(s);const i=s.lastIndexOf("#");
     if(i>0)m.set(s.slice(0,i),s.slice(i+1));else m.set(s,"");});
@@ -80673,7 +80721,8 @@ function careChecks(m,fns){
     if(i>=fns.length){try{if(m&&m.isConnected)addPageToc(m);}catch(e){}return;}
     /* each check a slice of its own name — see WHAT RAN IN A BUSY SPELL */
     const f=fns[i],fr=sliceOpen("Shelf care's "+((f&&(f.__slice||f.__job||f.name))||"check "+i));
-    try{f();}catch(e){console.warn("[shelf] a Shelf care check",e);}finally{sliceClose(fr);}
+    drawMemoOpen();   /* see A DRAW READS THE SHELF ONCE */
+    try{f();}catch(e){console.warn("[shelf] a Shelf care check",e);}finally{drawMemoClose();sliceClose(fr);}
     setTimeout(()=>step(i+1),0);};
   /* after the next frame, so the page is painted first; the timer is for a
      tab in the background, where frames are not drawn */
@@ -80737,7 +80786,8 @@ async function renderHub(part){
   try{searchCoverIds=await coverKeys();}catch(e){}
   /* the page is built from here on, in one run: a slice of its own, closed the moment the run ends
      (the microtask queued first runs first), and its time handed to render's draw time — see WHAT RAN IN A BUSY SPELL */
-  {const fr=sliceOpen(today?"drawing Today":"drawing Shelf care");HUB_POST=0;queueMicrotask(()=>{sliceClose(fr);HUB_POST=fr.d;});}
+  {const fr=sliceOpen(today?"drawing Today":"drawing Shelf care");HUB_POST=0;drawMemoOpen();
+   queueMicrotask(()=>{drawMemoClose();sliceClose(fr);HUB_POST=fr.d;});}
   /* Shelf care's alone — Today never draws them, and walked every gap list anyway */
   const hubGapCounts=today?GAPS.map(()=>0):GAPS.map(g=>g[2]().filter(sKindOk).length);
   const hubDeepCounts=today?DEEP_GAPS.map(()=>0):DEEP_GAPS.map(g=>g[2]().filter(sKindOk).length);
@@ -84509,6 +84559,19 @@ function refreshNameDupes(){
    may well be a finer thing than the genre "Fae". */
 /* everything holding one keyword: a book by its own, and a story by its own —
    which is exactly what the removal below reaches, so the count cannot lie */
+/* kwHolders for many tags: the shelf read once into each tag's holders, in kwHolders' order, and a
+   function that answers kwHolders(k,g) from it. refreshKwDupes asked kwHolders once for every tag beside
+   a genre, each a read of every book and story (0.3 s a Shelf care draw on a shelf of several thousand
+   books in Chrome); kwHolders stays the plain one-tag answer the smoke holds this to. */
+function kwHoldersBy(){
+  let byKw=null;
+  return (k,g)=>{
+    if(!byKw){byKw=new Map();const put=(w,v)=>{const a=byKw.get(w);if(a)a.push(v);else byKw.set(w,[v]);};
+      for(const b of books){new Set(b.keywords||[]).forEach(w=>put(w,[b,null]));
+        if(isColl(b))for(const en of (b.entries||[]))new Set(en.keywords||[]).forEach(w=>put(w,[b,en]));}}
+    return (byKw.get(k)||[]).map(([b,en])=>en?{id:b.id,en:en.id,title:en.title,in:b.title,has:entGenresOf(b,en).includes(g)}
+      :{id:b.id,en:"",title:b.title,in:"",has:(b.genres||[]).includes(g)});};
+}
 function kwHolders(k,g){
   const out=[];
   for(const b of books){
@@ -85008,6 +85071,20 @@ async function claudeTidyFind(model){
   return items;
 }
 /* every book or story an item reaches, by the name it is under now */
+/* what ctReach({...it,others:[name]}) counts, for every name of one kind at once, made once per refresh
+   into `memo`: a book (and each story, for an author or a genre) under that name counts one */
+function ctNameCounts(kind,memo){
+  if(memo[kind])return memo[kind];
+  const m=new Map(),lc=s=>String(s||"").trim().toLowerCase(),add=k=>{if(k)m.set(k,(m.get(k)||0)+1);};
+  const each=(list,f)=>new Set((list||[]).map(f)).forEach(add);
+  books.forEach(b=>{if(!b)return;
+    if(kind==="author"){add(lc(b.author));(b.entries||[]).forEach(en=>add(lc(en.author)));}
+    else if(kind==="series")add(lc(b.series));
+    else if(kind==="genre"){each(b.genres,lc);(b.entries||[]).forEach(en=>each(en.genres,lc));}
+    else if(kind==="character")each(b.characters,x=>x);
+    else if(kind==="ship")each(b.ships,x=>x);});
+  return memo[kind]=m;
+}
 function ctReach(it){
   const out=[];
   const lc=s=>String(s||"").trim().toLowerCase();
@@ -85068,18 +85145,24 @@ function refreshClaudeTidy(){
   if(!ready&&!(T&&T.items&&T.items.length)&&!readWaiting().length){box.innerHTML="";return;}
   /* what is still true of the shelf: a name merged by hand or a tag already
      gone has nothing left to offer */
-  const live=((T&&T.items)||[]).filter(it=>!left.has(ctKey(it))&&ctReach(it).length+(it.kind==="tag"?1:0)>0
-    &&(it.kind!=="tag"||it.others.some(o=>books.some(b=>allKeywordsOf(b).includes(o)))));
+  /* every suggestion's reach read once, each name's count from one pass over the shelf, and the shelf's
+     tags gathered once: each of these read every book again for every row and every name on it (0.8 s
+     after each Shelf care draw on a shelf of several thousand books in Chrome) — the same counts */
+  const reachOf=new Map(),reach=it=>{let r=reachOf.get(it);if(!r){r=ctReach(it);reachOf.set(it,r);}return r;};
+  let kwAll=null;const kwHas=o=>{if(!kwAll){kwAll=new Set();books.forEach(b=>{if(b)allKeywordsOf(b).forEach(k=>kwAll.add(k));});}return kwAll.has(o);};
+  const live=((T&&T.items)||[]).filter(it=>!left.has(ctKey(it))&&reach(it).length+(it.kind==="tag"?1:0)>0
+    &&(it.kind!=="tag"||it.others.some(kwHas)));
   const KIND={author:"One author, two names",series:"One series, two names",tag:"Two tags, one meaning",label:"A shelf label, not about the book",
     genre:"One genre, two names",move:"A genre that is really a tag",movetag:"A tag that is really a genre",
     character:"One character, two names",ship:"One pairing, two names",castdrop:"Character tags that name nobody"};
-  const n=it=>{const r=ctReach(it);return r.reduce((s,x)=>s+(x.self?1:0)+x.ens.length,0);};
+  const n=it=>{const r=reach(it);return r.reduce((s,x)=>s+(x.self?1:0)+x.ens.length,0);};
+  const nOne=(it,nm)=>ctNameCounts(it.kind,ctIdx).get(it.kind==="character"||it.kind==="ship"?nm:String(nm||"").trim().toLowerCase())||0,ctIdx={};
   const row=(it,i)=>{
     const opts=it.kind==="move"?`<button class="btn" data-ctdo="${i}">${it.to==="genre"?"Make it a genre":"Make it a tag"} <b>${n(it)}</b></button>`
       :it.kind==="castdrop"?`<button class="btn" data-ctdo="${i}">Take them off <b>${n(it)}</b></button>`
       :it.kind==="label"
       ?`<button class="btn" data-ctdo="${i}">${it.action==="favorite"?"♥ Make them favourites":it.action==="dnf"?"✕ Mark them did not finish":"Take the tag off"} <b>${n(it)}</b></button>`
-      :[it.keep,...it.others].map(nm=>`<button class="btn" data-ctkeep="${i}" data-ctv="${esc(nm)}" title="Keep this name and change the others to match">${esc(nm)}${it.kind==="tag"?"":` <b>${n({...it,others:[nm]})}</b>`}</button>`).join(`<span class="lbl" style="margin:0">or</span>`);
+      :[it.keep,...it.others].map(nm=>`<button class="btn" data-ctkeep="${i}" data-ctv="${esc(nm)}" title="Keep this name and change the others to match">${esc(nm)}${it.kind==="tag"?"":` <b>${nOne(it,nm)}</b>`}</button>`).join(`<span class="lbl" style="margin:0">or</span>`);
     return `<div class="snap" style="align-items:flex-start;flex-wrap:wrap;gap:7px">
       <span class="dupehow">${KIND[it.kind==="move"&&it.to==="genre"?"movetag":it.kind]}${it.kind==="label"?` · “${esc(it.tag)}”`:it.kind==="move"?` · “${esc(it.word)}”`:it.kind==="castdrop"?` · ${it.others.map(x=>`“${esc(x)}”`).join(", ")}`:""}</span>${opts}
       <button class="btn" data-ctx="${i}" style="margin-left:auto">Leave ${it.kind==="label"||it.kind==="move"?"it":"them"}</button>
@@ -85640,8 +85723,9 @@ function refreshKwDupes(){
       kept.push({k:h?h.k:k,g:h?h.g:""});});
     kept.sort((a,b)=>a.k.localeCompare(b.k));}
   if(!hits.length&&!kept.length){box.innerHTML="";return;}
+  const holdersOf=kwHoldersBy();
   hits.forEach(h=>{
-    h.holders=kwHolders(h.k,h.g);
+    h.holders=holdersOf(h.k,h.g);
     /* Books on one side, stories inside collections on the other, because only
        one of them can be acted on. See the write below for why. */
     h.bks=h.holders.filter(x=>!x.en);
@@ -87005,6 +87089,11 @@ const GAPS=[
   ["unordered","Collections nobody has ordered",()=>books.filter(b=>
     isColl(b)&&(b.entries||[]).length>1&&!b.entOrdered&&!entOrderState(b))]
 ];
+/* Kept like Shelf care's other answers (careKeep): Today's bench counts five of these lists at every
+   draw and Shelf care all of them, and the blurb list alone reads every blurb's text — about 0.2 s
+   of each Today on a shelf of several thousand books in Chrome. A list is made again when a book
+   changes; No cover also when the set of covers does. */
+GAPS.forEach(g=>{const f=g[2];g.fresh=f;g[2]=()=>careKeep("gap:"+g[0],g[0]==="cover"?"covers "+((searchCoverIds&&searchCoverIds.size)||0):"",f);});
 /* ---- going deeper ----
    The list above is about the facts a book arrives with — a cover, a blurb, a
    date. This one is about what only you can put there: what you thought, what
@@ -87032,6 +87121,8 @@ const DEEP_GAPS=[
   ["ships","No relationships",()=>deepPool().filter(b=>
     (isFic(b)||((b.characters||[]).length))&&!((b.ships||[]).length))]
 ];
+/* kept as GAPS are, above */
+DEEP_GAPS.forEach(g=>{const f=g[2];g.fresh=f;g[2]=()=>careKeep("deep:"+g[0],"",f);});
 /* ┌─ MORE LIKE THIS, ON MY OWN SHELF ────────────────────────────────────────┐
    │ On a book's page and a collection's, under the series recap (#secLike), and │
    │ for a story from ✨ on its row in Contents: six books already on the shelf  │
@@ -92780,17 +92871,26 @@ function iywText(b){
    do not own — nothing on this shelf knows they exist — so where the numbers
    say there are more, it says how many are missing rather than pretending. */
 /* the case of the name aside, as the editor's own list has always matched */
+/* Inside a draw it is asked once for every series a page shows, and each ask read the whole shelf:
+   a series count times the book count. So within a draw (DRAW_MEMO, see A DRAW READS THE SHELF ONCE)
+   the shelf is grouped by series once and each ask is a lookup, in the same order a fresh ask gives. */
+const serMateKey=x=>String(seriesShown(x)||"").trim().toLowerCase();
+const serMateOrder=(x,y)=>{
+  const a=parseFloat(x.seriesNum),c=parseFloat(y.seriesNum);
+  if(isFinite(a)&&isFinite(c)&&a!==c)return a-c;
+  if(isFinite(a)!==isFinite(c))return isFinite(a)?-1:1;
+  return String(x.title||"").localeCompare(String(y.title||""));
+};
 const seriesMates=b=>{
-  const k=x=>String(seriesShown(x)||"").trim().toLowerCase();
-  const s=k(b);
+  const s=serMateKey(b);
   if(!s)return [];
-  return books.filter(x=>k(x)===s)
-    .sort((x,y)=>{
-      const a=parseFloat(x.seriesNum),c=parseFloat(y.seriesNum);
-      if(isFinite(a)&&isFinite(c)&&a!==c)return a-c;
-      if(isFinite(a)!==isFinite(c))return isFinite(a)?-1:1;
-      return String(x.title||"").localeCompare(String(y.title||""));
-    });
+  const M=drawMemo();
+  if(M){
+    if(!M.ser){const g=new Map();for(const x of books){const kx=serMateKey(x);if(!kx)continue;const a=g.get(kx);if(a)a.push(x);else g.set(kx,[x]);}
+      for(const a of g.values())a.sort(serMateOrder);M.ser=g;}
+    return (M.ser.get(s)||[]).slice();
+  }
+  return books.filter(x=>serMateKey(x)===s).sort(serMateOrder);
 };
 /* ---- the other collections that belong with this one ----
    Three Marina Vale collections stand as three separate things on the shelf,
