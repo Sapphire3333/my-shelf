@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.9.2
+// @version      2026.12.9.3
 // @description  A 📚 button at claude.ai: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
@@ -85,7 +85,9 @@ function chatMark(app,here,get,sel,keep){
    │ (data-my-shelf-chats), and this script remembers it. Bring reads the      │
    │ ticked ones one after another, the oldest first, as a press on each would │
    │ (chatMark with `keep`), with a pause between and a longer one when        │
-   │ claude.ai says it is asked too fast; ■ Stop keeps what was read. Each     │
+   │ claude.ai says it is asked too fast; ■ Stop keeps what was read. A long   │
+   │ list draws MORE rows at a time and ▾ Show more the next ones, saying how  │
+   │ many below are ticked: Bring takes those too. Each                        │
    │ chat waits under a key of its own, since one list of many long chats would│
    │ be written again whole for every one added, and My Shelf is handed a few  │
    │ at a time (GIVE_MAX). Marked `many`, they go straight in there: see 📚    │
@@ -95,7 +97,7 @@ function chatMark(app,here,get,sel,keep){
    └───────────────────────────────────────────────────────────────────────────┘ */
 var CHAT_TAG=/\s+([FOSH]\d+(?:\.\d+)?)((?:\s+[#(\[]?[A-Za-z]{0,3}\.?\d{1,4}[A-Za-z]?[)\]]?){0,2})\s*$|(?<!\b(?:[Rr]ank|[Cc]lass|[Gg]rade|[Tt]ier|[Pp]lan|[Pp]art|[Oo]f))\s+([FOSH])\s*$/;
 function chatMany(o){
-  var D=o.doc||document,rows=[],find="",every=false,busy=false,stop=false,note="Reading your list of chats…",bad=[],SHOW=300,NEWER=6e5;
+  var D=o.doc||document,rows=[],find="",every=false,busy=false,stop=false,note="Reading your list of chats…",bad=[],MORE=300,SHOW=MORE,NEWER=6e5;
   var mk=function(tag,css,text){var e=D.createElement(tag);if(css)e.style.cssText=css;if(text!=null)e.textContent=text;return e;};
   var btn=function(css,text,f){var b=mk("button","font:600 15px/1.2 system-ui,sans-serif;padding:9px 13px;border-radius:999px;border:1px solid #cfc8be;background:#fff;color:#28231f;cursor:pointer;min-height:40px;"+(css||""),text);b.type="button";b.addEventListener("click",f);return b;};
   var day=function(t){try{return t?new Date(t).toLocaleDateString(undefined,{day:"numeric",month:"short",year:new Date(t).getFullYear()===new Date().getFullYear()?undefined:"numeric"}):"";}catch(e){return "";}};
@@ -128,7 +130,9 @@ function chatMany(o){
       a.appendChild(c);a.appendChild(mk("span","flex:1;min-width:0;overflow-wrap:anywhere",r.name||"Untitled chat"));
       a.appendChild(mk("span","flex:none;font-size:13px;color:"+(r.state==="new"?"#0f766e;font-weight:700":"#6c635b"),say[r.state]||day(r.at)));
       list.appendChild(a);});
-    if(l.length>SHOW)list.appendChild(mk("div","padding:9px 4px;color:#6c635b","…and "+(l.length-SHOW)+" more: the box above narrows them."));
+    if(l.length>SHOW){var d=mk("div","padding:9px 4px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;color:#6c635b"),more=btn("","▾ Show "+Math.min(MORE,l.length-SHOW)+" more",function(){SHOW+=MORE;paint();}),
+      on=l.slice(SHOW).filter(function(r){return r.on;}).length;
+      more.setAttribute("data-many-more","1");d.appendChild(more);d.appendChild(mk("span","",(l.length-SHOW)+" below"+(on?", "+on+" of them ticked":"")));list.appendChild(d);}
     if(rows.length&&!l.length)list.appendChild(mk("div","padding:9px 4px;color:#6c635b",find?"No chat has that in its name.":"No chat's name ends in a model, such as F5.2 or O4.5. All chats shows the rest."));
     line.textContent=note;foot.textContent="";
     if(busy)foot.appendChild(btn("","■ Stop",function(){stop=true;}));

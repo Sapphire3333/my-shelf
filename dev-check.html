@@ -2380,6 +2380,13 @@ const SMOKE=`
       must(kept.length===4&&kept.every(k=>k.run.id==="run1"&&k.run.n===5)&&pauses.includes(20000),"kept "+kept.length+", pauses "+pauses.join());
       must(/4 kept for My Shelf/.test(m.note())&&/couldn't be read, and stay ticked: A lost chat F5/.test(m.note()),"it ends with: "+m.note());
       m.shut();must(ended&&!document.querySelector("[data-my-shelf-many]"),"the list stays");
+      /* a list longer than it draws at once: the rest a press away, and how many of them are ticked */
+      {const big=Array.from({length:640},(_,i)=>({uuid:String(10000000+i)+"-1234-1234-1234-123456789abc",name:"Long Harbour "+i+" F5.2",updated_at:day("12")}));
+        const n=make({get:async u=>u==="/api/organizations"?[{uuid:"o1",capabilities:["chat"]}]:big,id:()=>"run2",has:()=>({}),pause:async()=>{},read:async()=>"p",keep:async()=>{}});document.body.appendChild(n.el);
+        try{await n.load();const drawn=()=>n.el.querySelectorAll("label").length,more=()=>n.el.querySelector("[data-many-more]");
+          must(drawn()===300&&/Show 300 more/.test(more().textContent)&&/340 below, 340 of them ticked/.test(more().parentNode.textContent),"a long list: "+drawn()+", "+(more()?more().parentNode.textContent:"no button"));
+          more().click();must(drawn()===600&&/Show 40 more/.test(more().textContent),"pressed: "+drawn());more().click();must(drawn()===640&&!more(),"to the end: "+drawn());
+        }finally{n.shut();}}
       /* My Shelf's half */
       const chat=(n,name,chs,w)=>({myShelfChat:1,v:2,here:"https://claude.ai/chat/"+id(n),name,all:2,chat_messages:chs.length?chs.flatMap(c=>[{sender:"human",text:"On with the story, to the wall "+c},{sender:"assistant",text:"# Chapter "+c+": The Wall"+NL+NL+W(400,w+c),created_at:day("0"+c)}]):[{sender:"human",text:"Names for a cat, please"},{sender:"assistant",text:"Here are three.",created_at:day("04")}]});
       const pack=async o=>{const b=new Uint8Array(await new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());let x="";for(let i=0;i<b.length;i+=8192)x+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(x);};
@@ -2474,6 +2481,23 @@ const SMOKE=`
       return one+"; "+two+"; "+three+"; "+four+"; two ended by one press";
     }finally{SYNC.on=keepOn;bannerNote=bn;streaks=JSON.parse(keepS);view=keep[0];kindFilter=keep[1];groupBy=keep[2];statusFilter=keep[3];if(keep[4])settings.aiOverKept=keep[4];else delete settings.aiOverKept;settings.kindGroup=JSON.parse(keep[5]);if(keep[6]==="null")delete settings.kinds;else settings.kinds=JSON.parse(keep[6]);saveSettings();
       HIST.undo.splice(0,HIST.undo.length,...keepU);HIST.redo=[];for(const x of made.concat(list.map(y=>y.id)))await dbDel("books",x);chatHasSay();}});});
+  /* 🗑 NOT A BOOK: OFF THE SHELF, BY FILE */
+  await check("🗑 a corrections file takes off the shelf what isn't a book: into Recently deleted in one ↶, one with a mark or a reading starts unticked and says why, a collection never goes, and such a file never loads by itself",async()=>{
+    const list=[B("fx-of1","Letter to the Harbour Office",""),B("fx-of2","Codes for the lighthouse",""),B("fx-of3","Harbour Song","Ann Fixture",{status:"finished",rating:8,readings:[{id:uid(),start:"",end:"2026-10-01"}]}),B("fx-of4","Harbour Set","Ann Fixture",{type:"collection",entries:[E("e1","One"),E("e2","Two")]})];
+    const keepC=CORR,keepU=HIST.undo.slice(),keepOn=SYNC.on,offs=[...CORR_UI.off],ons=[...CORR_UI.on];
+    return await onShelf(list,async()=>{try{
+      SYNC.on=false;for(const b of list)await dbPut("books",b);
+      const file={myShelfCorrections:1,made:"2026-12-09",copy:"2026-12-09",job:"Not books",changes:list.map(b=>({kind:"off",book:b.id,title:b.title,author:b.author,why:"a paper, not a book"}))};
+      CORR=corrRead(JSON.stringify(file),"off.json");CORR_UI.off.clear();CORR_UI.on.clear();
+      const rows=corrRows(),say=rows.map(r=>(r.gone?"gone":corrOn(r)?"on":"off")).join(" ");
+      must(say==="on on off gone"&&/a mark and a stage of yours/.test(rows[2].doubt)&&/Recently deleted/.test(corrRowHtml(rows[0]))&&!rows.some(corrFillOnly),"the rows: "+say+", "+rows[2].doubt);
+      const steps=HIST.undo.length;await corrUse();
+      const here=()=>list.map(b=>books.some(x=>x.id===b.id)?1:0).join("");const bin=!!(await dbGet("trash","fx-of1"));
+      must(here()==="0011"&&HIST.undo.length===steps+1&&bin,"after: "+here()+", steps "+(HIST.undo.length-steps)+", in the bin "+bin);
+      await doUndo();must(here()==="1111","undone: "+here());
+      return "two papers off in one ↶ and back; a read book unticked; a collection refused";
+    }finally{CORR=keepC;await corrSave();SYNC.on=keepOn;CORR_UI.off.clear();offs.forEach(x=>CORR_UI.off.add(x));CORR_UI.on.clear();ons.forEach(x=>CORR_UI.on.add(x));HIST.undo.splice(0,HIST.undo.length,...keepU);HIST.redo=[];
+      for(const b of list){await dbDel("books",b.id);await dbDel("trash",b.id);}}});});
   /* 🌍 BY COUNTRY: a shelf of invented books in six places, one in two countries, one in a made-up world, one that says none */
   await check("🌍 by country: the Library groups under each country, a book of two under both, a story with its collection's, the made-up and the unsaid last, and sorts by it either way with the country on the row; Around the world says which countries the unread books would add and why a finish didn't count, each a list to read; ✎ Say where writes Set in and the rest are left",async()=>{
     const T=todayStr(),wait=ms=>new Promise(r=>setTimeout(r,ms)),fin=d=>({status:"finished",readings:[{id:uid(),start:"",end:dayBack(T,d)}],dateFinished:dayBack(T,d)});
