@@ -10778,7 +10778,19 @@ const shelfShiftMs=t=>{const d=new Date(t);
    todayStr: its LOCAL fields are nonsense, because the shift is already folded
    in and the browser would then apply its own on top. */
 const shelfNow=t=>{const n=(t===undefined?Date.now():t);return new Date(n+shelfShiftMs(n));};
-const todayStr=()=>shelfNow().toISOString().slice(0,10);
+/* ---- ASKED FOR EVERY BOOK ----
+   The goals put their squares to every book on the shelf and each square asked what day it is
+   (sqPick), so one press on a shelf of ten thousand asked some hundreds of thousands of times,
+   0.12 s of it. A day turns on a whole second at the soonest, so the answer stands for the second
+   it was made in (dayKept), and a past moment's day for the quarter of an hour it falls in
+   (dayOfKept): a day begins on a whole hour and no zone's shift moves between quarters. Both are
+   asked again when the hour a day begins at or the pinned zone changes (dayLineKey). */
+/* var: either can be asked while the script is still being read */
+var dayKept,dayOfKept;
+const dayLineKey=()=>dayLineH()+"|"+((dayLine&&dayLine.tz)||"");
+const todayStr=()=>{const n=Date.now(),s=Math.floor(n/1000),k=dayLineKey();
+  if(dayKept&&dayKept.s===s&&dayKept.k===k)return dayKept.v;
+  const v=shelfNow(n).toISOString().slice(0,10);dayKept={s,k,v};return v;};
 /* WHICH DAY A PAST MOMENT FALLS ON — the same question todayStr answers about
    now, asked about a stamp out of the change log, a keep, a reading. Written
    because the code that needed it kept writing `new Date(t).toISOString()`
@@ -10786,7 +10798,12 @@ const todayStr=()=>shelfNow().toISOString().slice(0,10);
    the zone, so a thing done at nine in the evening east of London was filed
    under tomorrow and a thing done at one in the morning under yesterday.
    If you are turning a millisecond into a day, this is the only way to do it. */
-const shelfDayOf=t=>shelfNow(t).toISOString().slice(0,10);
+const shelfDayOf=t=>{
+  if(!(typeof t==="number"&&t>0))return shelfNow(t).toISOString().slice(0,10);
+  const k=dayLineKey(),q=Math.floor(t/9e5);
+  if(!dayOfKept||dayOfKept.k!==k||dayOfKept.m.size>20000)dayOfKept={k,m:new Map()};
+  let v=dayOfKept.m.get(q);if(v===undefined){v=shelfNow(t).toISOString().slice(0,10);dayOfKept.m.set(q,v);}
+  return v;};
 const shelfYear=()=>+todayStr().slice(0,4);
 /* the same instant said in words, for the readout in Settings — this is the
    whole point of the setting being visible: you can see which day it is on,
@@ -11544,6 +11561,9 @@ const entKeywordsOf=(coll,en)=>{
    └───────────────────────────────────────────────────────────────────────────┘ */
 const sameWord=(a,b)=>String(a||"").toLowerCase()===String(b||"").toLowerCase();
 const hasWord=(list,w)=>(list||[]).some(x=>sameWord(x,w));
+/* does a story wear this tag, its collection's or its own — entKeywordsOf asked one question, without the
+   list made to be thrown away: the goals ask it of every book on the shelf (`low` trimmed, lower case) */
+const entHasTag=(coll,en,low)=>!!low&&[(coll&&coll.keywords)||[],(en&&en.keywords)||[]].some(l=>l.some(k=>String(k||"").trim().toLowerCase()===low));
 const allKeywordsOf=b=>{
   const out=[],seen=new Set();
   [...((b&&b.keywords)||[]),...(isColl(b)?((b.entries)||[]).flatMap(en=>(en&&en.keywords)||[]):[])]
@@ -11689,8 +11709,12 @@ const collDefault=b=>{const t=String((b&&b.status)||"").trim();return (t===""||t
    └──────────────────────────────────────────────────────────────────────────┘ */
 const volTales=(coll,en)=>entIsPart(coll,en)?[en]
   :[en,...((coll&&coll.entries)||[]).filter(x=>x!==en&&x.partOf===en.id)];
-function volState(coll,en){
-  const ts=volTales(coll,en);
+/* whether any piece of a split volume stands in a collection. Almost none has one, and volTales reads
+   the whole collection for each of its books to find that out, so the loops over the shelf ask this once
+   a collection and say so (volState's `split`, false when there is none to look for) */
+const collSplit=coll=>((coll&&coll.entries)||[]).some(x=>!!(x&&x.partOf));
+function volState(coll,en,split){
+  const ts=split===false?[en]:volTales(coll,en);
   if(ts.length<2)return {status:entStatusOf(coll,en),dnf:entDnfOf(coll,en),hold:entHoldOf(coll,en),on:null};
   const st=ts.map(t=>({t,s:entStatusOf(coll,t),d:entDnfOf(coll,t),h:entHoldOf(coll,t)}));
   const live=st.filter(x=>!x.d);
@@ -11809,7 +11833,7 @@ function markView(coll,en){
 }
 function collStage(b){
   const ws=collWholes(b);if(!ws.length)return collDefault(b);
-  const vs=ws.map(en=>volState(b,en)).filter(v=>!v.dnf);
+  const split=collSplit(b),vs=ws.map(en=>volState(b,en,split)).filter(v=>!v.dnf);
   if(vs.some(v=>v.status==="reading"&&!v.hold))return "reading";
   if(!vs.length)return collDefault(b);
   return vs.every(v=>v.status==="finished")?"finished":"want";
@@ -12166,7 +12190,7 @@ const pagesReached=(b,total)=>{
    one of them carries a length — the collection's, shared out evenly. One rule
    for what a book read counts (readUnits) and what a list offers (pickUnits) */
 function wholeLens(b,ws){
-  const own=ws.map(en=>(parseInt(en.pages)||0)+entFoldedPages(b,en));
+  const split=collSplit(b),own=ws.map(en=>(parseInt(en.pages)||0)+(split?entFoldedPages(b,en):0));
   const tot=own.reduce((a,n)=>a+n,0),cp=parseInt(b.pages)||0;
   return tot?own:ws.map(()=>cp?Math.round(cp/ws.length):0);
 }
@@ -12187,7 +12211,7 @@ function readUnitsNow(){
     const ws=collWholes(b);
     if(ws.length){
       const cr=doneReads(b);
-      const lens=wholeLens(b,ws);
+      const lens=wholeLens(b,ws),split=collSplit(b);
       ws.forEach((en,i)=>{
         const pg=lens[i];
         const mine=doneReads(en);
@@ -12202,7 +12226,7 @@ function readUnitsNow(){
         /* a split volume counts as its tales — see A VOLUME IS ITS TALES. The
            readings are the first tale's, since that is where they were kept;
            what changes is which of them is a finish of the whole volume */
-        const ts=volTales(b,en);
+        const ts=split?volTales(b,en):[en];
         if(ts.length>1){
           const v=volState(b,en);
           const lastAt=rs=>rs.reduce((k,r,j)=>String(r.end||"")>=String((rs[k]||{}).end||"")?j:k,0);
@@ -12307,13 +12331,14 @@ function rateUnits(){
    screens stop giving two answers about one shelf. */
 /* every whole book of a collection, at the stage it answers to — see A
    COLLECTION IS ITS BOOKS. A collection with nothing in it is still a book. */
-function stageUnits(){
+function stageUnits(){return drawKept("stageUnits",stageUnitsNow).slice();}   /* see A DRAW READS THE SHELF ONCE */
+function stageUnitsNow(){
   const out=[];
   for(const b of books){
-    const ws=collWholes(b);
+    const ws=collWholes(b),split=ws.length>0&&collSplit(b);
     /* a split volume at the stage its tales add up to, and `on` the tale
        actually being read — see A VOLUME IS ITS TALES */
-    if(ws.length)ws.forEach(en=>{const v=volState(b,en);
+    if(ws.length)ws.forEach(en=>{const v=volState(b,en,split);
       out.push({book:b,en,status:v.status,dnf:v.dnf,hold:v.hold,on:v.on});});
     else out.push({book:b,en:null,status:statusOf(b),dnf:!!b.dnf,hold:!!holdOf(b)});
   }
@@ -12801,11 +12826,12 @@ const findMatchesStory=en=>{
    is gathered back into one row for the collection itself, saying how many more
    matched. Nothing is hidden; it is one tap away instead of forty rows down. */
 const STORY_HITS_MAX=4;
-const strayStories=()=>books.flatMap(b=>{
+/* `mk` makes the row: the whole one (storyProxy), or a few facts where the rows are only counted */
+const strayStories=(mk=storyProxy)=>books.flatMap(b=>{
   if(!isColl(b))return [];
   const ens=((b.entries)||[]).filter(en=>storySurfaces(en,b));
-  if(!(libFind||"").trim()||ens.length<=STORY_HITS_MAX)return ens.map(en=>storyProxy(b,en));
-  return [...ens.slice(0,STORY_HITS_MAX).map(en=>storyProxy(b,en)),
+  if(!(libFind||"").trim()||ens.length<=STORY_HITS_MAX)return ens.map(en=>mk(b,en));
+  return [...ens.slice(0,STORY_HITS_MAX).map(en=>mk(b,en)),
     /* a copy, so the shelf's own record of the collection is never written on */
     Object.assign({},b,{_moreHits:ens.length-STORY_HITS_MAX})];
 });
@@ -14320,6 +14346,7 @@ const st=(s,m)=>db.transaction(s,m).objectStore(s);
    settles on the transaction now, and a refused write says so on screen once
    (storeFullNote), whichever caller swallowed it. */
 const dbPut=(s,v)=>new Promise((res,rej)=>{
+  if(s==="books")drawMemoDrop();   /* see A DRAW READS THE SHELF ONCE */
   const tx=db.transaction(s,"readwrite");let g=null;
   const fail=()=>{const e=tx.error||(g&&g.error)||new Error("write failed");storeFullNote(e);rej(e);};
   tx.oncomplete=()=>{if(s==="covers"&&v&&v.id!=null)coverKeysTouch(v.id,true);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();}tabSay({t:"put",s,k:v&&(v.id!=null?v.id:(v.k!=null?v.k:v.key))});res(true);};
@@ -14332,7 +14359,7 @@ const dbGet=(s,k)=>new Promise(res=>{const g=st(s,"readonly").get(k);g.onsuccess
    Uploading uses this: a read that merely broke must leave the upload queued to
    try again, where a book that is genuinely gone means the upload can be dropped. */
 const dbGetOrThrow=(s,k)=>new Promise((res,rej)=>{const g=st(s,"readonly").get(k);g.onsuccess=()=>res(g.result||null);g.onerror=()=>rej(g.error||new Error("read failed"));});
-const dbDel=(s,k)=>new Promise(res=>{const g=st(s,"readwrite").delete(k);
+const dbDel=(s,k)=>new Promise(res=>{if(s==="books")drawMemoDrop();const g=st(s,"readwrite").delete(k);
   g.onsuccess=()=>{if(s==="covers")coverKeysTouch(k,false);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();}tabSay({t:"del",s,k});res();};g.onerror=()=>res();});
 const dbAll=s=>new Promise(res=>{const g=st(s,"readonly").getAll();g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
 const dbAllKeys=s=>new Promise(res=>{const g=st(s,"readonly").getAllKeys();g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
@@ -15088,7 +15115,9 @@ const SLICE_SIGN=["writeSyncQueue","collectBookBatch","cloudSafe","cloudSafeKeep
   "appDiaryWords","jumpSig","saveSettings","saveMeta","pushOp","refreshImport","syncRedrawSoon","netDotPaint","achCheck","questCheck",
   /* what holds the readings outside a page's draw (ruHold), and what the medals are counted by */
   "yearFacts","customSugFacts","recapData","tlBars","tlCardRefresh","platesAll","plateHereHtml","platesRefresh","chRefresh","questHtml",
-  "readingRoomHtml","alwBandHtml","monthHtml","monthCheck","skyStars","cardPool","achRows"];
+  "readingRoomHtml","alwBandHtml","monthHtml","monthCheck","skyStars","cardPool","achRows",
+  /* a press on the Library's own controls draws it without a page's draw round it */
+  "renderLibrary","wtrHtml"];
 try{for(const n of SLICE_SIGN){const f=window[n];if(typeof f==="function"&&!f.__job&&!f.__slice)window[n]=sliceWrap(n,f);}}catch(e){}
 try{["parse","stringify"].forEach(k=>{const f0=JSON[k];if(typeof f0!=="function"||f0.__slice)return;
   const w=function(){const t0=performance.now(),r=f0.apply(JSON,arguments),t1=performance.now(),d=t1-t0;
@@ -20522,6 +20551,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-09.14",go:["tab:library"],noguide:"nothing looks or works differently: the same lists, pills and signs, sooner",lines:["<b>📚 The Library answers sooner on a big shelf.</b> Changing a book's stage there, or pressing any of its filters and sorts, drew the whole Library with the same questions asked again for every book: what day it is, which collection a story belongs to, what each goal would count. Each is now asked once a drawing. On a shelf of ten thousand books a change of stage takes about half the time, and the <b>Want to read</b> filter, the slowest of all, about a fifth. The look at your goals and medals a moment after each change now comes in two short parts instead of one long one, so a press made meanwhile waits less."]},
   {v:"2026-12-09.13",go:["el:settings:#setTime"],noguide:"nothing looks or works differently: the same medals and cards, sooner; ⚙ Settings has no chapter in the guide yet",lines:["<b>🏅 The medal check after a change takes half the time.</b> After every change, three medals read every blurb, note and quote on your shelf as text again, to see which have words and how many. Each text's answer is now kept until that text changes. The cards and pages that hold your readings to count from, such as the month's card and the reading room, now read your shelf once each time. And the app's diary keeps the biggest names of the day, where a busy day used to stop naming things after the first forty: ⚙ Settings → 🩺 If something is wrong → ⏱ Where the time goes."]},
   {v:"2026-12-09.12",go:["tab:care"],noguide:"nothing looks or works differently: the same answers, sooner",lines:["<b>🧰 Shelf care answers sooner after a change.</b> Every time a book changed, Shelf care worked out again, from the whole shelf, which tags look like two spellings of one, and every title's matching keys for the import list. It now keeps both until the tags or the titles themselves change, so after a change its checks take about half as long. And pressing a series' plan on Today's 📏 reading budget no longer reads your whole shelf once for every series."]},
   {v:"2026-12-09.11",go:["tab:care"],guide:["care|dupes"],lines:["<b>⤵ A second copy under another title, made one.</b> A book brought in twice could stand loose beside the story it already is, under another title: a series and a number, or a subtitle more or less. <b>📚 A book that's already a story</b> matches by title, so it never offered those. A corrections file can now name them: in 🧰 Shelf care → 📥 Corrections from a file, a series' row says which loose copy is folded into which story, and the story takes the copy's file, pages and ISBN where it has none, while the copy goes to Recently deleted. A copy with a rating, readings or notes of its own is left where it is. And <b>Two copies of one book</b> no longer counts a The, A or An in front of a title, so two copies that differ only by that are offered too."]},
@@ -24603,7 +24633,13 @@ function histTouched(rd){
     }
   }catch(e){}
   clearTimeout(achTimer);
-  achTimer=setTimeout(()=>{try{questCheck();achCheck(false);}catch(e){}},1500);
+  achTimer=setTimeout(checksRun,1500);
+}
+/* the goals' check, and the medals' as a task of its own after it, so a press made meanwhile waits for one of
+   them and not for both. Each reads the shelf once (A DRAW READS THE SHELF ONCE) */
+function checksRun(){
+  try{questCheck();}catch(e){}
+  setTimeout(()=>{try{achCheck(false);}catch(e){}},30);
 }
 /* ---- how the app is used ----
    Per screen: time in front of it and times opened, counted from the day
@@ -26598,6 +26634,15 @@ let drawView="";
    │ same one at the same length, and goes when the draw ends (drawMemoClose, │
    │ and a timer that clears any left open, since no draw is running when a   │
    │ timer fires). Outside a draw every ask reads the shelf as before.        │
+   │ renderMain, the redraw a press on a row makes, and renderLibrary, the    │
+   │ one the Library's own controls make, opened no memo, so the commonest    │
+   │ presses of all read the shelf afresh at every ask: they open one now,    │
+   │ and so do questCheck and achRows, the goals' and the medals' check after │
+   │ every change (checksRun, a task each). drawKept(name, make) keeps        │
+   │ anything else a draw asks for twice: the stages (stageUnits), the cards  │
+   │ (cardPool), the books by id (booksById), what a goal's work says now     │
+   │ (ownKeys). A write of a book empties the memo as it begins (dbPut), so   │
+   │ nothing read before it answers after it.                                 │
    └──────────────────────────────────────────────────────────────────────────┘ */
 var DRAW_MEMO=null,drawMemoDepth=0,drawMemoT=0;
 function drawMemoOpen(){
@@ -26606,6 +26651,11 @@ function drawMemoOpen(){
 }
 function drawMemoClose(){if(drawMemoDepth>0&&--drawMemoDepth===0)DRAW_MEMO=null;}
 function drawMemo(){const M=DRAW_MEMO;return M&&M.of===books&&M.n===books.length?M:null;}
+/* made at its first ask in a draw and handed out again, the very same thing: whoever asks only reads it */
+function drawKept(k,make){const M=drawMemo();if(!M)return make();const K=M.kept||(M.kept={});return k in K?K[k]:(K[k]=make());}
+function drawMemoDrop(){if(DRAW_MEMO)DRAW_MEMO={of:books,n:books.length};}
+/* every book by its id */
+const booksById=()=>drawKept("byId",()=>new Map(books.map(b=>[b.id,b])));
 function render(){
   drawMemoOpen();
   try{return renderNow();}finally{drawMemoClose();}
@@ -26808,8 +26858,10 @@ function renderView(){
   else if(view==="challenges")renderChallenges();
   else if(view==="settings")renderSettings();
   else renderSearchView();
-  /* the dragon belongs to every room now, not to the Library alone */
-  dragonRefresh();
+  /* the dragon belongs to every room now, not to the Library alone. The Library puts it in at the end of
+     its own drawing, which the controls inside it call by themselves, and it is not taken out and put in
+     again here: each time is the whole list's styles worked out afresh */
+  if(view!=="library"||!q("#main > #dragonField"))dragonRefresh();
   return drew;
 }
 /* ---- A REDRAW YOU DID NOT ASK FOR KEEPS YOUR PLACE ----
@@ -26850,10 +26902,13 @@ function viewIn(){
 function renderMain(){
   if(view==="book"){renderBook();return;}
   if(!q("#main")){render();return;}
-  syncHeldClear();
-  covT0=performance.now();
-  renderView();
-  updateFab();
+  drawMemoOpen();   /* see A DRAW READS THE SHELF ONCE */
+  try{
+    syncHeldClear();
+    covT0=performance.now();
+    renderView();
+    updateFab();
+  }finally{drawMemoClose();}
 }
 /* the header's counts — one sentence, whether it is being written into a header
    being built or into one already on screen */
@@ -30792,8 +30847,11 @@ const wtrOn=()=>view==="library"&&statusFilter==="want"&&!(settings&&settings.wa
 function wtrSeed(k){const d=questToday()+"|"+k;let h=2166136261;for(let i=0;i<d.length;i++){h^=d.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h;}
 const wtrPick=(l,k)=>l.length?l[wtrSeed(k)%l.length]:null;
 function wtrRows(list){
-  const unit=b=>{const c=b._story?books.find(x=>x.id===b.id):b,en=b._story&&c?(c.entries||[]).find(e=>e.id===b._story):null;return {b,c,en};};
-  const U=list.filter(b=>!wtrGone(b)).map(unit).filter(u=>u.c);
+  /* by a Map: each story's collection looked for along the shelf, twice over, was three of the four
+     seconds a press of ★ Want to read took with ten thousand books */
+  const at=booksById();
+  const unit=b=>{const c=b._story?at.get(b.id):b,en=b._story&&c?(c.entries||[]).find(e=>e.id===b._story):null;return {b,c,en};};
+  const U=list.filter(b=>!wtrGone(b,at)).map(unit).filter(u=>u.c);
   const fileOf=u=>u.en?((entFileTarget(u.c,u.en)||{}).driveFile):(u.c.driveFile||rdFileOf(u.c));
   const pagesOf=u=>u.en?(parseInt((markTarget(u.c,u.en)||{}).pages)||0):(parseInt(u.c.pages)||0);
   const inDrive=U.filter(u=>!!fileOf(u)),rows=[];
@@ -30837,7 +30895,7 @@ function wtrRows(list){
    │ title opens the book's page.                                             │
    └──────────────────────────────────────────────────────────────────────────┘ */
 let WTR_CARD="";
-const wtrGone=b=>{const c=b._story?books.find(x=>x.id===b.id):b,x=b._story&&c?(c.entries||[]).find(e=>e.id===b._story):c;return waitMarkOf(x)==="go";};
+const wtrGone=(b,at)=>{const c=b._story?(at?at.get(b.id):books.find(x=>x.id===b.id)):b,x=b._story&&c?(c.entries||[]).find(e=>e.id===b._story):c;return waitMarkOf(x)==="go";};
 function wtrCardHtml(key){
   const [id,st]=key.split("|"),c=books.find(x=>x.id===id);if(!c)return "";
   const en=st?(c.entries||[]).find(e=>e.id===st):null;if(st&&!en)return "";
@@ -32318,7 +32376,8 @@ function libSwap(m,html){
   top.before(...kids.slice(0,i));top.after(...kids.slice(i+1));
   return true;
 }
-function renderLibrary(){
+function renderLibrary(){drawMemoOpen();try{return renderLibraryNow();}finally{drawMemoClose();}}   /* see A DRAW READS THE SHELF ONCE */
+function renderLibraryNow(){
   /* read back here rather than where the settings are loaded: this runs long
      after the whole file has been evaluated, so GROUPS and the two lists above
      are certainly built by the time they are asked for */
@@ -32336,7 +32395,9 @@ function renderLibrary(){
      of their collections. The counts on the pills must agree with what the list
      below them actually shows, so both are worked out from the same thing. */
   /* the tab's kind only — the pills count what the tab shows (FICS ON A SHELF OF THEIR OWN) */
-  const shelf=[...books,...strayStories()].filter(b=>kindFilter.includes(kindOf(b)));
+  /* whole rows only where they are the list itself (see THE PILLS COUNT A ROW'S FEW FACTS) */
+  const strayList=statusFilter==="all"&&groupBy!=="status";
+  const shelf=[...books,...strayStories(strayList?storyProxy:(b,en)=>({id:b.id,_story:en.id,kind:b.kind||"book",format:b.format||""}))].filter(b=>kindFilter.includes(kindOf(b)));
   /* ---- what the pills count, and why it is not `shelf` ----
      A story only steps out of its collection when the shelf is ASKING about
      stages — which it only does once a pill has been pressed. So counting from
@@ -32360,8 +32421,23 @@ function renderLibrary(){
     if(!v.on)p.title=entPrefix(en.title)||p.title;
     return Object.assign(p,{status:v.status,dnf:v.dnf,hold:v.hold});
   };
-  const countShelf=[...books.filter(b=>!collWholes(b).length),
-    ...books.flatMap(b=>collWholes(b).map(en=>volRow(b,en)))].filter(b=>kindFilter.includes(kindOf(b)));
+  /* ---- THE PILLS COUNT A ROW'S FEW FACTS ----
+     Counting them took a whole row of every book of every collection (storyProxy: its tags joined,
+     its readings copied, its picture looked up), a quarter of the Library's draw on a shelf of ten
+     thousand, and then kept only how many. A light row is what the pills, the stage filter and the
+     📖 sign ask about, and whose it is (_lit); rowOf makes the whole row, for the rows that
+     stay in the list and no others. */
+  const litRow=(b,en,split)=>{
+    const v=split&&volTales(b,en).length>1?volState(b,en):null,e=(v&&v.on)||en;
+    return {id:b.id,type:"standalone",kind:b.kind||"book",_story:e.id,_lit:[b,en],favorite:!!e.favorite,
+      status:v?v.status:entStatusOf(b,en),dnf:v?v.dnf:entDnfOf(b,en),hold:v?v.hold:entHoldOf(b,en),
+      unowned:entUnownedOf(b,e),prio:entPrioOf(b,e)};};
+  const rowOf=r=>r._lit?volRow(r._lit[0],r._lit[1]):r;
+  const countShelf=[];{const inside=[];
+    books.forEach(b=>{if(!kindFilter.includes(kindOf(b)))return;const ws=collWholes(b);
+      if(!ws.length){countShelf.push(b);return;}
+      const split=collSplit(b);ws.forEach(en=>inside.push(litRow(b,en,split)));});
+    inside.forEach(r=>countShelf.push(r));}
   const plainSt=k=>countShelf.filter(b=>statusOf(b)===k&&!b.dnf&&!holdOf(b)&&!(k==="want"&&b.letgo)).length;
   /* "don't have it yet" is a LENS, not a stage: these books are still counted
      under Want to read, because wanting them is still true. Its own pill only
@@ -32387,8 +32463,8 @@ function renderLibrary(){
      device's); with nothing still to watch it shows everything */
   const scWait=screenWaiting().filter(x=>kindFilter.includes(kindOf(x.b))),scEvery=screenEverything().filter(x=>kindFilter.includes(kindOf(x.b)));
   screenAllNow=scEvery.length>0&&(!!settings.screenAll||!scWait.length);
-  const scRows=(screenAllNow?scEvery:scWait).map(({b,en})=>en?storyProxy(b,en):b);
-  counts.screen=scRows.length;
+  const scList=screenAllNow?scEvery:scWait;
+  counts.screen=scList.length;
   const kc={};KINDS.forEach(([k])=>kc[k]=books.filter(b=>kindOf(b)===k).length);
   repairGroupArt();
   const rawN=books.filter(isRaw).length;
@@ -32396,7 +32472,7 @@ function renderLibrary(){
   /* 📖 Readable here: asked about the reader, the shelf is its books, as asked about
      stages (countShelf), plus a collection with a file of its own */
   /* by a Map: looking each story's collection up along the shelf cost 185 ms a redraw at 4,335 books */
-  const readById=new Map(books.map(b=>[b.id,b]));
+  const readById=booksById();
   const readRows=[...countShelf,...books.filter(b=>isColl(b)&&collWholes(b).length&&kindFilter.includes(kindOf(b)))].filter(b=>{const s=readSign(b,readById);return s&&s.own;});
   const readN=readRows.length;
   if(!readN)onlyRead=false;
@@ -32441,8 +32517,7 @@ function renderLibrary(){
     :statusFilter==="screen"?true
     :(statusOf(b)===statusFilter&&!b.dnf&&!holdOf(b)&&!(statusFilter==="want"&&b.letgo));
   const readIds=onlyRead&&statusFilter==="fav"?new Set(readRows.map(b=>b.id+"|"+(b._story||""))):null;
-  const list=(statusFilter==="fav"?favRows:statusFilter==="screen"?scRows:onlyRead?readRows:(statusFilter!=="all"||groupBy==="status")?countShelf:shelf).filter(b=>stFilterOk(b)&&kindFilter.includes(kindOf(b))
-    &&(!fmtFilter||fmtOf(b)===fmtFilter)&&(!onlyRaw||isRaw(b))&&(!readIds||readIds.has(b.id+"|"+(b._story||"")))&&findHit(b)).sort(sortCmp);
+  const list=(statusFilter==="fav"?favRows:statusFilter==="screen"?scList.map(({b,en})=>en?storyProxy(b,en):b):onlyRead?readRows:(statusFilter!=="all"||groupBy==="status")?countShelf:shelf).filter(b=>stFilterOk(b)&&kindFilter.includes(kindOf(b))).map(rowOf).filter(b=>(!fmtFilter||fmtOf(b)===fmtFilter)&&(!onlyRaw||isRaw(b))&&(!readIds||readIds.has(b.id+"|"+(b._story||"")))&&findHit(b)).sort(sortCmp);
   /* with something typed, the rows that carry the letters as typed stand
      first, folded matches next, typo matches last — each set in the sort's
      own order, since the sort is stable */
@@ -35072,7 +35147,9 @@ const ACHS=[
     }],
   ["tagsUsed","🏷","Word Hoard","different tags in use across the whole shelf","all",
     [5,15,40,80,150,250,400,600,850,1150,1500,2000,2600,3300,4200],
-    c=>new Set(books.flatMap(allKeywordsOf).map(k=>String(k).toLowerCase())).size],
+    c=>{const all=new Set(),put=k=>{const t=String(k||"").trim().toLowerCase();if(t)all.add(t);};
+      books.forEach(b=>{(b.keywords||[]).forEach(put);if(isColl(b))(b.entries||[]).forEach(en=>((en&&en.keywords)||[]).forEach(put));});
+      return all.size;}],
   ["rated","⭐","Judge and Jury","books and stories you have put a rating on","all",
     [10,50,150,400,1000,2000,3000,4500,6000,8000,10000,13000,16000,20000,25000],
     /* a collection's mark that is only its stories' average is not one more
@@ -35627,9 +35704,11 @@ function achCtx(){
      round — the same reason stageUnits is. */
   const rU=readUnits();
   const ends=rU.flatMap(u=>u.reads.filter(r=>r.end).map(r=>({u,end:readEnd(r)})));   /* see A FINISHED AI STORY CARRIES ON */
-  return {byKind:k=>books.filter(b=>kindOf(b)===k),stU,finB,ends,rU};
+  const kinds={};   /* asked by a dozen medals: each kind's books once */
+  return {byKind:k=>kinds[k]||(kinds[k]=books.filter(b=>kindOf(b)===k)),stU,finB,ends,rU};
 }
-function achRows(){
+function achRows(){drawMemoOpen();try{return achRowsNow();}finally{drawMemoClose();}}
+function achRowsNow(){
   const c=achCtx();
   /* the years and genres the shelf has grown into — see NEW KINDS OF MEDAL */
   try{achDynSync(c);}catch(e){}
@@ -36323,7 +36402,8 @@ function cardTier(x){
 const ficCardsOn=()=>settings.ficCards===true&&ficsOn();
 const cardKeyHidden=k=>{if(ficCardsOn())return false;const id=String(k).split("|")[0],b=books.find(x=>x&&x.id===id);return !!b&&kindOf(b)==="fanfic";};
 /* every card the shelf can deal, in the shelf's own order */
-function cardPool(){
+function cardPool(){return drawKept("cards"+(ficCardsOn()?"+":""),cardPoolNow).slice();}
+function cardPoolNow(){
   const out=[],noFic=!ficCardsOn();
   for(const b of books){
     if(!b||!b.id)continue;
@@ -60860,11 +60940,14 @@ const WEEKLIES=[
    now:()=>({s:ownKeys("tags").size,n:weekOwners().size}),keys:()=>ownKeys("tags")},
 ];
 /* what a book or story says now, named by whose it is — see TWO A WEEK */
-function ownKeys(kind){
+function ownKeys(kind){return drawKept("own:"+kind,()=>ownKeysNow(kind));}
+/* the notes' mark is kept by their text: taking the markup off every note at every check was most of its cost */
+const noteMark=s=>memoText("noteMark",x=>{const t=stripHtml(x).trim();return t?strHash(t):"";},s);
+function ownKeysNow(kind){
   const out=new Set();
   const one=(owner,x)=>{
     if(kind==="rate"){if(x.rating!=null&&x.rating!=="")out.add(owner+"|"+x.rating);}
-    else if(kind==="notes"){const t=stripHtml(String(x.canvasText||x.notes||"")).trim();if(t)out.add(owner+"|"+strHash(t));}
+    else if(kind==="notes"){const t=noteMark(x.canvasText||x.notes||"");if(t!=="")out.add(owner+"|"+t);}
     else{(x.keywords||[]).forEach(t=>{t=String(t).trim().toLowerCase();if(t)out.add(owner+"|t"+strHash(t));});
       (x.genres||[]).forEach(g=>{g=String(g).trim().toLowerCase();if(g)out.add(owner+"|g"+strHash(g));});}
   };
@@ -61693,9 +61776,8 @@ const week2Draw=()=>goalDraw("week2",questWeek(),weekGoal2Of(questWeek()));
 function weekProgress(w0){
   const w=w0||(quests&&quests.week),g=weeklyOf(w);
   if(!g)return 0;
-  const cur=g.now(w);
   /* stateless: a reading that ended this week is a fact, nothing to bank */
-  if(g.dir==="flat")return Math.max(w.got||0,cur);
+  if(g.dir==="flat")return Math.max(w.got||0,g.now(w));
   /* ┌─ WHICH, NOT HOW MANY ─────────────────────────────────────────────────┐
      │ Banking the total let a deletion slide the base down for nothing, and │
      │ the same quote added back then counted again: measured, adding and    │
@@ -61737,6 +61819,7 @@ function weekProgress(w0){
      other. It also covers the goal changing its own pool underneath itself —
      an in-flight week whose ground was taken over the old, smaller pool simply
      re-grounds once and banks nothing. */
+  const cur=g.now(w);
   if((cur.n||0)!==(w.n||0)){w.n=cur.n;w.base=cur.s;questSave();return w.got||0;}
   if(w.n==null)w.n=cur.n;
   const gain=g.dir==="up"?cur.s-(w.base||0):(w.base||0)-cur.s;
@@ -61766,7 +61849,8 @@ function errandDraw(avoid){
   if(got.e.snap)quests.errand.x=got.e.snap(got.t);
   questSave();return quests.errand;
 }
-function questCheck(){
+function questCheck(){drawMemoOpen();try{return questCheckNow();}finally{drawMemoClose();}}
+function questCheckNow(){
   /* no guard on quests being loaded — on a device that had never stored the
      challenge state, the guard meant nothing ever CREATED it, and the whole
      top of the tab (tasks, level, dare, prompt, twelve) silently never drew.
@@ -74047,7 +74131,8 @@ document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.matches&&d.match
    can play the same squares on their own reading. */
 const BINGO_LINE=40,BINGO_ALL=300;
 /* the words of a title before any subtitle, a leading The, A or An left off */
-const bgTitleWords=b=>String(b.title||"").split(/[:(]/)[0].replace(/^\s*(the|a|an)\s+/i,"").trim().split(/\s+/).filter(Boolean).length;
+const bgTitleWords=b=>memoText("titleWords",bgTitleWordsNow,b.title);
+const bgTitleWordsNow=t=>t.split(/[:(]/)[0].replace(/^\s*(the|a|an)\s+/i,"").trim().split(/\s+/).filter(Boolean).length;
 /* ┌─ A BOOK INSIDE A COLLECTION ANSWERS FOR ITSELF ──────────────────────────┐
    │ The squares asked the COLLECTION about a reading out of one: "Tag it"    │
    │ and "Tagged …" read the set's own tags and never the book's, "A long     │
@@ -74129,10 +74214,11 @@ function bgSquare(code){
   const f=BINGO_SQ.find(s=>s[0]===code);
   if(f)return {code,label:f[1],help:f[2],test:f[3]};
   const i=code.indexOf(":"),k=code.slice(0,i),v=code.slice(i+1);
-  if(k==="g")return {code,label:v,help:"Anything filed under "+v,test:(c,x)=>bgGenres(x.u).some(g=>bgLow(g)===bgLow(v))};
-  if(k==="t")return {code,label:"Tagged "+v,help:"Anything tagged "+v,test:(c,x)=>bgTags(x.u).some(t=>bgLow(t)===bgLow(v))};
+  const low=bgLow(v);
+  if(k==="g")return {code,label:v,help:"Anything filed under "+v,test:(c,x)=>bgGenres(x.u).some(g=>bgLow(g)===low)};
+  if(k==="t")return {code,label:"Tagged "+v,help:"Anything tagged "+v,test:(c,x)=>x.u.en?bgTales(x.u).some(t=>entHasTag(x.u.book,t,low)):(x.u.book.keywords||[]).some(t=>bgLow(t)===low)};
   if(k==="L")return {code,label:"Title starts "+v,help:"A title beginning with "+v+" (a leading The or A doesn't count)",
-    test:(c,x)=>swNorm(bgTitleOf(x.u).replace(/^(the|a|an)\s+/i,""))[0]===v};
+    test:(c,x)=>memoText("startsWith",t=>swNorm(t.replace(/^(the|a|an)\s+/i,""))[0]||"-",bgTitleOf(x.u))===v};
   return null;
 }
 function bgDeal(ym){
@@ -74333,16 +74419,18 @@ function ybCtx(s){
   const y=s.y,from=s.from||(y+"-01-01"),to=s.to||(y+"-12-31");
   const reads=readsBetween(from,to);
   const au=u=>bgLow(u.en?entAuthorOf(u.book,u.en):u.book.author);
-  const firstAu={},undatedAu={};
-  ruNow().forEach(u=>{const a=au(u);if(!a)return;u.reads.forEach(r=>{const e=String(r.end||"").slice(0,10);if(!e){undatedAu[a]=true;return;}if(!firstAu[a]||e<firstAu[a])firstAu[a]=e;});});
+  /* who was first finished when and the shelf's usual language are the shelf's, not the card's: once a draw */
+  const {firstAu,undatedAu}=drawKept("firstAu",()=>{const firstAu={},undatedAu={};
+    ruNow().forEach(u=>{const a=au(u);if(!a)return;u.reads.forEach(r=>{const e=String(r.end||"").slice(0,10);if(!e){undatedAu[a]=true;return;}if(!firstAu[a]||e<firstAu[a])firstAu[a]=e;});});
+    return {firstAu,undatedAu};});
   const byMonth={},byWeek={},byDay={},authors={},genres=new Set();
   reads.forEach(x=>{const m=x.end.slice(0,7),w=weekOf(x.end);
     (byMonth[m]=byMonth[m]||[]).push(x);byWeek[w]=(byWeek[w]||0)+1;byDay[x.end]=(byDay[x.end]||0)+1;
     const a=au(x.u);if(a)authors[a]=(authors[a]||0)+1;
     bgGenres(x.u).forEach(g=>{const k=bgLow(g);if(k)genres.add(k);});});
   const max=o=>Math.max(0,...Object.values(o));
-  const lc={};langUnits().forEach(([l])=>{lc[l]=(lc[l]||0)+1;});   /* a collection's books one by one */
-  const usualLang=Object.keys(lc).sort((a,b)=>lc[b]-lc[a])[0]||"";
+  const usualLang=drawKept("usualLang",()=>{const lc={};langUnits().forEach(([l])=>{lc[l]=(lc[l]||0)+1;});   /* a collection's books one by one */
+    return Object.keys(lc).sort((a,b)=>lc[b]-lc[a])[0]||"";});
   const safe=f=>x=>{try{return !!f(x);}catch(e){return false;}};
   return {y,from,to,reads,authors,genres,usualLang,
     monthsWith:new Set(Object.keys(byMonth)),weeksWith:new Set(Object.keys(byWeek)),
@@ -74381,8 +74469,8 @@ function yearBingoCard(){
   if(!s||s.y!==y){s=quests.yr.bingo={y,codes:ybDeal(y),from:quests.yr.had?y+"-01-01":questToday(),at:Date.now()};quests.yr.had=true;questSave();}
   return s;
 }
-function ybTicks(s,pool){
-  const c=ybCtx(s);
+function ybTicks(s,pool,ctx){
+  const c=ctx||ybCtx(s);
   return s.codes.map(code=>{
     if(code==="free")return {code,label:"Free",help:"The free square — it is always yours",free:true,ok:true,have:1,need:1,by:null};
     const f=(pool||YB_SQ).find(x=>x[0]===code);
@@ -75422,7 +75510,7 @@ function customFits(c,u){
   const r=c.rule||{},v=String(r.v||""),x=u.en||u.book,low=s=>String(s).toLowerCase();
   switch(r.k){
     case "genre":return (u.en?entGenresOf(u.book,u.en):(u.book.genres||[])).map(low).includes(low(v));
-    case "tag":return (u.en?entKeywordsOf(u.book,u.en):allKeywordsOf(u.book)).map(low).includes(low(v));
+    case "tag":return u.en?entHasTag(u.book,u.en,low(v)):(entHasTag(u.book,null,low(v))||(isColl(u.book)&&(u.book.entries||[]).some(e=>entHasTag(null,e,low(v)))));
     case "author":return low(u.en?entAuthorOf(u.book,u.en):(u.book.author||"")).includes(low(v));
     case "colour":return hueOf(u.en?hueStory(u.book,u.en):u.book)===v;
     case "length":{const pg=u.pages||0;return v==="short"?pg>0&&pg<200:v==="mid"?pg>=200&&pg<=400:pg>400;}
@@ -76899,14 +76987,20 @@ function petPages(){
 /* ---- THE PET'S PAGES, ONCE PER CHANGE ----
    Every tab's draw asked for them twice (the glow and the mood) and once a
    minute besides, each a walk of every reading on the shelf. Kept until a
-   book changes (its `modified`), the shelf's size changes, or the day turns. */
-let prsMemo={k:"",v:0};
+   book changes (its `modified`), the shelf's size changes, or the day turns:
+   an answer for each day asked about, since the week's goal, the long road and
+   the pet each ask from a day of their own and one memo between them was
+   always somebody else's. */
+let prsMemo={k:"",m:new Map()};
+/* the shelf's size and every book's `modified` added up: the newest alone stood still when a pull
+   brought in a change older than this device's own last one */
+const shelfStamp=()=>{let n=0;for(const b of books)n+=+(b&&b.modified)||0;return books.length+"|"+n;};
 function pagesReadSince(born){
   if(!born)return 0;
-  let mx=0;for(const b of books)if((b.modified||0)>mx)mx=b.modified||0;
-  const key=born+"|"+books.length+"|"+mx+"|"+todayStr();
-  if(prsMemo.k===key)return prsMemo.v;
-  const v=pagesReadSinceNow(born);prsMemo={k:key,v};return v;
+  const key=shelfStamp()+"|"+todayStr();
+  if(prsMemo.k!==key)prsMemo={k:key,m:new Map()};
+  if(!prsMemo.m.has(born))prsMemo.m.set(born,pagesReadSinceNow(born));
+  return prsMemo.m.get(born);
 }
 function pagesReadSinceNow(born){
   if(!born)return 0;
@@ -76931,6 +77025,13 @@ function pagesReadSinceNow(born){
   return n;
 }
 function petStage(p){let i=0;PET_STAGES.forEach(([n],j)=>{if(p>=n)i=j;});return i;}
+/* the finishes of the last days, kept the same way: the mood asks after every change and once a minute */
+let finMemo={k:"",v:0};
+function finsSince(from,to){
+  const k=from+"|"+to+"|"+shelfStamp();
+  if(finMemo.k!==k)finMemo={k,v:readsBetween(from,to).length};
+  return finMemo.v;
+}
 function petMood(){
   /* the clock hour, not the shelf's — shelfNow is shifted back by the "new
      day starts at" setting, which would move the night with it */
@@ -76938,7 +77039,7 @@ function petMood(){
   if(h>=23||h<6)return "asleep";
   const r=(streaks&&streaks.read)||{};
   const three=(()=>{try{const x=todaysTasks();return x.length&&x.every(k=>quests.daily.got.indexOf(k[0])>=0);}catch(e){return false;}})();
-  const fin=readsBetween(dayBack(t,2),t).length;
+  const fin=finsSince(dayBack(t,2),t);
   if(fin||three)return "happy";
   if(r.last===t)return "reading";
   if(!r.last||r.last<dayBack(t,2))return "asleep";
@@ -77602,7 +77703,7 @@ function pickRows(test){
 const AGAIN_SQ=new Set(["p500","p300","p200","series","opener","solo","tagged","oneword","longt","fav"]);
 const againSq=code=>{const i=code.indexOf(":"),k=i>0?code.slice(0,i):code;return (i>0?(k==="g"||k==="t"||k==="L"):AGAIN_SQ.has(code))?sqPick(code):null;};
 /* a square's own test, put to a book that has not been read yet */
-const sqPick=code=>{const s=bgSquare(code);return u=>!!s&&s.test(null,{u,r:{},end:questToday()});};
+const sqPick=code=>{const s=bgSquare(code),r={},end=questToday();return u=>!!s&&s.test(null,{u,r,end});};
 /* who wrote THIS book — a story's own author, or its collection's */
 const unitAuthor=u=>lowS(u.en?entAuthorOf(u.book,u.en):u.book.author);
 const byPagesAsc=a=>a.slice().sort((x,y)=>(x._pg||parseInt(x.pages)||9e9)-(y._pg||parseInt(y.pages)||9e9));
@@ -77780,7 +77881,7 @@ function fillWide(out,met,now){
   const cards=[["Year: ",yearBingoCard(),YB_SQ,FILL_YB],["Season: ",seasonCard(),SEA_SQ,FILL_SEA]];
   const e=evNow();if(e)cards.push([e.name+": ",evCard(e),EV_SQ,FILL_EV]);
   cards.forEach(([pre,s,pool,table])=>{try{const c=ybCtx(s);
-    ybTicks(s,pool).forEach(t=>{if(t.ok||t.free||!table[t.code])return;
+    ybTicks(s,pool,c).forEach(t=>{if(t.ok||t.free||!table[t.code])return;
       const m=table[t.code](c,x);if(!m)return;
       if(m.pick)out.push({pick:u=>m.pick(u,pre+t.label)});
       else out.push({label:pre+say(t.label,t.have,t.need),test:m});});}catch(er){}});
@@ -77836,8 +77937,8 @@ function doneUnits(){
   const out=[];
   books.forEach(b=>{if(!b)return;const ws=collWholes(b);
     if(!ws.length){if(!b.dnf&&statusOf(b)==="finished")out.push({book:b,en:null,pages:parseInt(b.pages)||0});return;}
-    let lens=null;
-    ws.forEach((en,i)=>{const v=volState(b,en);if(v.dnf||v.status!=="finished")return;
+    let lens=null;const split=collSplit(b);
+    ws.forEach((en,i)=>{const v=volState(b,en,split);if(v.dnf||v.status!=="finished")return;
       lens=lens||wholeLens(b,ws);out.push({book:b,en,pages:lens[i]||0});});});
   return out;
 }
@@ -107415,10 +107516,10 @@ function wldFics(w){
   for(const f of (w.fandoms||[]))for(const b of (m.get(String(f).toLowerCase())||[]))if(!seen.has(b.id)){seen.add(b.id);out.push(b);}
   return out;
 }
-function wldBooks(w){const by=new Map(books.map(b=>[b.id,b]));return (w.books||[]).map(id=>by.get(id)).filter(b=>b&&!b.apart);}
+function wldBooks(w){const by=booksById();return (w.books||[]).map(id=>by.get(id)).filter(b=>b&&!b.apart);}
 function wldSongs(w){
   const m=musicLoad();if(!m)return null;
-  const by=new Map(m.files.map(f=>[f.id,f]));
+  const by=drawKept("songsById",()=>new Map(m.files.map(f=>[f.id,f])));
   return (w.songs||[]).map(id=>by.get(id)).filter(f=>f&&!songOut(f.id));
 }
 /* what a world holds, counted once a draw */
