@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.9.1
+// @version      2026.12.9.2
 // @description  A 📚 button at claude.ai: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
@@ -93,7 +93,7 @@ function chatMark(app,here,get,sel,keep){
    │ it asks for, keeps and waits on is handed to it, so My Shelf's own checks │
    │ can run it on invented chats.                                             │
    └───────────────────────────────────────────────────────────────────────────┘ */
-var CHAT_TAG=/\s+([FOSH]\d+(?:\.\d+)?)((?:\s+[#(\[]?[A-Za-z]{0,3}\.?\d{1,4}[A-Za-z]?[)\]]?){0,2})\s*$/;
+var CHAT_TAG=/\s+([FOSH]\d+(?:\.\d+)?)((?:\s+[#(\[]?[A-Za-z]{0,3}\.?\d{1,4}[A-Za-z]?[)\]]?){0,2})\s*$|(?<!\b(?:[Rr]ank|[Cc]lass|[Gg]rade|[Tt]ier|[Pp]lan|[Pp]art|[Oo]f))\s+([FOSH])\s*$/;
 function chatMany(o){
   var D=o.doc||document,rows=[],find="",every=false,busy=false,stop=false,note="Reading your list of chats…",bad=[],SHOW=300,NEWER=6e5;
   var mk=function(tag,css,text){var e=D.createElement(tag);if(css)e.style.cssText=css;if(text!=null)e.textContent=text;return e;};
