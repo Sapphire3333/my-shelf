@@ -1101,12 +1101,13 @@ const SMOKE=`
   /* the phone's way in: the 📚 button's script carries the bookmark's own code, and must not drift from it */
   await check("📚 the chat button for a phone's Firefox carries the 🤖 bookmark's code word for word, and My Shelf marks itself for it",async()=>{
     const t=await (await fetch("chat.user.js",{cache:"no-store"})).text();
-    const a=t.indexOf("function chatMark("),b=t.indexOf("\\n(function(){",a);
+    const a=t.indexOf("function chatMark("),b=t.indexOf("\\n/* ┌─ 📚 MANY CHATS AT ONCE",a);
     must(a>0&&b>a,"no chatMark in chat.user.js");
     const norm=x=>String(x).replace(/\\s+/g," ").trim();
     must(norm(t.slice(a,b))===norm(chatMark.toString()),"chat.user.js's chatMark differs from index.html's: copy it across again");
     must(/@match +https:[/][/]claude[.]ai[/][*]/.test(t)&&/@connect +claude[.]ai/.test(t)&&t.indexOf("==/UserScript==")>0,"the script's header is wrong");
     must(document.querySelector('meta[name="my-shelf-app"]'),"index.html lacks the my-shelf-app marker");
+    must(t.split("var CHAT_TAG=")[1].split(";")[0]===AI_TAG.toString(),"chat.user.js's CHAT_TAG differs from index.html's AI_TAG: copy it across again");
     return "the copy matches, "+t.length.toLocaleString()+" characters; the page is marked";});
   /* a mix from one song, as YouTube makes one: your own songs only, from Last.fm, the artist, and genre and moods */
   await check("🔀 a mix from one song: Last.fm's alike ones you have, its artist's, its genre and moods; the ones you don't have kept apart",async()=>{
@@ -2345,6 +2346,54 @@ const SMOKE=`
     }finally{claudeAsk=keepAsk;bannerNote=bn;streaks=JSON.parse(keepS);SYNC.on=keepOn;const p=document.getElementById("fdAskPanel");if(p&&p.__close)p.__close();
       for(const k in fandoms)delete fandoms[k];Object.assign(fandoms,keepFd);HIST.undo.splice(0,HIST.undo.length,...keepU);HIST.redo=[];
       for(const id of list.map(x=>x.id).concat(made))await dbDel("books",id);}});});
+  /* 📚 the list of every chat, on invented chats: what stands ticked, one read failing, stopped; then what it sent, straight in */
+  await check("📚 many chats at once: the list ticks the stories My Shelf hasn't got and those with something new, reads them oldest first, waits and tries again when asked too fast, and names one it can't read; on My Shelf they go straight in, each a story of its own with its model and fandom, new chapters into a story already here, one with no chapter left out and named, in one ↶ and one note",async()=>{
+    const t=(await (await fetch("chat.user.js",{cache:"no-store"})).text()).split(String.fromCharCode(13)).join(""),src=t.slice(t.indexOf("var CHAT_TAG="),t.indexOf(String.fromCharCode(10)+"(function(){",t.indexOf("function chatMany(")));
+    const make=new Function(src+";return chatMany;")(),NL=String.fromCharCode(10),W=(n,w)=>Array.from({length:n},(_,i)=>w+i).join(" "),wait=ms=>new Promise(r=>setTimeout(r,ms)),de=document.documentElement;
+    const id=n=>n+"2345678-1234-1234-1234-123456789abc",day=d=>"2026-10-"+d+"T10:00:00Z";
+    const L=[["1","The Lantern Orchard F5.2","20"],["2","The Lantern Orchard O4.5","10"],["3","Dinner ideas","19"],["4","Kite Harbour F5.2","21"],["5","Salt Stair H4","05"],["6","Cat names F5","04"],["7","A lost chat F5","03"]].map(x=>({uuid:id(x[0]),name:x[1],updated_at:day(x[2])}));
+    const pauses=[],kept=[],order=[];let fast=1,ended=null;
+    const m=make({get:async u=>u==="/api/organizations"?[{uuid:"o0",capabilities:["api"]},{uuid:"o1",capabilities:["chat"]}]:u==="/api/organizations/o1/chat_conversations"?L:[],id:()=>"run1",
+      has:()=>({[id("4")]:Date.parse(day("15")),[id("5")]:Date.parse(day("05"))}),pause:async ms=>{pauses.push(ms);},closed:()=>{ended=true;},
+      read:async r=>{order.push(r.name);if(r.name.indexOf("A lost")===0)throw new Error("this chat wasn't found");if(r.name.indexOf("Cat")===0&&fast){fast=0;throw new Error("claude.ai answered 429");}return "p"+r.uuid[0];},
+      keep:async(r,p,run)=>{kept.push({r,p,run});}});
+    document.body.appendChild(m.el);let R1="",R2="";
+    const keepOn=SYNC.on,keepU=HIST.undo.slice(),keepS=JSON.stringify(streaks),keepV=view,bn=bannerNote,notes=[],made=[];
+    try{
+      await m.load();
+      const rows=()=>[...m.el.querySelectorAll("label")].map(l=>(l.querySelector("input").checked?"+":"-")+l.children[1].textContent+"/"+l.children[2].textContent);
+      R1=rows().join(" | ");
+      must(m.rows.filter(r=>r.on).map(r=>r.uuid[0]).join("")==="41267"&&rows().length===6&&/^[+]Kite Harbour F5.2[/]new since/.test(R1)&&R1.indexOf("-Salt Stair H4/✓ in My Shelf")>=0,"ticked: "+R1);
+      must(m.el.querySelector("[data-many-go]").textContent==="📚 Bring 5 to My Shelf","the button says "+m.el.querySelector("[data-many-go]").textContent);
+      [...m.el.querySelectorAll("button")].find(b=>b.textContent.indexOf("All chats")===0).click();must(rows().length===7,"all chats shows "+rows().length);
+      const f=m.el.querySelector("input[type=search]");f.value="orchard";f.dispatchEvent(new Event("input"));must(rows().length===2,"the box finds "+rows().length);f.value="";f.dispatchEvent(new Event("input"));
+      await m.bring();
+      must(order.join("|")==="A lost chat F5|A lost chat F5|A lost chat F5|Cat names F5|Cat names F5|The Lantern Orchard O4.5|The Lantern Orchard F5.2|Kite Harbour F5.2","read in the order "+order.join("|"));
+      must(kept.length===4&&kept.every(k=>k.run.id==="run1"&&k.run.n===5)&&pauses.includes(20000),"kept "+kept.length+", pauses "+pauses.join());
+      must(/4 kept for My Shelf/.test(m.note())&&/couldn't be read, and stay ticked: A lost chat F5/.test(m.note()),"it ends with: "+m.note());
+      m.shut();must(ended&&!document.querySelector("[data-my-shelf-many]"),"the list stays");
+      /* My Shelf's half */
+      const chat=(n,name,chs,w)=>({myShelfChat:1,v:2,here:"https://claude.ai/chat/"+id(n),name,all:2,chat_messages:chs.length?chs.flatMap(c=>[{sender:"human",text:"On with the story, to the wall "+c},{sender:"assistant",text:"# Chapter "+c+": The Wall"+NL+NL+W(400,w+c),created_at:day("0"+c)}]):[{sender:"human",text:"Names for a cat, please"},{sender:"assistant",text:"Here are three.",created_at:day("04")}]});
+      const pack=async o=>{const b=new Uint8Array(await new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());let x="";for(let i=0;i<b.length;i+=8192)x+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(x);};
+      const FD="The Lantern Realm - Ann Fixture",old=B("fx-mny1","The Lantern Orchard","",{kind:"ai",model:"F4",status:"finished",fandoms:[FD]}),kite=B("fx-mny2","Kite Harbour","",{kind:"ai",model:"F5.2",status:"reading",link:"https://claude.ai/chat/"+id("4"),chapters:chatToStory(chat("4","Kite Harbour F5.2",[1],"kite")).chapters});
+      SYNC.on=false;bannerNote=x=>{notes.push(String(x));};view="library";
+      R2=await onShelf([old,kite],async()=>{
+        const sent=[chat("6","Cat names F5",[],""),chat("2","The Lantern Orchard O4.5",[1,2],"ash"),chat("1","The Lantern Orchard F5.2",[1,2,3],"oak"),chat("4","Kite Harbour F5.2",[1,2],"kite")],items=[];
+        for(let i=0;i<sent.length;i++)items.push({id:"many"+i,here:sent[i].here,at:1,chat:await pack(sent[i]),many:"run1",of:4,quotes:[]});
+        const steps=HIST.undo.length;
+        /* a few at a time, as the script hands them over */
+        for(const part of [items.slice(0,2),items.slice(2)]){de.setAttribute("data-my-shelf-inbox",JSON.stringify(part));for(let i=0;i<60&&!de.getAttribute("data-my-shelf-took");i++)await wait(50);
+          must(de.getAttribute("data-my-shelf-took")===part.map(x=>x.id).join(),"took "+de.getAttribute("data-my-shelf-took"));de.removeAttribute("data-my-shelf-took");de.removeAttribute("data-my-shelf-inbox");}
+        for(let i=0;i<40&&!notes.length;i++)await wait(50);
+        const ais=books.filter(b=>kindOf(b)==="ai");ais.forEach(b=>{if(b.id.indexOf("fx-")!==0)made.push(b.id);});
+        must(!document.querySelector("#chatCard")&&ais.map(b=>aiLab(b)+"/"+(b.chapters||[]).length+"/"+fdHas(b).join()).sort().join(" | ")===["Kite Harbour F5.2/2/","The Lantern Orchard F4/0/"+FD,"The Lantern Orchard F5.2/3/"+FD,"The Lantern Orchard O4.5/2/"+FD].join(" | "),"on the shelf: "+ais.map(b=>aiLab(b)+"/"+(b.chapters||[]).length+"/"+fdHas(b).join()).join(" | "));
+        must(HIST.undo.length===steps+1&&HIST.undo[steps].items.length===3,"undo steps "+(HIST.undo.length-steps));
+        must(notes.length===1&&/2 new stories: .*, all filed under a fandom; new chapters in “Kite Harbour F5.2”; left out, with no chapter in it: “Cat names F5”[.] ↶ takes them all back/.test(notes[0]),"the note: "+notes.join(" || "));
+        const h=JSON.parse(de.getAttribute("data-my-shelf-chats"));must(Object.keys(h).length===3&&h[id("1")]===Date.parse(day("03")),"what it says it holds: "+JSON.stringify(h));
+        return notes[0];});
+      return R1+"; then "+R2;
+    }finally{SYNC.on=keepOn;bannerNote=bn;streaks=JSON.parse(keepS);view=keepV;if(m.el.parentNode)m.el.remove();["inbox","took"].forEach(k=>de.removeAttribute("data-my-shelf-"+k));CHIN.say="";Object.keys(CHRUN).forEach(k=>{clearTimeout(CHRUN[k].t);delete CHRUN[k];});
+      HIST.undo.splice(0,HIST.undo.length,...keepU);HIST.redo=[];for(const x of made.concat(["fx-mny1","fx-mny2"]))await dbDel("books",x);chatHasSay();}});
   /* 🧵 START A NEW CHAT: a stand-in story with a fandom notebook, its own notebook, Claude's reading,
      seven chapters of three long paragraphs and a last line, and a paragraph longer than the most */
   await check("🧵 a new chat's first message: the notebooks, the story so far, the chapters' length and how the last chapter ended",async()=>{
