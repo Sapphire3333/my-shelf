@@ -4,7 +4,7 @@
 // waiting for tomorrow's backup in Drive. It changes nothing but the time it was
 // last opened, and nothing can be written through it.
 //
-// To set it up (once), from ⚙ Settings → How it works → 🚪 A door for Claude,
+// To set it up (once), from ⚙ Settings → 🔑 Keys and services → 🚪 A door for Claude,
 // which shows these steps with the text to copy:
 //
 //   1. Supabase → SQL Editor → New query: paste what the card shows, Run.
@@ -106,7 +106,7 @@ Deno.serve(async (req) => {
   try {
     if (ask === "ping") return say(200, { ok: true, version: FN_VERSION });
     const user = await whoseKey(String(req.headers.get("x-door-key") || q.get("k") || "").trim());
-    if (!user) return say(401, { error: "no door opens with that key: make the key again in My Shelf (⚙ Settings → How it works)" });
+    if (!user) return say(401, { error: "no door opens with that key: make the key again in My Shelf (⚙ Settings → 🔑 Keys and services)" });
     const uid = "user_id=eq." + user;
 
     if (ask === "count") {

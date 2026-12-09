@@ -55,6 +55,12 @@ and search the map before searching the file.
   (`nogo:1`). A new place gets a line in JUMP_CARDS with its road; a control
   that moves gets a line in JUMP_MOVED, so 🔎 Jump says it moved
   (EVERY PLACE HAS A NAME, AND SAYS ITS ROAD).
+- Every change reaches the guide behind ? in the same commit: a thing added
+  gets its page, a thing changed, moved or renamed gets its words put right and
+  its pictures retaken (the guide-pictures skill), a thing removed loses its
+  page. The What's new entry names the pages (`guide`) or says why none needed
+  it (`noguide`), and the smoke refuses one that does neither
+  (EVERY CHANGE REACHES THE GUIDE).
 - Whatever is built for books is built for stories too, from the first build.
 - A commit on main that GitHub's main has moved past is refused by the
   pre-commit hook: run `git merge origin/main`, then commit.
