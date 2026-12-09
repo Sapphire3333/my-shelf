@@ -138,3 +138,15 @@ drop policy if exists "nudge own" on public.nudge;
 drop policy if exists "nudge devices own" on public.nudge_devices;
 create policy "nudge own" on public.nudge for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "nudge devices own" on public.nudge_devices for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- A door for Claude (door-function.ts): read only, opened by a key the app makes
+-- and shows once. This table keeps the key's SHA-256, never the key, one row per
+-- account, so making the key again shuts the old one. The same lines are shown
+-- by Settings -> How it works -> A door for Claude (DOOR_TABLES in index.html).
+create table if not exists public.door (
+  user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  key_hash text not null, made bigint not null default 0, used_at bigint not null default 0
+);
+alter table public.door enable row level security;
+drop policy if exists "door own" on public.door;
+create policy "door own" on public.door for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

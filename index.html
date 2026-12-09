@@ -13472,6 +13472,7 @@ const JUMP_CARDS=[
   ["el:overview:#secReading","📖 Reading now","reading now current"],
   ["el:overview:#secNext","📅 When the next one comes out","next release date sequel"],
   ["el:settings:#stoCard","☁ What the cloud sends","cloud sync storage sends"],
+  ["el:settings:#secDoor","🚪 A door for Claude","door claude chat key cloud read diary connector"],
   ["set:devices:#setCopies","☁ My copies: did it get there?","copies devices phone computer firefox chrome sync sent waiting arrived reached","⚙ Settings → ☁ Devices and Drive"],
 ];
 const JUMP_TAB_WORDS={overview:"home start",library:"shelf books list",challenges:"games quests",ach:"medals achievements badges",
@@ -20396,6 +20397,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-09.6",go:["el:settings:#secDoor"],lines:["<b>🚪 A door for Claude.</b> ⚙ Settings → How it works has a new card. Once its three steps are done in Supabase, 🔑 Make the key gives an address that lets a Claude chat on your computer read your shelf and the app's diary as your cloud holds them now, instead of yesterday's backup. It only reads: nothing can be changed or added through it. The address is shown once and kept nowhere in the app; making the key again shuts the old one, and Close the door shuts it altogether. The card says when Claude last came through."]},
   {v:"2026-12-09.5",go:["guide:map:rd"],lines:["<b>🔑 Name the murderer, and the book's own answer.</b> With 🧩 on, the strip under a PDF's marked grid has 🔑. It opens a row: write who did it and press Check. The app reads the case's answer page at the back of the book and says only right or wrong, so a wrong guess gives nothing away; a first name or the person's letter will do. A right answer pays XP like a game won, once, and the row counts how many of the book's cases you have solved. 🔑 Solution lays the book's own answer over the page, blurred until you press and hold it."]},
   {v:"2026-12-09.4",go:["guide:map:rd"],lines:["<b>✏️ A pen for puzzles, 🧩 on a book's pictures, and links that work.</b> With 🧩 on, its strip now starts with ▦ Squares and ✏️ Pen. The pen draws on the page with a finger, a stylus or the mouse. One touch draws at a time, a touch the size of a hand draws nothing, and two fingers still scroll and zoom. ↶ takes back a line, and 🧽 rubs out the page's lines but never its squares.","🧩 is in an EPUB's foot bar too, when the book has pictures: the squares and the pen go on its pictures, and stay drawn when 🧩 is off.","And the links inside an EPUB work now: tap “go to 25” in a book you play, or a footnote's number, and you are there, with ↩ Back to return. A book from your Drive gets its links the next time you open it online; a file you gave the app yourself needs giving again."]},
   {v:"2026-12-09.3",go:["guide:map:rd"],lines:["<b>🧩 Easier marking: the clues, a check, the book's own steps.</b> With 🧩 on, the strip under a marked grid has three new buttons. 📄 Clues brings the page before the plan up over it, and a tap puts it away. ✓ Check reads the book's own answer page and says how many of your sure squares are right; press it again and the wrong ones get a red ring. 💡 gives the answer page's next numbered step, blurred until you hold it, one step a press. And a sure square now crosses out the rest of its row and column with a faint ✗ by itself, and each name you have placed gets a ✓."]},
@@ -44628,6 +44630,97 @@ document.addEventListener("click",async e=>{
     else nudgeSay=(await nudgeCheck()).join("<br>");
   }catch(x){nudgeSay=(go==="check"?"Not yet: ":"That didn't work: ")+esc((x&&x.message)||"no answer")+".";}
   nudgeBusy="";nudgeDraw();
+});
+/* ┌─ 🚪 A DOOR FOR CLAUDE ──────────────────────────────────────────────────────┐
+   │ door-function.ts, in Supabase like the nudge, lets a Claude chat on this    │
+   │ computer read the shelf as the cloud holds it now, and the app's diary      │
+   │ pages (faults, slow presses, 🐞 notes), instead of the day-old Drive        │
+   │ backup. It only reads; the one thing it writes is when it was last opened.  │
+   │ Its key is 32 random bytes made here (doorMake) and shown once as the       │
+   │ door's address; public.door keeps only the key's SHA-256 (doorHash), one    │
+   │ row per account under the same row rules as everything else, so making    │
+   │ the key again shuts the old address and Close the door (doorClose) shuts    │
+   │ them all. The card in ⚙ Settings → How it works gives the three steps with  │
+   │ the SQL (DOOR_TABLES, also in schema.sql) and the file to copy, and Check  │
+   │ it names the first step not yet done (doorCheck).                           │
+   └──────────────────────────────────────────────────────────────────────────────┘ */
+const DOOR_TABLES=`create table if not exists public.door (
+  user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  key_hash text not null, made bigint not null default 0, used_at bigint not null default 0
+);
+alter table public.door enable row level security;
+drop policy if exists "door own" on public.door;
+create policy "door own" on public.door for all using (auth.uid() = user_id) with check (auth.uid() = user_id);`;
+const doorBase=()=>String(CFG.url||"").replace(/\/+$/,"")+"/functions/v1/door";
+async function doorHash(key){
+  const d=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(key))));
+  return Array.from(d,b=>b.toString(16).padStart(2,"0")).join("");
+}
+const doorWhy=er=>{const m=String(er&&er.message||er||"");return /door|relation|schema cache|PGRST205|42P01/i.test(m)?"the door's table isn't there yet: step 1":m||"Supabase said no";};
+async function doorMake(){
+  if(!SYNC.supa||!SYNC.user)throw new Error("sign in first");
+  const key=nudgeUnB64(crypto.getRandomValues(new Uint8Array(32)));
+  const {error}=await SYNC.supa.from("door").upsert({user_id:SYNC.user.id,key_hash:await doorHash(key),made:Date.now(),used_at:0},{onConflict:"user_id"});
+  if(error)throw new Error(doorWhy(error));
+  return doorBase()+"?k="+key;
+}
+async function doorClose(){
+  const {error}=await SYNC.supa.from("door").delete().eq("user_id",SYNC.user.id);
+  if(error)throw new Error(doorWhy(error));
+}
+/* every step in order, stopping at the first it can name */
+async function doorCheck(){
+  let r;try{r=await fetch(doorBase()+"?ask=ping",{cache:"no-store"});}catch(e){throw new Error("Supabase could not be reached");}
+  let j=null;try{j=await r.json();}catch(e){}
+  if(r.status===404&&!(j&&j.ok))throw new Error("the door function isn't in Supabase yet: step 2");
+  if(r.status===401)throw new Error('the function is there, but step 3\'s switch is still on: turn off "Verify JWT with legacy secret" (or "Enforce JWT verification") and save');
+  if(!j||!j.ok)throw new Error("the function answered "+r.status+": "+((j&&j.error)||"nothing readable"));
+  const {data,error}=await SYNC.supa.from("door").select("made,used_at").eq("user_id",SYNC.user.id);
+  if(error)throw new Error(doorWhy(error));
+  settings.doorReady=true;saveSettings();
+  const row=data&&data[0];
+  return ["✓ The function answers, and its table is there.",
+    !row?"No key yet: press Make the key.":`The key was made ${nudgeAgo(row.made)}. ${row.used_at?`Claude last came through ${nudgeAgo(row.used_at)}.`:"Claude hasn't come through yet."}`];
+}
+let doorBusy="",doorSay="",doorAddr="",doorArm=0;
+function doorInner(){
+  const can=!!(SYNC.supa&&SYNC.user),ready=settings.doorReady===true;
+  const steps=can&&!ready?`<div class="snap" style="display:block;margin:0 0 10px"><b>Three steps, once</b>
+    <div class="hint" style="margin:6px 0 4px"><b>1.</b> In Supabase, open <b>SQL Editor</b>, press New query, paste this and press Run.</div>
+    <pre class="sgtext" style="max-height:110px;margin:0 0 6px">${esc(DOOR_TABLES)}</pre><button class="btn smallbtn" data-drcopy="sql">📋 Copy the SQL</button>
+    <div class="hint" style="margin:10px 0 4px"><b>2.</b> Open <b>Edge Functions</b>, press Deploy a new function, then Via Editor. Name it exactly <b>door</b>. Delete the sample code, paste this in and press Deploy.</div>
+    <button class="btn smallbtn" data-drcopy="fn">📋 Copy the function</button>
+    <div class="hint" style="margin:10px 0 4px"><b>3.</b> Open the function, then its <b>Details</b>. Turn off <b>Verify JWT with legacy secret</b> and press Save changes: the chat brings the door's own key instead of a sign-in. Some screens call it Enforce JWT verification. Then come back and press Check it.</div></div>`:"";
+  return `${can?"":`<div class="hint" style="margin:0 0 10px"><b>Sign in first.</b> The door is in your Supabase account.</div>`}${steps}
+    <div class="hint" style="margin:0 0 8px">A Claude chat on your computer reads your shelf and the app's diary through it, as your cloud holds them now, not as yesterday's backup did. It only reads: nothing can be changed or added through it. Whoever has the address can read your shelf, so give it to Claude alone. Making the key again shuts the old address.</div>
+    ${doorAddr?`<div class="hrow2" style="gap:6px;flex-wrap:wrap;margin:0 0 8px"><input class="field" id="drAddr" readonly value="${esc(doorAddr)}" style="flex:1 1 260px;min-width:0" aria-label="The door's address"><button class="btn smallbtn pri" data-drcopy="addr">📋 Copy the address</button></div>
+      <div class="hint" style="margin:0 0 8px">Paste it to Claude in a chat on your computer. It is shown this once and kept nowhere in the app.</div>`:""}
+    <div class="hrow2" style="gap:6px;flex-wrap:wrap"><button class="btn pri" data-drgo="make"${doorBusy||!can||!ready?" disabled":""}>🔑 Make the key</button><button class="btn" data-drgo="check"${doorBusy||!can?" disabled":""}>Check it</button><button class="btn" data-drgo="close"${doorBusy||!can||!ready?" disabled":""}>Close the door</button></div>
+    <div class="hint" style="margin:6px 0 0;overflow-wrap:anywhere" id="drSay">${doorBusy?esc(doorBusy):doorSay}</div>`;
+}
+function doorDraw(){const box=q("#drCard");if(box)box.innerHTML=doorInner();}
+function doorCardHtml(){
+  return `<div class="sec" data-stab="how" id="secDoor"><div class="heading"><h2 class="serif">🚪 A door for Claude</h2></div><div class="hcard" id="drCard">${doorInner()}</div></div>`;
+}
+document.addEventListener("click",async e=>{
+  const t=e.target.closest&&e.target.closest("[data-drcopy],[data-drgo]");if(!t)return;
+  if(t.dataset.drcopy){const k=t.dataset.drcopy;
+    try{const text=k==="fn"?await (await fetch("door-function.ts",{cache:"no-store"})).text():k==="addr"?doorAddr:DOOR_TABLES;
+      if(k==="fn"&&!/Deno\.serve/.test(text))throw new Error("not the file");
+      await navigator.clipboard.writeText(text);t.textContent="Copied";}
+    catch(x){t.textContent=k==="fn"?"Couldn't copy: it's door-function.ts on GitHub":"Select it above";}
+    return;}
+  const go=t.dataset.drgo;
+  /* a second press closes it: a browser told to stop asking would answer a confirm() with no, and the button would do nothing */
+  if(go==="close"&&doorArm<Date.now()){doorArm=Date.now()+5000;doorSay="Press Close the door again to shut it: no address will open it until you make the key again.";doorDraw();return;}
+  doorArm=0;
+  doorBusy={make:"Making the key…",check:"Checking…",close:"Closing…"}[go];doorSay="";doorDraw();
+  try{
+    if(go==="make"){doorAddr=await doorMake();doorSay="✓ The key is made, and any address made before it no longer opens the door.";}
+    else if(go==="close"){await doorClose();doorAddr="";doorSay="The door is shut: no address opens it. Make the key to open it again.";}
+    else doorSay=(await doorCheck()).join("<br>");
+  }catch(x){doorSay=(go==="check"?"Not yet: ":"That didn't work: ")+esc((x&&x.message)||"no answer")+".";}
+  doorBusy="";doorDraw();
 });
 function plateCardHtml(){
   return `<div class="sec" data-stab="how" id="secPlateName"><div class="heading"><h2 class="serif">📜 Your bookplates</h2></div><div class="hcard">
@@ -79932,6 +80025,7 @@ function renderSettings(){
       </div>
     </div>
     ${nudgeCardHtml()}
+    ${doorCardHtml()}
     <div class="sec" id="setOwlSay">
       <div class="heading"><h2 class="serif">🦉 How often it speaks</h2></div>
       <div class="hcard">
