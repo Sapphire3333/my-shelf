@@ -5409,6 +5409,120 @@ const SMOKE=`
       return "4 people placed off the labels, 3 steps in order; 1 of 4, then 1 ringed, gone after a change; step 2 covered until held; 10 faint ✗, ✓ on A and B; the clues over the plan and away";
     });}
     finally{rdState=keepS;host.remove();await dbDel("books","fx-bpzc");}});
+  /* an EPUB's own links were dropped with every id, so "go to 3" in a book you play did nothing:
+     see A BOOK'S OWN LINKS. An invented book: a link in its file, one into the next file, a
+     footnote, a link to a file's start, one to a place that isn't there and one out of the book */
+  await check("🔗 a book's own links: kept when an EPUB is made ready, only the places they go to keep an id, a link to nowhere or out of the book is words; a tap jumps there with ↩ Back; a copy saved as an EPUB points into its own file; a Drive copy made before is made again once, and kept as it was when offline",async()=>{
+    const enc=new TextEncoder(),pg=(t,b)=>'<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>'+t+'</title></head><body>'+b+'</body></html>';
+    let one="<h1 id='s1'>Section 1</h1><p>You stand at a fork. To go left, <a href='#s3'>go to 3</a>. To go right, <a href='two.xhtml#s2'>go to 2</a>.<a href='notes.xhtml#n1'><sup>1</sup></a></p>";
+    for(let i=0;i<30;i++)one+="<p>A stand-in paragraph long enough to fill the screen and push the next section well down the page, so that going there is a jump.</p>";
+    one+="<h1 id='s3'>Section 3</h1><p>The left road ends at a well. <a href='#gone'>A link to nowhere</a> and <a href='https://example.com/'>a link out</a>.</p>";
+    for(let i=0;i<30;i++)one+="<p>More of the left road, so that Section 3 can stand at the top of the screen.</p>";
+    const two="<p><span id='s2'></span>Section 2, the right road.</p><p>Back to <a href='one.xhtml'>the start</a>.</p>";
+    const notes="<aside id='n1'><p>1. A footnote: the lantern was never lit.</p></aside>";
+    const opf='<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest><item id="a" href="one.xhtml" media-type="application/xhtml+xml"/><item id="b" href="two.xhtml" media-type="application/xhtml+xml"/><item id="c" href="notes.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/><itemref idref="c"/></spine></package>';
+    const zip=zipStore([{name:"mimetype",data:enc.encode("application/epub+zip")},{name:"META-INF/container.xml",data:enc.encode('<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>')},
+      {name:"OEBPS/content.opf",data:enc.encode(opf)},{name:"OEBPS/one.xhtml",data:enc.encode(pg("One",one))},{name:"OEBPS/two.xhtml",data:enc.encode(pg("Two",two))},{name:"OEBPS/notes.xhtml",data:enc.encode(pg("Notes",notes))}],"application/epub+zip");
+    const html=cleanHtml(await rdFromEpub(await zip.arrayBuffer())),d=document.createElement("div");d.innerHTML=html;
+    const links=[...d.querySelectorAll("a.rdlnk")],ids=[...d.querySelectorAll("[id]")].map(e=>e.id);
+    must(links.map(a=>a.textContent).join("|")==="go to 3|go to 2|1|the start","the links kept: "+links.map(a=>a.textContent).join("|"));
+    must(links.every(a=>ids.includes(a.getAttribute("href").slice(1))),"a link goes to no place in the book");
+    must(ids.length===4&&!d.querySelector("a:not(.rdlnk)")&&d.textContent.includes("A link to nowhere and a link out"),"ids "+ids.length+" (4 places), or a dead link or one out of the book is still a link");
+    /* saved as an EPUB, every link points into the file its place landed in */
+    const saved=zipIndex(await epubOf(html,"A Book You Play","Ann Fixture").arrayBuffer());let pointed=0,bad=0;
+    for(const [n,e] of saved){if(!/^OEBPS[/]ch/.test(n))continue;const t=await zipText(e);
+      for(const m of t.matchAll(/href="(ch[0-9]+[.]xhtml)#([^"]+)"/g)){const f=saved.get("OEBPS/"+m[1]);if(f&&(await zipText(f)).includes('id="'+m[2]+'"'))pointed++;else bad++;}}
+    must(pointed===4&&!bad,"the saved EPUB's links: "+pointed+" into their file, "+bad+" not");
+    /* in the reader: a tap goes there, ↩ Back returns */
+    const keepLoad=rdLoad,keepM=settings.rdModeAll,keepDl=window.drvDownload;
+    const bk=B("fx-lnk","A Book You Play","Ann Fixture",{readFile:{name:"play.epub",words:900,at:1}});
+    try{return await onShelf([bk],async()=>{
+      rdLoad=async()=>html;settings.rdModeAll="scroll";
+      await openReader("fx-lnk");for(let i=0;i<60&&!(rdState&&rdState.map);i++)await wait(50);
+      const s=rdState,v=rdView();must(s&&v,"the reader didn't open the stand-in book");
+      const go3=[...document.querySelectorAll("#rdText a.rdlnk")].find(a=>a.textContent==="go to 3"),to=document.getElementById(go3.getAttribute("href").slice(1));
+      const top0=v.scrollTop,hash0=location.hash;go3.click();for(let i=0;i<10;i++)await wait(30);
+      const at=to.getBoundingClientRect().top-v.getBoundingClientRect().top;
+      must(at>=-2&&at<60&&v.scrollTop>top0,"the tap didn't bring Section 3 to the top: "+Math.round(at)+" px down");
+      must(s.backTo&&!document.querySelector("#rdJumpBack").hidden&&location.hash===hash0,"no ↩ Back, or the address changed");
+      rdBars(s,true);document.querySelector("#rdJumpBack").click();for(let i=0;i<6;i++)await wait(30);
+      must(Math.abs(v.scrollTop-top0)<3,"↩ Back went to "+v.scrollTop+", not "+top0);
+      closeReader(true);
+      /* a Drive copy made before links were kept: made again once, then kept; offline, the old copy */
+      const df={id:"fx-lnkdf",name:"A Book You Play.epub",size:zip.size,mime:"application/epub+zip"},k=drvKey("fx-lnk");let asked=0;
+      await dbPut("images",{key:k,data:"data:text/html;base64,"+rdB64("<p>The copy made before links were kept.</p>"),v:df.id,keep:true});
+      window.drvDownload=async()=>{asked++;return zip;};
+      const keep={still:()=>true,reading:()=>true};
+      const h1=await drvHtml("fx-lnk",df,{},keep),r1=await dbGet("images",k);
+      must(asked===1&&h1.includes("rdlnk")&&r1.lk===1&&r1.keep===true,"the old copy wasn't made again with its links, or lost its 📌: asked "+asked+", lk "+r1.lk+", keep "+r1.keep);
+      await drvHtml("fx-lnk",df,{},keep);must(asked===1,"a copy with its links was made again");
+      await dbPut("images",{key:k,data:"data:text/html;base64,"+rdB64("<p>The copy made before links were kept.</p>"),v:df.id});
+      window.drvDownload=async()=>{throw new Error("offline");};
+      const h3=await drvHtml("fx-lnk",df,{},keep);must(h3.includes("made before links"),"offline, the copy kept wasn't read");
+      return links.length+" links, "+ids.length+" places; the tap landed "+Math.round(at)+" px from the top and ↩ Back returned; the saved EPUB's "+pointed+" links in their file; a Drive copy made again once, 📌 kept, the old one offline";});}
+    finally{if(rdState)closeReader(true);rdLoad=keepLoad;settings.rdModeAll=keepM;window.drvDownload=keepDl;rdCache.delete("fx-lnk");rdCacheDrv.delete("fx-lnk");
+      try{await dbDel("images",drvKey("fx-lnk"));}catch(e){}await dbDel("books","fx-lnk");}});
+  /* 🧩 reached a PDF's pages only; an EPUB's puzzles are its pictures. And the pen, for a puzzle
+     drawn on: see ✏️ THE PEN, AND 🧩 ON A BOOK'S PICTURES */
+  await check("✏️ 🧩 on an EPUB's pictures and the pen: offered with three pictures, not two; each picture framed at its own size; the grid found in the picture, names from the words before it; marks kept by picture and adding no words to the book; the pen draws one line, two fingers scroll and draw nothing, a hand-sized touch draws nothing and says so, the right button draws nothing; ↶ and 🧽 take lines only; drawn again with 🧩 off",async()=>{
+    const cv=document.createElement("canvas");cv.width=300;cv.height=300;const x=cv.getContext("2d");
+    x.fillStyle="#fff";x.fillRect(0,0,300,300);x.strokeStyle="#000";x.lineWidth=3;
+    for(let i=0;i<=5;i++){x.beginPath();x.moveTo(30,30+i*48);x.lineTo(270,30+i*48);x.stroke();x.beginPath();x.moveTo(30+i*48,30);x.lineTo(30+i*48,270);x.stroke();}
+    const pic="<p><img src='"+cv.toDataURL("image/png")+"' alt='a plan'></p>",fill="<p>A stand-in paragraph for the reader, long enough to wrap and to put the next picture further down the page.</p>".repeat(8);
+    const html="<h2>Case One</h2><p>Ann Bo Cy Dee Eve were at the inn that night.</p>"+pic+fill+"<p>Ann Bo Cy Dee Eve again, for the second plan.</p>"+pic+fill+pic+fill;
+    const keepLoad=rdLoad,keepM=settings.rdModeAll,keepT=settings.bpzTool;
+    const bk=B("fx-pzp","A Book of Puzzles","Ann Fixture",{readFile:{name:"puzzles.epub",words:900,at:1}}),two=B("fx-pzp2","Two Pictures","Ann Fixture",{readFile:{name:"two.epub",words:900,at:1}});
+    const open=async id=>{if(rdState)closeReader(true);await openReader(id);for(let i=0;i<60&&!(rdState&&rdState.map);i++)await wait(50);
+      for(let i=0;i<60&&![...document.querySelectorAll("#rdText img")].every(im=>im.complete&&im.naturalWidth);i++)await wait(30);return rdState;};
+    const P=(type,el,o)=>el.dispatchEvent(new PointerEvent(type,Object.assign({bubbles:true,cancelable:true,isPrimary:true,button:0,buttons:1},o)));
+    try{return await onShelf([bk,two],async()=>{
+      settings.rdModeAll="scroll";settings.bpzTool="sq";
+      rdLoad=async id=>id==="fx-pzp2"?"<p>Only two.</p>"+pic+fill+pic:html;
+      await open("fx-pzp2");must(!document.querySelector("#rdBpz"),"🧩 offered in a book with two pictures");
+      let s=await open("fx-pzp");const v=rdView();must(document.querySelector("#rdBpz"),"🧩 not offered in a book with three pictures");
+      const letters0=rdBlocks(s).total,ims=[...document.querySelectorAll("#rdText img")],r0=ims[1].getBoundingClientRect();
+      document.querySelector("#rdBpz").click();
+      const wraps=[...document.querySelectorAll("#rdText .bpzpic")],r1=ims[1].getBoundingClientRect(),rw=wraps[1].getBoundingClientRect();
+      must(wraps.length===3&&Math.round(r1.width)===Math.round(r0.width)&&Math.round(r1.height)===Math.round(r0.height)&&Math.round(rw.width)===Math.round(r1.width)&&Math.round(rw.height)===Math.round(r1.height),"the pictures' frames: "+wraps.length+", "+Math.round(r0.width)+" wide became "+Math.round(r1.width)+", the frame "+Math.round(rw.width));
+      v.scrollTop+=rw.top-v.getBoundingClientRect().top-20;rdShow();
+      must(bpzShown(s)[0]==="i1","the picture on screen: "+bpzShown(s).join());
+      await bpzDo(s,"frame");const F=s.bpz.frame,near=(a,b)=>Math.abs(a-b)<0.03;
+      must(F&&F.p==="i1"&&F.c===5&&near(F.x,0.1)&&near(F.y,0.1)&&near(F.w,0.8),"the frame isn't on the picture's grid of five: "+JSON.stringify(F));
+      await bpzDo(s,"use");wraps[1].querySelector("[data-bpzsq='0:2:2']").click();
+      must(books[0].bpz&&books[0].bpz.i1&&books[0].bpz.i1.m["0:2:2"]==="x","the mark isn't kept by picture: "+JSON.stringify(books[0].bpz));
+      s.blocks=null;must(rdBlocks(s).total===letters0,"the squares added words to the book: "+letters0+" letters became "+rdBlocks(s).total);
+      /* the pen */
+      await bpzDo(s,"pen");const ink=()=>wraps[1].querySelector(".bpzink"),lines=()=>((books[0].bpz.i1||{}).k||[]).length;
+      must(document.querySelectorAll("#rdText .bpzpenon .bpzink").length===3&&getComputedStyle(ink()).pointerEvents==="auto","the pen has nothing to draw on");
+      let b=ink().getBoundingClientRect();const X=f=>b.left+b.width*f,Y=f=>b.top+b.height*f;
+      P("pointerdown",ink(),{pointerId:31,pointerType:"mouse",clientX:X(0.2),clientY:Y(0.2)});
+      for(let i=1;i<=6;i++)P("pointermove",ink(),{pointerId:31,pointerType:"mouse",clientX:X(0.2+i*0.08),clientY:Y(0.2+i*0.05)});
+      P("pointerup",ink(),{pointerId:31,pointerType:"mouse",clientX:X(0.68),clientY:Y(0.5),buttons:0});
+      must(lines()===1&&books[0].bpz.i1.k[0].length===14&&ink().querySelectorAll("path").length===1,"one line of 7 points: "+JSON.stringify(books[0].bpz.i1.k));
+      P("pointerdown",ink(),{pointerId:32,pointerType:"mouse",button:2,buttons:2,clientX:X(0.5),clientY:Y(0.5)});P("pointermove",ink(),{pointerId:32,pointerType:"mouse",buttons:2,clientX:X(0.7),clientY:Y(0.7)});P("pointerup",ink(),{pointerId:32,pointerType:"mouse",button:2,buttons:0,clientX:X(0.7),clientY:Y(0.7)});
+      must(lines()===1,"the right button drew");
+      /* two fingers at once: no line, the view moves with them */
+      const top0=v.scrollTop;
+      P("pointerdown",ink(),{pointerId:41,pointerType:"touch",width:12,height:12,clientX:X(0.4),clientY:Y(0.6)});
+      P("pointerdown",ink(),{pointerId:42,pointerType:"touch",width:12,height:12,isPrimary:false,clientX:X(0.6),clientY:Y(0.6)});
+      for(let i=1;i<=4;i++){P("pointermove",ink(),{pointerId:41,pointerType:"touch",width:12,height:12,clientX:X(0.4),clientY:Y(0.6)-i*10});P("pointermove",ink(),{pointerId:42,pointerType:"touch",width:12,height:12,isPrimary:false,clientX:X(0.6),clientY:Y(0.6)-i*10});}
+      P("pointerup",ink(),{pointerId:41,pointerType:"touch",buttons:0,clientX:X(0.4),clientY:Y(0.5)});P("pointerup",ink(),{pointerId:42,pointerType:"touch",buttons:0,isPrimary:false,clientX:X(0.6),clientY:Y(0.5)});
+      must(lines()===1&&Math.round(v.scrollTop-top0)===40,"two fingers: "+lines()+" lines, the view moved "+Math.round(v.scrollTop-top0)+" px");
+      b=ink().getBoundingClientRect();
+      P("pointerdown",ink(),{pointerId:51,pointerType:"touch",width:90,height:80,clientX:X(0.5),clientY:Y(0.5)});P("pointermove",ink(),{pointerId:51,pointerType:"touch",width:90,height:80,clientX:X(0.7),clientY:Y(0.5)});P("pointerup",ink(),{pointerId:51,pointerType:"touch",buttons:0,clientX:X(0.7),clientY:Y(0.5)});
+      const said=(document.querySelector("#rdBpzBar .bpznote")||{}).textContent||"";
+      must(lines()===1&&said.indexOf("hand")>0,"a hand-sized touch drew, or nothing said so: "+lines()+", "+said);
+      await bpzDo(s,"undo");must(lines()===0&&books[0].bpz.i1.m["0:2:2"]==="x","↶ didn't take back the line only");
+      P("pointerdown",ink(),{pointerId:61,pointerType:"touch",width:8,height:8,clientX:X(0.3),clientY:Y(0.3)});P("pointermove",ink(),{pointerId:61,pointerType:"touch",width:8,height:8,clientX:X(0.5),clientY:Y(0.3)});P("pointerup",ink(),{pointerId:61,pointerType:"touch",buttons:0,clientX:X(0.5),clientY:Y(0.3)});
+      must(lines()===1,"a finger drew no line");
+      await bpzDo(s,"inkclear");must(lines()===0&&books[0].bpz.i1.g.length===1&&books[0].bpz.i1.m["0:2:2"]==="x","🧽 took more than the lines");
+      P("pointerdown",ink(),{pointerId:71,pointerType:"mouse",clientX:X(0.3),clientY:Y(0.7)});P("pointerup",ink(),{pointerId:71,pointerType:"mouse",buttons:0,clientX:X(0.3),clientY:Y(0.7)});
+      must(lines()===1&&books[0].bpz.i1.k[0].length===2,"a dot isn't kept");
+      /* opened again with 🧩 off: the picture with marks is framed and drawn, the others aren't */
+      s=await open("fx-pzp");
+      must(document.querySelectorAll("#rdText .bpzpic").length===1&&document.querySelector("#rdText .bpzpic [data-bpzsq='0:2:2'] [data-t]")&&document.querySelectorAll("#rdText .bpzink path").length===1,"the marks and the line aren't drawn again with 🧩 off");
+      return "🧩 with three pictures, not two; frames at the pictures' own size; a grid of five from the names; marked by picture, no words added ("+letters0+" letters); one line, two fingers moved the view 40 px, a hand left alone and said, right button nothing; ↶, 🧽 lines only, a dot; drawn again";});}
+    finally{if(rdState)closeReader(true);rdLoad=keepLoad;settings.rdModeAll=keepM;settings.bpzTool=keepT;await dbDel("books","fx-pzp");await dbDel("books","fx-pzp2");}});
   /* a page in ⇆ Pages jumped: rdGo set scrollLeft and was done. A turn by a tap, a swipe,
      a key or the voice now moves the way ☰ Aa → Page turn says — see HOW A PAGE TURNS */
   await check("a page turns as ☰ Aa's Page turn says: Slide moves and lands, a turn mid-turn lands two on, Fade and Lift run a View Transition, a press on <html> during one still turns, Jump and the bar land at once, less motion jumps",async()=>{
