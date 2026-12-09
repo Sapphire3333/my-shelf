@@ -551,7 +551,8 @@ const SMOKE=`
       must(["code","shelf","settings","tidy","first"].every(k=>s[k]!=null)&&s.code<=s.shelf&&s.shelf<=s.settings&&s.settings<=s.tidy,"the steps of this opening: "+JSON.stringify(s));
       must(bootRead().some(r=>r.t===BOOT.t&&r.s.first!=null),"this opening wasn't kept");
       localStorage.removeItem(DRAWT_KEY);
-      view="library";render();view="overview";render();view="library";render();
+      /* Today is noted once the page its await builds is done — see WHAT RAN IN A BUSY SPELL */
+      view="library";render();view="overview";await render();view="library";render();
       const d=JSON.parse(localStorage.getItem(DRAWT_KEY)||"[]");
       must(d.length===3&&d[0][1]==="library"&&d[1][1]==="overview"&&d.every(x=>x[2]>=0),"the draws kept: "+JSON.stringify(d));
       const old={t:BOOT.t-30*36e5,s:{code:300,shelf:500,settings:600,tidy:650,ask:660,signin:2400,first:2500,synced:5100},renew:true,busy:{n:3,ms:1800,max:1200},file:250,n:42,w:412};
@@ -11326,6 +11327,49 @@ const SMOKE=`
       must(sp.by["a test job"][0]===2&&sp.by["a test job"][1]===500&&sp.by["no name"][1]===250&&sp.n===3,"the day's spells by job: "+JSON.stringify(sp.by));}
     finally{APPDIARY.days=keepDays;settings.appDiaryOff=wasOff;}
     return Object.keys(JOB_SIGN).length+" jobs wrapped; a 240 ms spell named “"+nm+"”; none named outside a job; Library's drawing noted; two spells of 500 ms under the test job, one of 250 under no name";
+  });
+  /* ⏳ what held the page, by name: slices, the hub's own draw, why with the wrappers stepped over — see WHAT RAN IN A BUSY SPELL */
+  await check("⏳ what ran in a busy spell: the named helpers and JSON are counted, a slice inside a slice splits the time between them, a spell and a slow press keep what ran and what no name covered, a function called too often runs uncounted and is said to have run hot, Today's draw counts the page built after its await, and why a page was drawn steps over the wrappers",async()=>{
+    const missing=SLICE_SIGN.filter(n=>typeof window[n]==="function"&&window[n].__slice!==n);
+    must(!missing.length,"not wrapped: "+missing.join(", "));
+    must(JSON.parse.__slice==="JSON.parse"&&JSON.stringify.__slice==="JSON.stringify","JSON isn't counted");
+    must(JSON.parse(JSON.stringify({a:[1,"x"]})).a[1]==="x","JSON gives back something else through its wrapper");
+    const busy=ms=>{const e=performance.now()+ms;while(performance.now()<e){}};
+    const inner=sliceWrap("smokeInner",()=>busy(120)),outer=sliceWrap("smokeOuter",()=>{busy(80);inner();return 7;});
+    const t0=performance.now();must(outer()===7,"a wrapped function's answer was lost");const t1=performance.now();
+    const ran=sliceRan(t0,t1);
+    must(ran.smokeInner>=110&&ran.smokeInner<200&&ran.smokeOuter>=70&&ran.smokeOuter<150,"the time wasn't split by name: "+JSON.stringify(ran));
+    const thrower=sliceWrap("smokeThrow",()=>{throw new Error("x");});let threw=false;try{thrower();}catch(e){threw=true;}
+    must(threw&&!SLICE_STACK.some(f=>f.n==="smokeThrow"),"a throw left its slice open");
+    sliceBeat();const tiny=sliceWrap("smokeTiny",()=>1);
+    for(let i=0;i<SLICE_HOT+50;i++)tiny();
+    const h0=performance.now();sliceBeat();
+    must(sliceHotIn(h0-10,h0+10).includes("smokeTiny"),"running hot wasn't said: "+JSON.stringify(SLICE_HOTLOG.slice(-3)));
+    for(let i=0;i<10;i++)tiny();
+    must(SLICE_HOTS.find(s=>s.l==="smokeTiny").n===10,"the count didn't start again after the beat");
+    for(let i=0;i<60&&!(APPDIARY&&APPDIARY.loaded);i++)await wait(150);
+    must(APPDIARY&&APPDIARY.loaded,"the diary never started");
+    const keepDays=APPDIARY.days,wasOff=settings.appDiaryOff,keepV=view;let why="";
+    try{settings.appDiaryOff=false;APPDIARY.days={};
+      appDiarySpell(400,"the page was busy: a test job","a test job",{smokeOuter:100,smokeInner:150},["smokeTiny"]);
+      const sp=appDiaryDay().spell;
+      must(sp.ran.smokeInner[1]===150&&sp.ran["not named"][1]===150&&sp.ran["ran hot: smokeTiny"][0]===1,"the day's spells by what ran: "+JSON.stringify(sp.ran));
+      must(sp.top[0][4]==="smokeInner 150 ms · smokeOuter 100 ms · not named 150 ms · ran hot: smokeTiny","the spell didn't keep what ran: "+sp.top[0][4]);
+      must(appDiaryLines().some(l=>/what held the page: smokeInner 150 ms/.test(l)),"the readout doesn't say what held the page");
+      const b=document.createElement("button");b.textContent="Smoke slow press";b.onclick=()=>outer();document.body.appendChild(b);
+      /* a tenth of a second on, so the slices above stand in a stretch of their own */
+      await wait(250);
+      try{b.click();for(let i=0;i<40;i++){await wait(150);const pr=appDiaryDay().press;if(pr&&pr.top.some(t=>t[1]==="Smoke slow press"))break;}}finally{b.remove();}
+      const pt=((appDiaryDay().press||{}).top||[]).find(t=>t[1]==="Smoke slow press");
+      must(pt&&/smokeInner 1\\d\\d ms/.test(pt[5]||""),"the press didn't keep what held it: "+JSON.stringify(pt));
+      view="overview";await render();await wait(30);
+      const last=JSON.parse(localStorage.getItem(DRAWT_KEY)||"[]").filter(r=>r[1]==="overview").pop();
+      must(HUB_POST>0&&last&&last[2]>=Math.round(HUB_POST),"Today's draw left out the page: noted "+(last&&last[2])+" ms, built after the await "+HUB_POST);
+      const smokeAsks=function smokeAsks(){drawBy="";return render();};await smokeAsks();
+      why=drawLoad().slice(-1)[0][2];
+      must(/^smokeAsks/.test(why)&&!/Wrapped|^w\\b/.test(why),"why the page was drawn: "+why);
+    }finally{APPDIARY.days=keepDays;settings.appDiaryOff=wasOff;view=keepV;render();}
+    return SLICE_SIGN.length+" helpers and JSON counted; 80 + 120 ms split by name; a throw closed its slice; "+(SLICE_HOT+50)+" calls ran hot and were said; the spell, the day and the readout keep what ran; a press kept what held it; Today noted with the page built after its await; drawn by "+why.split(" ← ")[0];
   });
   /* 🐞 a line written from the ⚙ corner: kept as written, with what the app adds, never scrubbed */
   await check("🐞 tell Claude: a line kept just as written, with the screen, the build, the size and the presses before it; shown in the readout; with the diary off the box says so",async()=>{

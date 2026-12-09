@@ -13330,7 +13330,9 @@ function careSig(){let x=books.length;for(const b of books){if(!b)continue;x=(x*
 function careKeep(name,extra,fn){
   const sig=careSig()+"|"+(extra||""),k=CARE_KEPT.get(name);
   if(k&&k.sig===sig&&k.of===books)return k.v;
-  const v=fn();CARE_KEPT.set(name,{sig,of:books,v});return v;
+  /* made afresh: a slice of its name — see WHAT RAN IN A BUSY SPELL */
+  const fr=sliceOpen(name);let v;try{v=fn();}finally{sliceClose(fr);}
+  CARE_KEPT.set(name,{sig,of:books,v});return v;
 }
 /* ┌─ 🔎 JUMP GOES TO PLACES IN THE APP TOO ──────────────────────────────────┐
    │ A card or a setting had to be walked to: Shelf care, scroll, find it.   │
@@ -14311,7 +14313,9 @@ const dbPut=(s,v)=>new Promise((res,rej)=>{
   const fail=()=>{const e=tx.error||(g&&g.error)||new Error("write failed");storeFullNote(e);rej(e);};
   tx.oncomplete=()=>{if(s==="covers"&&v&&v.id!=null)coverKeysTouch(v.id,true);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();}tabSay({t:"put",s,k:v&&(v.id!=null?v.id:(v.k!=null?v.k:v.key))});res(true);};
   tx.onabort=fail;
-  try{g=tx.objectStore(s).put(v);}catch(e){storeFullNote(e);rej(e);}});
+  /* put copies the value there and then: a slice, named by the store and a meta row's own key — see WHAT RAN IN A BUSY SPELL */
+  const fr=sliceOpen("dbPut "+s+(s==="meta"&&v&&/^[A-Za-z]{2,24}$/.test(String(v.k))?" "+v.k:""));
+  try{g=tx.objectStore(s).put(v);}catch(e){storeFullNote(e);rej(e);}finally{sliceClose(fr);}});
 const dbGet=(s,k)=>new Promise(res=>{const g=st(s,"readonly").get(k);g.onsuccess=()=>res(g.result||null);g.onerror=()=>res(null);});
 /* the same read, but a failure is a failure rather than "there's nothing there".
    Uploading uses this: a read that merely broke must leave the upload queued to
@@ -14966,15 +14970,19 @@ const JOB_SIGN={
   maybeAutoBackup:"the daily copy",maybeFolderBackup:"a backup into a folder",maybeFileBackup:"a backup file",maybeDriveBackup:"the Drive backup",buildBackup:"making a backup",
   hcsTick:"readers' marks from Hardcover",oscTick:"a film's or series' details",tvTick:"this week's episodes",yearTick:"the year a book came out",nbTick:"the reader's notebook"};
 function jobWrap(n,f,label){
-  const w=function(){
+  /* named so a stack can step over it: drawNote's "why" skips JOB_FRAMES */
+  const jobWrapped=function(){
     let name="";try{name=typeof label==="function"?label():String(label);}catch(e){name=n;}
     const j={n:name,t0:performance.now(),t1:0};JOB_NOW.push(j);
     const end=()=>{j.t1=performance.now();const i=JOB_NOW.indexOf(j);if(i>=0)JOB_NOW.splice(i,1);JOB_RING.push(j);if(JOB_RING.length>JOB_RING_MAX)JOB_RING.shift();};
-    let r;try{r=f.apply(this,arguments);}catch(e){end();throw e;}
+    /* the job's own synchronous run is a slice of its name — see WHAT RAN IN A BUSY SPELL */
+    const fr=sliceOpen(name);
+    let r;try{r=f.apply(this,arguments);}catch(e){sliceClose(fr);end();throw e;}
+    sliceClose(fr);
     if(r&&typeof r.then==="function")r.then(end,end);else end();
     return r;};
   /* the wrapper reads as the job's own source: checks and readouts look at a job's text */
-  w.__job=n;w.toString=()=>Function.prototype.toString.call(f);return w;
+  jobWrapped.__job=n;jobWrapped.toString=()=>Function.prototype.toString.call(f);return jobWrapped;
 }
 /* the job a spell from t0 to t1 belongs to, or "" */
 function jobName(t0,t1){
@@ -14985,6 +14993,95 @@ function jobName(t0,t1){
   const inner=c[0][1],outer=c.find(x=>x[1]!==inner);
   return inner+(outer?" ← "+outer[1]:"");
 }
+/* ┌─ ⏱ WHAT RAN IN A BUSY SPELL ─────────────────────────────────────────────┐
+   │ A job's name says what was under way, not what held the page. An async  │
+   │ job counts from its call until its promise settles, so on a computer in │
+   │ Firefox a day's sends signed two minutes of spells "sending to your     │
+   │ cloud", and a press of 🏠 Today that waited 9.6 s for its first frame   │
+   │ was put beside a draw of Today noted at 0.13 s. That draw was only the  │
+   │ part before renderHub's await: the page itself is built after it, and  │
+   │ on a shelf of several thousand books in Chrome that part took 1.2 s     │
+   │ where the draw's timer said 70 ms. Shelf care's checks then run one     │
+   │ task each (careChecks), under whatever job happens to be open.          │
+   │ So the time the page is held is counted where it is spent. A slice is   │
+   │ the synchronous run of one named piece of code, from its call to its    │
+   │ return (sliceOpen / sliceClose), less the slices inside it, so each     │
+   │ millisecond belongs to one name. Named: each big job's own synchronous  │
+   │ run (jobWrap), the hub's page after its await (renderHub), each Shelf   │
+   │ care check (careChecks) and each kept reading made afresh (careKeep),   │
+   │ every write to the store (dbPut: the browser copies the value then),    │
+   │ the functions in SLICE_SIGN (sliceWrap), and any JSON.parse or          │
+   │ JSON.stringify of a millisecond or more, named by the slice it ran in   │
+   │ (the cloud's own library parses and writes with them too). A slice's    │
+   │ time goes into the tenth of a second it ended in (SLICE_B, the last     │
+   │ SLICE_KEEP of them), so sliceRan(t0,t1) says what ran in any stretch:   │
+   │ a heartbeat's or a long frame's spell (appDiarySpell keeps it beside    │
+   │ the spell, and the day's spell.ran adds it up by name, with what no     │
+   │ name covered as "not named"), and a slow press from the press to its    │
+   │ first frame (press.top). A wrapped function called more than SLICE_HOT  │
+   │ times between two beats of sliceBeat runs uncounted until the next, so  │
+   │ the counting cannot become the slowness; the spell says it ran hot.     │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+/* var: a job can be drawn while the script is still being read */
+var SLICE_STACK=[],SLICE_B=[],SLICE_HOTS=[],SLICE_HOTLOG=[];
+const SLICE_KEEP=900,SLICE_HOT=4000,JOB_FRAMES=new Set(["jobWrapped","sliceWrapped"]);
+function sliceOpen(n){const f={n:String(n||"?"),t0:performance.now(),kid:0,d:0};if(SLICE_STACK)SLICE_STACK.push(f);return f;}
+function sliceAdd(n,ms,t1){
+  const k=Math.floor(t1/100);let b=SLICE_B[SLICE_B.length-1];
+  if(!b||b.k!==k){b={k,m:{}};SLICE_B.push(b);if(SLICE_B.length>SLICE_KEEP)SLICE_B.shift();}
+  b.m[n]=(b.m[n]||0)+ms;
+}
+function sliceClose(f){try{
+  if(!SLICE_STACK||!f)return;
+  const t1=performance.now(),i=SLICE_STACK.lastIndexOf(f);if(i<0)return;
+  /* a slice left open inside this one (an exception thrown past it) closes with it */
+  SLICE_STACK.length=i;f.d=t1-f.t0;
+  if(i>0)SLICE_STACK[i-1].kid+=f.d;
+  const self=f.d-f.kid;if(self>=0.05)sliceAdd(f.n,self,t1);
+}catch(e){}}
+/* what ran from t0 to t1 (performance.now), in ms by name */
+function sliceRan(t0,t1){const out={};try{
+  for(let j=SLICE_B.length-1;j>=0;j--){const b=SLICE_B[j],a=b.k*100;
+    if(a+100<=t0)break;if(a>t1)continue;
+    for(const n in b.m)out[n]=(out[n]||0)+b.m[n];}
+}catch(e){}return out;}
+/* the names that ran hot between t0 and t1 */
+function sliceHotIn(t0,t1){try{return [...new Set(SLICE_HOTLOG.filter(h=>h[0]>=t0&&h[0]<=t1+400).map(h=>h[1]))];}catch(e){return [];}}
+/* a beat: what ran hot since the last one is written down, and every count starts again */
+function sliceBeat(){try{
+  const now=performance.now();
+  for(const s of SLICE_HOTS)if(s.n){if(s.n>SLICE_HOT){SLICE_HOTLOG.push([now,s.l]);if(SLICE_HOTLOG.length>60)SLICE_HOTLOG.shift();}s.n=0;}
+}catch(e){}}
+function sliceWrap(n,f,label){
+  const s={n:0,l:String(label||n)};SLICE_HOTS.push(s);
+  const sliceWrapped=function(){
+    if(++s.n>SLICE_HOT)return f.apply(this,arguments);
+    const fr=sliceOpen(s.l);
+    try{return f.apply(this,arguments);}finally{sliceClose(fr);}};
+  sliceWrapped.__slice=n;sliceWrapped.toString=()=>Function.prototype.toString.call(f);return sliceWrapped;
+}
+/* a spell's slices as one line: the three biggest, what no name covered, what ran hot */
+function sliceSay(ran,ms,hot){
+  const ks=Object.keys(ran||{}).sort((a,b)=>ran[b]-ran[a]);let named=0;ks.forEach(k=>named+=ran[k]);
+  const no=Math.max(0,(+ms||0)-named);
+  return ks.slice(0,3).map(k=>k+" "+Math.round(ran[k])+" ms").concat(no>=20?["not named "+Math.round(no)+" ms"]:[])
+    .concat((hot||[]).length?["ran hot: "+hot.slice(0,3).join(", ")]:[]).join(" · ");
+}
+/* what may hold the page on a big shelf and is not a job: the send's and the pull's own work, and what
+   Today and Shelf care are drawn from. Only declared functions: window[n] is what every call reads. */
+const SLICE_SIGN=["writeSyncQueue","collectBookBatch","cloudSafe","cloudSafeKeep","canonJson","metaTook","bookMergeLists","bookMergedHere",
+  "sanitizeBook","updateSyncUI","copiesNoteSoon","saveTrashCloud","toTrash","liftUnanimousGenres","prefsRescue","tidyRulings","rebaseOpenBook",
+  "mergeQuests","mergeAchSeen","mergeStreaks","mergeTidy","mergeHistLog","mergePrefs","mergeDigest","mergeCopies","mergeHcStars","mergeFree",
+  "mergeMoney","mergeWorlds","mergeAuthorBios","readUnits","readYears","benchHtml","budgetModel","fillsMap","dayStripHtml","ruHold","unseenNews",
+  "careSig","markDupes","blbPaint","covfPaint","corrPaint","refreshStorage","countTrash","addPageToc","dragonRefresh","drawTabBar","petCorner",
+  "appDiaryWords","jumpSig","saveSettings","saveMeta","pushOp","refreshImport","syncRedrawSoon","netDotPaint","achCheck","questCheck"];
+try{for(const n of SLICE_SIGN){const f=window[n];if(typeof f==="function"&&!f.__job&&!f.__slice)window[n]=sliceWrap(n,f);}}catch(e){}
+try{["parse","stringify"].forEach(k=>{const f0=JSON[k];if(typeof f0!=="function"||f0.__slice)return;
+  const w=function(){const t0=performance.now(),r=f0.apply(JSON,arguments),t1=performance.now(),d=t1-t0;
+    if(d>=1&&SLICE_STACK){const up=SLICE_STACK[SLICE_STACK.length-1];if(up)up.kid+=d;sliceAdd("JSON."+k+(up?" in "+up.n:""),d,t1);}
+    return r;};
+  w.__slice="JSON."+k;w.toString=()=>Function.prototype.toString.call(f0);JSON[k]=w;});}catch(e){}
+setInterval(sliceBeat,250);
 try{for(const n of Object.keys(JOB_SIGN)){const f=window[n];if(typeof f==="function"&&!f.__job)window[n]=jobWrap(n,f,JOB_SIGN[n]);}}catch(e){}
 function spellKeep(ms,what,at,lay){try{
   const top=BOOT.top||(BOOT.top=[]);
@@ -15043,12 +15140,16 @@ function timeHtml(){
 }
 const DRAW_KEY="myShelf.drawLog",DRAW_MAX=40;
 let drawBy="",drawOpen=false,DRAWS=null;
-const DRAW_SKIP=new Set(["render","renderKeepPlace","renderMain","drawNote"]);
+/* and the screen change every tab and book goes through (vtGoAsync runs the change as run), so a press
+   is named by what was pressed: goTab, openBook */
+const DRAW_SKIP=new Set(["render","renderKeepPlace","renderMain","drawNote","run","vtGoAsync","vtGo"]);
 function drawLoad(){if(DRAWS)return DRAWS;try{DRAWS=JSON.parse(localStorage.getItem(DRAW_KEY)||"[]");}catch(e){}if(!Array.isArray(DRAWS))DRAWS=[];return DRAWS;}
 function drawNote(){try{
   let by=drawBy;drawBy="";
-  if(!by){const names=String(new Error().stack||"").split(/\r?\n/).slice(1).map(l=>{const m=/^\s*(?:at\s+)?(?:async\s+)?([\w$.]+)\s*(?:\(|@)/.exec(l);return m?m[1].replace(/^(Object|Window|HTMLDocument)\./,""):"";})
-      .filter(n=>n&&!DRAW_SKIP.has(n)&&!/^(Promise|Array|Function|new)\b/.test(n));
+  /* the wrappers that sign jobs and slices stand between render and its caller: stepped over, or every
+     draw was "w ← …", the wrapper's own name (JOB_FRAMES); Firefox writes a frame after an await as async*name */
+  if(!by){const names=String(new Error().stack||"").split(/\r?\n/).slice(1).map(l=>{const m=/^\s*(?:at\s+)?(?:async\s+|async\*)?([\w$.]+)\s*(?:\(|@)/.exec(l);return m?m[1].replace(/^(Object|Window|HTMLDocument)\./,""):"";})
+      .filter(n=>n&&!DRAW_SKIP.has(n)&&!JOB_FRAMES.has(n)&&!/^(Promise|Array|Function|new)\b/.test(n));
     by=names.slice(0,2).join(" ← ")||"no name";}
   appDiaryRec("why",by);
   const d=drawLoad();d.push([Date.now(),String(view||""),by]);if(d.length>DRAW_MAX)d.splice(0,d.length-DRAW_MAX);
@@ -20407,6 +20508,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-09.8",go:["el:settings:#setTime"],noguide:"⚙ Settings has no chapter in the guide yet: it is on the guide's catch-up list",lines:["<b>⏱ A slow moment says what held it.</b> The app's diary put each slow moment down to the big job that was under way at the time, so anything that happened while changes were going up to your cloud was blamed on the sending. And Today and Shelf care were timed only up to the point where they start building the page, which left out most of the drawing. Now each slow moment, and each press that was slow to answer, keeps the parts of the app that actually ran in it and for how long. Today's and Shelf care's drawing times count the whole page. And why a page was drawn again names what asked for it instead of a one-letter stand-in. ⚙ Settings → 🩺 If something is wrong → ⏱ Where the time goes shows it under each day as ⏳ what held the page."]},
   {v:"2026-12-09.7",go:["el:settings:#secDoor","el:settings:#setBackups"],noguide:"⚙ Settings has no chapter in the guide yet: it is on the guide's catch-up list",lines:["<b>🚪 The door for Claude has a page.</b> Its card stood on no page of ⚙ Settings and fell to the foot of 🩺 If something is wrong. It is under 🔑 Keys and services now. And ⚙ Settings' Backups and room said how long since a backup without counting the daily copy to your Drive, so it could say days when one went this morning; it counts it now."]},
   {v:"2026-12-09.6",go:["el:settings:#secDoor"],lines:["<b>🚪 A door for Claude.</b> ⚙ Settings → 🔑 Keys and services has a new card. Once its three steps are done in Supabase, 🔑 Make the key gives an address that lets a Claude chat on your computer read your shelf and the app's diary as your cloud holds them now, instead of yesterday's backup. It only reads: nothing can be changed or added through it. The address is shown once and kept nowhere in the app; making the key again shuts the old one, and Close the door shuts it altogether. The card says when Claude last came through."]},
   {v:"2026-12-09.5",go:["guide:map:rd"],lines:["<b>🔑 Name the murderer, and the book's own answer.</b> With 🧩 on, the strip under a PDF's marked grid has 🔑. It opens a row: write who did it and press Check. The app reads the case's answer page at the back of the book and says only right or wrong, so a wrong guess gives nothing away; a first name or the person's letter will do. A right answer pays XP like a game won, once, and the row counts how many of the book's cases you have solved. 🔑 Solution lays the book's own answer over the page, blurred until you press and hold it."]},
@@ -24965,15 +25067,26 @@ function appDiaryWarn(tag,e){
   const k=appDiaryCut(String(tag||"").replace("[shelf]","").replace(/[:\s]+$/,"").trim(),50)+": "+appDiaryCut(appDiaryScrub(e&&typeof e==="object"?(e.message||e.msg||""):e),90);
   appDiaryBump(p.warn=p.warn||{},k,40);appDiaryTouch();
 }
-function appDiarySpell(ms,what,job){
+function appDiarySpell(ms,what,job,ran,hot){
   const p=appDiaryDay();if(!p)return;
   const s=p.spell=p.spell||{n:0,ms:0,max:0,top:[]};
   ms=Math.round(ms);s.n++;s.ms+=ms;if(ms>s.max)s.max=ms;
   /* the day's spells by the job they fell in — see THE BIG JOBS SIGN THEMSELVES */
   if(job!==undefined){const by=s.by||(s.by={}),k=appDiaryCut(String(job||"no name"),60),r=by[k]||(Object.keys(by).length<JOB_BY_MAX?(by[k]=[0,0]):null);if(r){r[0]++;r[1]+=ms;}}
-  if(s.top.length<10||ms>s.top[s.top.length-1][0]){s.top.push([ms,appDiaryCut(appDiaryIds(what),70),appDiaryView(),appDiaryHm()]);s.top.sort((a,b)=>b[0]-a[0]);if(s.top.length>10)s.top.length=10;}
+  /* and by what ran in them, every slice by its name, the rest as "not named" — see WHAT RAN IN A BUSY SPELL.
+     Names are the code's own and the app's fixed words, never the shelf's. */
+  let say="";
+  if(ran){const R=s.ran||(s.ran={}),add=(k,v)=>{k=appDiaryCut(k,48);const r=R[k]||(Object.keys(R).length<APPDIARY_RAN_MAX?(R[k]=[0,0]):(R["(more)"]||(R["(more)"]=[0,0])));r[0]++;r[1]+=Math.round(v);};
+    let named=0;for(const k in ran){if(ran[k]>=1){add(k,ran[k]);named+=ran[k];}}
+    if(ms-named>=1)add("not named",ms-named);
+    (hot||[]).forEach(h=>add("ran hot: "+h,0));
+    say=appDiaryCut(sliceSay(ran,ms,hot),160);}
+  if(s.top.length<10||ms>s.top[s.top.length-1][0]){s.top.push([ms,appDiaryCut(appDiaryIds(what),70),appDiaryView(),appDiaryHm()].concat(say?[say]:[]));s.top.sort((a,b)=>b[0]-a[0]);if(s.top.length>10)s.top.length=10;}
   appDiaryTouch();
 }
+const APPDIARY_RAN_MAX=40;
+/* a long frame's place in the file, in groups of three digits: appDiaryIds takes a run of five digits for an id */
+const appDiaryAt=n=>n>=0?"@"+String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,","):"";
 function appDiaryDraw(v,ms){
   const p=appDiaryDay();if(!p)return;
   const d=p.draw=p.draw||{},r=d[v]||(d[v]=[0,0,0]);
@@ -25036,16 +25149,17 @@ window.addEventListener("unhandledrejection",e=>{try{appDiaryRec("err",e.reason,
 try{const types=(window.PerformanceObserver&&PerformanceObserver.supportedEntryTypes)||[];
   if(types.includes("long-animation-frame")){
     new PerformanceObserver(l=>{for(const e of l.getEntries()){if(e.duration<SPELL_MIN)continue;
-      const sc=(e.scripts||[]).slice().sort((a,b)=>b.duration-a.duration)[0],job=jobName(e.startTime,e.startTime+e.duration);
-      appDiaryRec("spell",e.duration,(job?job+" · ":"")+(sc?[sc.sourceFunctionName||"",sc.invoker||sc.invokerType||"",sc.sourceCharPosition>=0?"@"+sc.sourceCharPosition:""].filter(Boolean).join(" "):"drawing only"),job);}})
+      const t0=e.startTime,t1=e.startTime+e.duration;
+      const sc=(e.scripts||[]).slice().sort((a,b)=>b.duration-a.duration)[0],job=jobName(t0,t1);
+      appDiaryRec("spell",e.duration,(job?job+" · ":"")+(sc?[sc.sourceFunctionName||"",sc.invoker||sc.invokerType||"",appDiaryAt(sc.sourceCharPosition)].filter(Boolean).join(" "):"drawing only"),job,sliceRan(t0,t1),sliceHotIn(t0,t1));}})
       .observe({type:"long-animation-frame"});
   }else if(types.includes("longtask")){
-    new PerformanceObserver(l=>{for(const e of l.getEntries())if(e.duration>=SPELL_MIN)appDiaryRec("spell",e.duration,"a long task");}).observe({type:"longtask"});
+    new PerformanceObserver(l=>{for(const e of l.getEntries())if(e.duration>=SPELL_MIN)appDiaryRec("spell",e.duration,"a long task",undefined,sliceRan(e.startTime,e.startTime+e.duration),sliceHotIn(e.startTime,e.startTime+e.duration));}).observe({type:"longtask"});
   }else{
     let last=performance.now();
     document.addEventListener("visibilitychange",()=>{last=performance.now();});
-    setInterval(()=>{const now=performance.now(),late=now-last-250;last=now;
-      if(!document.hidden&&late>=SPELL_MIN){const job=jobName(now-late,now);appDiaryRec("spell",late,job?"the page was busy: "+job:"the page was busy (no name in this browser)",job);}},250);
+    setInterval(()=>{sliceBeat();const now=performance.now(),late=now-last-250,from=last;last=now;
+      if(!document.hidden&&late>=SPELL_MIN){const job=jobName(now-late,now);appDiaryRec("spell",late,job?"the page was busy: "+job:"the page was busy (no name in this browser)",job,sliceRan(from,now),sliceHotIn(from,now));}},250);
   }}catch(e){}
 /* a press: its place in the trail, whether it is the third of a run, and how
    long the page went on changing after it (a frame at least; then until
@@ -25073,7 +25187,8 @@ document.addEventListener("click",e=>{try{
       pr.s150++;if(ms>=500)pr.s500++;if(ms>=1000)pr.s1000++;if(ms>=3000)pr.s3000++;
       const k=label+" | "+v,by=pr.by[k]||(Object.keys(pr.by).length<40?(pr.by[k]=[0,0,0]):null);
       if(by){by[0]++;by[1]+=ms;if(ms>by[2])by[2]=ms;}
-      if(pr.top.length<12||ms>pr.top[pr.top.length-1][0]){pr.top.push([ms,label,v,appDiaryHm(),Math.round(paint-t0)]);pr.top.sort((a,c)=>c[0]-a[0]);if(pr.top.length>12)pr.top.length=12;}
+      /* and what held it from the press to its first frame — see WHAT RAN IN A BUSY SPELL */
+      if(pr.top.length<12||ms>pr.top[pr.top.length-1][0]){pr.top.push([ms,label,v,appDiaryHm(),Math.round(paint-t0),appDiaryCut(sliceSay(sliceRan(t0,paint),paint-t0,sliceHotIn(t0,paint)),160)]);pr.top.sort((a,c)=>c[0]-a[0]);if(pr.top.length>12)pr.top.length=12;}
     }
     if(!seen&&!document.hidden&&appDiaryView()===v)appDiaryBump(p.dead=p.dead||{},label,30);
     appDiaryTouch();
@@ -25195,11 +25310,14 @@ function appDiaryLines(){
       +" · sent "+sum(sy.sent)+", failed "+sum(sy.fail)
       +(ov.length?" · wider than the window: "+ov.map(scr).join(", "):"")
       +(p.b&&p.b.length?" · build "+p.b[p.b.length-1]:""));
+    /* what the slow moments were spent on, by name — see WHAT RAN IN A BUSY SPELL */
+    if(sp.ran&&Object.keys(sp.ran).length)L.push("        ⏳ what held the page: "+Object.entries(sp.ran).filter(([k,v])=>v[1]>0).sort((a,b)=>b[1][1]-a[1][1]).slice(0,6).map(([k,v])=>k+" "+ms(v[1])).join(", ")
+      +((h=>h.length?" · ran hot: "+h.join(", "):"")(Object.keys(sp.ran).filter(k=>/^ran hot: /.test(k)).map(k=>k.slice(9)))));
     er.slice(0,4).forEach(r=>L.push("        ✗ "+r.n+"× "+r.m+(r.w&&r.w[0]?" at "+r.w.slice(0,2).join(" ← "):"")+" ("+scr(r.v)+")"));
     /* a count of failed sends said nothing about why: the kind and the cleaned message, and the app's own warnings */
     Object.entries(sy.fail||{}).slice(0,3).forEach(([k,n])=>L.push("        ✗ a send failed "+n+"×: "+k));
     Object.entries(p.warn||{}).slice(0,2).forEach(([k,n])=>L.push("        ⚠ "+n+"× "+k));
-    (pr.top||[]).slice(0,3).forEach(t=>L.push("        ⏱ "+ms(t[0])+" · "+t[1]+" ("+scr(t[2])+")"));
+    (pr.top||[]).slice(0,3).forEach(t=>L.push("        ⏱ "+ms(t[0])+" · "+t[1]+" ("+scr(t[2])+")"+(t[5]?" — held by "+t[5]:"")));
   });
   /* 🐞 every note held here, this device's and the others', newest first — see TELL CLAUDE */
   {const notes=[];
@@ -26604,9 +26722,15 @@ function render(){
   /* see ⏱ WHERE THE TIME GOES */
   if(BOOT.s.first==null)bootStage("first");
   else if(BOOT.s.synced==null){BOOT.dn=(BOOT.dn||0)+1;BOOT.dms=(BOOT.dms||0)+coverStats.r;}
-  drawTimed(view,coverStats.r);
+  /* Today and Shelf care build their page after an await (renderHub): their draw is noted when that is
+     done, with its time added (HUB_POST) — see WHAT RAN IN A BUSY SPELL */
+  if(drew&&typeof drew.then==="function"){const v=view,own=coverStats.r;HUB_POST=0;
+    const note=()=>drawTimed(v,own+Math.round(HUB_POST||0));drew.then(note,note);}
+  else drawTimed(view,coverStats.r);
   return drew;
 }
+/* var: render can run while the script is still being read */
+var HUB_POST=0;
 /* which screen goes under the tabs. Written out twice before, once here and
    once in renderMain, so adding a tab meant remembering both. */
 function renderView(){
@@ -80547,7 +80671,9 @@ function careChecks(m,fns){
   const my=++careRun;let started=false;
   const step=i=>{if(my!==careRun)return;
     if(i>=fns.length){try{if(m&&m.isConnected)addPageToc(m);}catch(e){}return;}
-    try{fns[i]();}catch(e){console.warn("[shelf] a Shelf care check",e);}
+    /* each check a slice of its own name — see WHAT RAN IN A BUSY SPELL */
+    const f=fns[i],fr=sliceOpen("Shelf care's "+((f&&(f.__slice||f.__job||f.name))||"check "+i));
+    try{f();}catch(e){console.warn("[shelf] a Shelf care check",e);}finally{sliceClose(fr);}
     setTimeout(()=>step(i+1),0);};
   /* after the next frame, so the page is painted first; the timer is for a
      tab in the background, where frames are not drawn */
@@ -80609,6 +80735,9 @@ async function renderHub(part){
      │ refresh.                                                                 │
      └──────────────────────────────────────────────────────────────────────────┘ */
   try{searchCoverIds=await coverKeys();}catch(e){}
+  /* the page is built from here on, in one run: a slice of its own, closed the moment the run ends
+     (the microtask queued first runs first), and its time handed to render's draw time — see WHAT RAN IN A BUSY SPELL */
+  {const fr=sliceOpen(today?"drawing Today":"drawing Shelf care");HUB_POST=0;queueMicrotask(()=>{sliceClose(fr);HUB_POST=fr.d;});}
   /* Shelf care's alone — Today never draws them, and walked every gap list anyway */
   const hubGapCounts=today?GAPS.map(()=>0):GAPS.map(g=>g[2]().filter(sKindOk).length);
   const hubDeepCounts=today?DEEP_GAPS.map(()=>0):DEEP_GAPS.map(g=>g[2]().filter(sKindOk).length);
