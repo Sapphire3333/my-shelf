@@ -263,7 +263,7 @@ class File:
         a = (sf.get("shelf") or {}).get(t["id"])
         return (a.get("s", ""), a.get("p", "")) if a else None
 
-    def whole(self, name, author, items, coll=None, out=(), drop=(), why="", rename=False):
+    def whole(self, name, author, items, coll=None, out=(), drop=(), why="", rename=False, fold=()):
         """One series as it should stand, in series order. coll: the collection (a dict from
         shelf.books), or None for a new one. items: ("story", entry, pos) for one of its own,
         ("book", book, pos) for a loose book that moves in, ("add", {"title", "pos", "pages",
@@ -278,7 +278,12 @@ class File:
         `name` and `author` (build 2026-11-09.31 on); without it they name only a new one.
         A new collection (coll=None) for a series the shelf, this file or a pending file already
         keeps is refused: pass that collection as coll, its stories as ("story", …) items in their
-        order, and leave out a loose book that is already one of its stories."""
+        order, and leave out a loose book that is already one of its stories. fold: (book, entry) or
+        (book, entry, why) for a loose book that IS one of coll's stories under another title
+        ("Kite Days #4" beside the story at 4), which the app's 📚 A book that is already a story
+        can't match by title: the story takes its file, pages, blurb and ISBN where it has none,
+        and the copy goes to Recently deleted (build 2026-12-09.11 on; a copy with readings, a
+        rating or notes of its own is left where it is). Not for a story taken out or dropped."""
         if not coll:
             hit = self.existing(name, author)
             if hit:
@@ -318,6 +323,21 @@ class File:
                 if len(dd) > 2 and dd[2]:
                     x["merge"] = True  # both copies have a life of their own: made one all the same (build 2026-11-10.11 on)
                 c["drop"].append(x)
+        if fold:
+            if not coll:
+                raise ValueError(f"{name}: fold needs the collection the story is in")
+            ids = {e["id"] for e in coll.get("entries") or []}
+            c["fold"] = []
+            for ff in fold:
+                b, k = ff[0], ff[1]
+                if k["id"] not in ids:
+                    raise ValueError(f"{name}: fold into {k.get('title', '')!r}, which isn't one of its stories")
+                if b.get("type") == "collection":
+                    raise ValueError(f"{name}: fold takes a loose book, not the collection {b.get('title', '')!r}")
+                x = {"book": b["id"], "into": k["id"], "title": b.get("title", "")}
+                if len(ff) > 2 and ff[2]:
+                    x["why"] = ff[2]
+                c["fold"].append(x)
         if why:
             c["why"] = why
         self.changes.append(c)
