@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.9.3
+// @version      2026.12.10.1
 // @description  A 📚 button at claude.ai: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
@@ -57,12 +57,10 @@ function chatMark(app,here,get,sel,keep){
     return one(0);
   }).then(function(c){
     var all=[].concat(c.chat_messages||[]),by={};all.forEach(function(x){by[x.uuid]=x;});
-    var path=[],cur=by[c.current_leaf_message_uuid],seen={};
-    while(cur&&!seen[cur.uuid]){seen[cur.uuid]=1;path.unshift(cur);cur=by[cur.parent_message_uuid];}
-    if(path.length<2)path=all;
+    var path=all.slice();   /* every version, in the order the chat keeps them (a message with no time stays where it stands) */
     var text=function(x){if(typeof x.text==="string"&&x.text)return x.text;return [].concat(x.content||[]).filter(function(k){return k&&k.type==="text";}).map(function(k){return k.text||"";}).join("\n\n");};
-    var data={myShelfChat:1,v:2,quote:sel,here:here.split("?")[0],name:c.name||"",created_at:c.created_at||"",updated_at:c.updated_at||"",all:all.length,
-      chat_messages:path.map(function(x){return {sender:x.sender,text:text(x),created_at:x.created_at||""};})};
+    var data={myShelfChat:1,v:3,quote:sel,here:here.split("?")[0],name:c.name||"",created_at:c.created_at||"",updated_at:c.updated_at||"",all:all.length,
+      chat_messages:path.map(function(x){return {sender:x.sender,text:text(x),created_at:x.created_at||"",parent:x.parent_message_uuid||""};})};
     return new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
   }).then(function(buf){
     var b=new Uint8Array(buf),s="";for(var i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));
