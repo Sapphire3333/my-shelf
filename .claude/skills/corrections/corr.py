@@ -265,7 +265,9 @@ class File:
 
     def whole(self, name, author, items, coll=None, out=(), drop=(), why="", rename=False, fold=()):
         """One series as it should stand, in series order. coll: the collection (a dict from
-        shelf.books), or None for a new one. items: ("story", entry, pos) for one of its own,
+        shelf.books), or None for a new one. items: ("story", entry, pos) for one of its own
+        (pos also becomes its number where it has none, build 2026-12-11.7 on; a fourth True writes
+        it over a number it has, for one that is wrong),
         ("book", book, pos) for a loose book that moves in, ("add", {"title", "pos", "pages",
         "blurb"}) for a missing book, added as Want to read, ("self", {"title", "pos"}) for a
         collection that holds no stories because it IS the one book read: that book becomes the
@@ -297,7 +299,10 @@ class File:
         its = []
         for it in items:
             if it[0] == "story":
-                its.append({"story": it[1]["id"], "pos": str(it[2] or "")})
+                s = {"story": it[1]["id"], "pos": "" if it[2] is None else str(it[2])}
+                if len(it) > 3 and it[3]:
+                    s["set"] = True
+                its.append(s)
             elif it[0] == "book":
                 its.append({"book": it[1]["id"], "pos": str(it[2] or ""), "title": it[1].get("title", "")})
             elif it[0] == "add":
