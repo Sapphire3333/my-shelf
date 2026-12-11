@@ -263,7 +263,7 @@ class File:
         a = (sf.get("shelf") or {}).get(t["id"])
         return (a.get("s", ""), a.get("p", "")) if a else None
 
-    def whole(self, name, author, items, coll=None, out=(), drop=(), why="", rename=False, fold=()):
+    def whole(self, name, author, items, coll=None, out=(), drop=(), why="", rename=False, fold=(), join=(), sets=(), files=None):
         """One series as it should stand, in series order. coll: the collection (a dict from
         shelf.books), or None for a new one. items: ("story", entry, pos) for one of its own
         (pos also becomes its number where it has none, build 2026-12-11.7 on; a fourth True writes
@@ -285,7 +285,12 @@ class File:
         ("Kite Days #4" beside the story at 4), which the app's 📚 A book that is already a story
         can't match by title: the story takes its file, pages, blurb and ISBN where it has none,
         and the copy goes to Recently deleted (build 2026-12-09.11 on; a copy with readings, a
-        rating or notes of its own is left where it is). Not for a story taken out or dropped."""
+        rating or notes of its own is left where it is). Not for a story taken out or dropped.
+        From build 2026-12-11.13 on: join: other collections of the SAME series (one a writer, say),
+        whose stories come over and which then go; give their stories as ("story", …) items too.
+        sets: box sets whose books all stand in items, each a story of coll or a loose book: the set
+        goes, unless it has a mark, a stage or notes of its own. files: {story id: drive file}, the
+        set's file for a story that has none; an ("add", {…, "file": drive file}) opens it as well."""
         if not coll:
             hit = self.existing(name, author)
             if hit:
@@ -296,19 +301,26 @@ class File:
             c.update(book=coll["id"], title=coll.get("title", ""), was=[e["id"] for e in coll.get("entries") or []])
             if rename:
                 c["rename"] = True
+            if join:
+                c["join"] = [{"book": o["id"], "title": o.get("title", ""), "was": [e["id"] for e in o.get("entries") or []]} for o in join]
+        elif join:
+            raise ValueError(f"{name}: join needs the collection that stays")
+        fo = lambda f: {k: f.get(k) for k in ("id", "name", "size", "mime") if f.get(k) not in (None, "")}
         its = []
         for it in items:
             if it[0] == "story":
                 s = {"story": it[1]["id"], "pos": "" if it[2] is None else str(it[2])}
                 if len(it) > 3 and it[3]:
                     s["set"] = True
+                if files and files.get(it[1]["id"]):
+                    s["file"] = fo(files[it[1]["id"]])
                 its.append(s)
             elif it[0] == "book":
                 its.append({"book": it[1]["id"], "pos": str(it[2] or ""), "title": it[1].get("title", "")})
             elif it[0] == "add":
                 a = it[1]
                 its.append({"add": {"title": a["title"], "pos": str(a.get("pos", "") or ""),
-                                    "pages": str(a.get("pages", "") or ""), "blurb": (a.get("blurb") or "").strip()}})
+                                    "pages": str(a.get("pages", "") or ""), "blurb": (a.get("blurb") or "").strip(), **({"file": fo(a["file"])} if a.get("file") else {})}})
             elif it[0] == "self":
                 s = it[1]
                 its.append({"self": {"title": str(s.get("title") or "").strip(), "pos": str(s.get("pos", "") or "")}})
@@ -328,6 +340,9 @@ class File:
                 if len(dd) > 2 and dd[2]:
                     x["merge"] = True  # both copies have a life of their own: made one all the same (build 2026-11-10.11 on)
                 c["drop"].append(x)
+        if sets:
+            mine = {e["id"] for x in [coll or {}, *join] for e in x.get("entries") or []}
+            c["sets"] = [{("story" if x["id"] in mine else "book"): x["id"], "title": x.get("title", "")} for x in sets]
         if fold:
             if not coll:
                 raise ValueError(f"{name}: fold needs the collection the story is in")
@@ -347,6 +362,23 @@ class File:
             c["why"] = why
         self.changes.append(c)
         return c
+
+    def by(self, book, to, story=None, why="", src=""):
+        """Who really wrote a book, collection or story (kind "by", build 2026-12-11.13 on), where its
+        author is a publisher, a shop's address or the title. `was` is what it says now."""
+        x = story if story is not None else book
+        was = str(x.get("author") or "").strip() or (str(book.get("author") or "").strip() if story is not None else "")
+        return self._book("by", book, story, {"to": to, "was": was, "why": why, "src": src}, keep=("was",))
+
+    def stands(self, book, series="", num="", at="", why="", src=""):
+        """A loose book that was looked up (kind "stands", build 2026-12-11.13 on): in a series it is
+        alone in, so it says the series and its number, or in none ("" series), so it stands under
+        Standalone, checked: in no series. Only for a book that says nothing of a series yet: the
+        file then only fills and goes in by itself. at: the day it was looked up."""
+        s, n = str(book.get("series") or "").strip(), str(book.get("seriesNum") or "").strip()
+        was = s + (" #" + n if n else "") if s else ("in no series" if book.get("serNone") else "")
+        num = str(num or "").lstrip("#").strip()
+        return self._book("stands", book, None, {"series": series, "num": num, "at": "" if series else at, "was": was, "why": why, "src": src}, keep=("was",))
 
     def blurb(self, book, text, story=None, why="", src="", doubt=""):
         """`was` is the summary exactly as the copy stores it, HTML and all: the app's CORR_DO.blurb
