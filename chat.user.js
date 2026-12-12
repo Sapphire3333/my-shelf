@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.13.1
+// @version      2026.12.13.2
 // @description  A 📚 button at claude.ai, AO3 and fanfiction.net: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
@@ -102,8 +102,10 @@ function chatMark(app,here,get,sel,keep){
    │ the same round 📚 stands, and a press reads the whole fic through this   │
    │ browser, signed in as the reader is, and hands it to My Shelf the way a  │
    │ chat goes (keepFic: under a key of its own, marked `fic`). AO3 is asked  │
-   │ for its own HTML download of the work, the file its Download menu offers │
-   │ (one request, every chapter in it); fanfiction.net has no such file, so  │
+   │ for the work's own page whole (?view_full_work=true&view_adult=true: one │
+   │ request, every chapter in #chapters, no adult interstitial); its download │
+   │ file was tried first and AO3 answers a page's request for it with 403.   │
+   │ fanfiction.net has no such page, so                                       │
    │ each chapter's page is fetched in turn, a pause between, and the story   │
    │ is put together as one page in the shape of an AO3 download: its head   │
    │ (#profile_top, the fandom line) and a chapter after another, each under  │
@@ -124,12 +126,10 @@ function ficMark(site,here,doc,prog,keep){
   var m,whole,clean=here.split("?")[0].split("#")[0];
   if(site==="ao3"){
     m=here.match(/\/works\/(\d+)/);if(!m)return Promise.reject(new Error("press it on a work's own page at AO3"));
-    var links=[].slice.call(doc.querySelectorAll('li.download a[href*="/downloads/"]')),a=null;
-    for(var i=0;i<links.length;i++)if(/\.html(\?|$)/i.test(links[i].getAttribute("href")||"")||/^\s*html\s*$/i.test(links[i].textContent||""))a=links[i];
     prog("…");
-    whole=text(a?a.getAttribute("href"):"/downloads/"+m[1]+"/work.html").then(function(t){
+    whole=text("/works/"+m[1]+"?view_full_work=true&view_adult=true").then(function(t){
       if(!/id="chapters"|class="userstuff"/.test(t))throw new Error("AO3 handed over no chapters; if the work needs a sign-in, sign in at AO3 and press again");
-      return {html:t,chapters:(t.match(/<div class="meta group">/g)||[]).length||1};});
+      return {html:t,chapters:(t.match(/<div id="chapter-\d+" class="chapter"/g)||[]).length||1};});
   }else if(site==="ffnet"){
     m=here.match(/\/s\/(\d+)/);if(!m)return Promise.reject(new Error("press it on a story's page at fanfiction.net"));
     var sel=doc.querySelector("select#chap_select"),ops=sel?[].slice.call(sel.options):[],n=ops.length||1,names={};
