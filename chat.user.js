@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.13.6
+// @version      2026.12.13.7
 // @description  A 📚 button at claude.ai, AO3 and fanfiction.net: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
@@ -322,6 +322,8 @@ function chatMany(o){
     /* a paste that is not the key says what it was, so the wrong thing pasted can be told from a key copied short */
     if(!m){var bar=v.indexOf("|");
       var ver="";try{ver=" (button "+GM_info.script.version+")";}catch(e){}
+      /* the door's own address, the one a Claude chat reads with, ends in /door?k= and is the line nearest to hand on the card */
+      if(/\/door\?k=/.test(v)){alert("\ud83d\udcda That is the door's address"+ver+", the line Claude reads your shelf with: it has no |, and it cannot hand anything in. The button has a key of its own. On the same card (\u2699 Settings \u2192 \ud83d\udd11 Keys and services \u2192 \ud83d\udeaa A door for Claude), open \ud83d\udcda The button, through your cloud at the foot, press \ud83d\udd11 Make the button's key, then \ud83d\udccb Copy the button's key, and paste that here.");return;}
       alert("📚 That isn't the button's key"+ver+". It got "+v.length+" characters"+(bar<0?", with no | in them":", "+(v.length-bar-1)+" after the |")+", starting \u201c"+v.slice(0,24)+"\u2026\u201d. The key is the whole line that \ud83d\udccb Copy the button's key copied, in \u2699 Settings \u2192 \ud83d\udd11 Keys and services \u2192 \ud83d\udeaa A door for Claude: https://\u2026/functions/v1/door, a |, then 43 letters.");return;}
     sv(GIVE,v);say("☁ On: what the button keeps goes through your cloud, into its story on whichever copy of My Shelf next syncs.");};
   var cloudSend=function(item){return new Promise(function(ok,no){var g=gv(GIVE,""),i=g.lastIndexOf("|");
