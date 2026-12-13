@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.13.5
+// @version      2026.12.13.6
 // @description  A 📚 button at claude.ai, AO3 and fanfiction.net: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
 // @match        https://archiveofourown.org/*
 // @match        https://www.fanfiction.net/*
+// @grant        GM_info
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -312,14 +313,16 @@ function chatMany(o){
   /* the button's key and the door it opens — see ☁ THROUGH YOUR CLOUD */
   var cloudOn=function(){return !!gv(GIVE,"");};
   var cloudAsk=function(){var was=gv(GIVE,""),v=prompt("☁ Send through your cloud: paste the button's key from My Shelf (⚙ Settings → 🔑 Keys and services → 🚪 A door for Claude → 📚 The button, through your cloud). Empty it to keep things in this browser instead.",was);
-    if(v===null)return;v=String(v).replace(/\s+/g,"").replace(/^["'“”‘’]+|["'“”‘’]+$/g,"");
+    /* only the plain characters a key and an address are made of: a phone's paste can carry invisible ones */
+    if(v===null)return;v=String(v).replace(/[^\x21-\x7e]+/g,"");
     if(!v){dv(GIVE);say("☁ Off: what the button keeps waits in this browser until My Shelf is open here.");return;}
     /* the | between the address and the key is lost on the way through some phones' clipboards: the address
        ends in /door, and the key is what follows it, so the pair is read with or without the | and kept with it */
     v=v.replace(/%7C/gi,"|");var m=v.match(/^(https?:\/\/.+?\/door)[^A-Za-z0-9_-]*([A-Za-z0-9_-]{40,64})$/);if(m)v=m[1]+"|"+m[2];
     /* a paste that is not the key says what it was, so the wrong thing pasted can be told from a key copied short */
     if(!m){var bar=v.indexOf("|");
-      alert("📚 That isn't the button's key. It got "+v.length+" characters"+(bar<0?", with no | in them":", "+(v.length-bar-1)+" after the |")+", starting \u201c"+v.slice(0,24)+"\u2026\u201d. The key is the whole line that \ud83d\udccb Copy the button's key copied, in \u2699 Settings \u2192 \ud83d\udd11 Keys and services \u2192 \ud83d\udeaa A door for Claude: https://\u2026/functions/v1/door, a |, then 43 letters.");return;}
+      var ver="";try{ver=" (button "+GM_info.script.version+")";}catch(e){}
+      alert("📚 That isn't the button's key"+ver+". It got "+v.length+" characters"+(bar<0?", with no | in them":", "+(v.length-bar-1)+" after the |")+", starting \u201c"+v.slice(0,24)+"\u2026\u201d. The key is the whole line that \ud83d\udccb Copy the button's key copied, in \u2699 Settings \u2192 \ud83d\udd11 Keys and services \u2192 \ud83d\udeaa A door for Claude: https://\u2026/functions/v1/door, a |, then 43 letters.");return;}
     sv(GIVE,v);say("☁ On: what the button keeps goes through your cloud, into its story on whichever copy of My Shelf next syncs.");};
   var cloudSend=function(item){return new Promise(function(ok,no){var g=gv(GIVE,""),i=g.lastIndexOf("|");
     if(!g||i<0||typeof GM_xmlhttpRequest!=="function")return no(new Error("no cloud"));
