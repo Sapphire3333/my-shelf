@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.13.2
-// @description  A 📚 button at claude.ai, AO3 and fanfiction.net: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
+// @version      2026.12.13.3
+// @description  A 📚 button at claude.ai, AO3 and fanfiction.net: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
 // @match        https://archiveofourown.org/*
@@ -16,6 +16,7 @@
 // @connect      claude.ai
 // @connect      archiveofourown.org
 // @connect      fanfiction.net
+// @connect      supabase.co
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -191,7 +192,8 @@ function chatMany(o){
     line.textContent=note;foot.textContent="";
     if(busy)foot.appendChild(btn("","■ Stop",function(){stop=true;}));
     else if(rows.length){if(n){var go=btn("background:#0f766e;color:#fff;border-color:#0f766e;","📚 Bring "+n+" to My Shelf",bring);go.setAttribute("data-many-go","1");foot.appendChild(go);}
-      if(o.open)foot.appendChild(btn("","Open My Shelf",o.open));}
+      if(o.open)foot.appendChild(btn("","Open My Shelf",o.open));
+      if(o.cloud)foot.appendChild(btn("",o.cloudOn&&o.cloudOn()?"☁ Through your cloud ✓":"☁ Through your cloud",o.cloud));}
     list.scrollTop=top;
   }
   function load(){
@@ -230,9 +232,23 @@ function chatMany(o){
   return {el:box,load:load,bring:bring,rows:rows,shut:shut,say:function(t){note=t;paint();},note:function(){return note;}};
 }
 
+/* ┌─ ☁ THROUGH YOUR CLOUD ────────────────────────────────────────────────────┐
+   │ With the button's key pasted in (cloudAsk: press and hold the 📚, or ☁ at  │
+   │ the foot of the list of chats; kept as GIVE, "<function url>|<key>", from  │
+   │ My Shelf's ⚙ Settings → 🔑 Keys and services → 🚪 A door for Claude), what  │
+   │ a press keeps is POSTed to the door (cloudSend: ?ask=give, the key in      │
+   │ x-door-give-key, the very item the inbox would hold) instead of waiting in │
+   │ this browser's storage: the door writes it to the cloud as the row         │
+   │ inbox:<id>, and whichever copy of My Shelf next syncs takes it (THE BUTTON │
+   │ THROUGH THE CLOUD, in index.html). So the phone's Firefox needs no My     │
+   │ Shelf open. The request goes through the manager (GM_xmlhttpRequest,       │
+   │ @connect supabase.co): claude.ai's page may talk to nothing but claude.ai. │
+   │ If the cloud refuses or can't be reached, the item is kept here as before  │
+   │ and the note says so. Nothing is sent anywhere but to your own cloud.      │
+   └────────────────────────────────────────────────────────────────────────────┘ */
 (function(){
   "use strict";
-  var KEY="myShelfApp",Q="myShelfInbox",HAS="myShelfHas",READ="myShelfRead",ONE="myShelfMany:",GIVE_MAX=3e6;
+  var KEY="myShelfApp",Q="myShelfInbox",HAS="myShelfHas",READ="myShelfRead",ONE="myShelfMany:",GIVE="myShelfGive",GIVE_MAX=3e6;
   var gv=function(k,d){try{return GM_getValue(k,d);}catch(e){return d;}};
   var sv=function(k,v){try{GM_setValue(k,v);}catch(e){}};
   var dv=function(k){try{GM_deleteValue(k);}catch(e){sv(k,"");}};
@@ -243,7 +259,7 @@ function chatMany(o){
   if(!SITE){
     if(!document.querySelector('meta[name="my-shelf-app"]'))return;
     sv(KEY,location.origin+location.pathname.replace(/[^\/]*$/,""));
-    var de=document.documentElement;de.setAttribute("data-my-shelf-chat","4");
+    var de=document.documentElement;de.setAttribute("data-my-shelf-chat","5");
     /* a chat of many waits under a key of its own (`key`): a few at a time, GIVE_MAX characters of them */
     var give=function(){var q=list(),out=[],size=0;
       for(var i=0;i<q.length;i++){var x=q[i];if(x.key){if(out.length&&size>GIVE_MAX)break;var c=gv(x.key,"");x=Object.assign({},x,{chat:c});delete x.key;}size+=String(x.chat||"").length;out.push(x);}
@@ -287,24 +303,47 @@ function chatMany(o){
   document.addEventListener("selectionchange",keepSel);
   btn.addEventListener("pointerdown",keepSel);
   btn.addEventListener("mousedown",function(e){e.preventDefault();});
+  /* a press held, or the right button: the cloud setting — see ☁ THROUGH YOUR CLOUD */
+  btn.addEventListener("contextmenu",function(e){e.preventDefault();cloudAsk();});
   /* a word beside the button: kept, and then, if My Shelf is open somewhere, taken */
   var note=document.createElement("div"),noteT=0,mine={};
   note.style.cssText="position:fixed;right:10px;top:124px;z-index:2147483646;max-width:min(300px,calc(100vw - 20px));padding:9px 12px;border-radius:12px;background:#0f766e;color:#fff;font:14px/1.35 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.3);display:none";
   var say=function(t){note.textContent=t;note.style.display="block";clearTimeout(noteT);noteT=setTimeout(function(){note.style.display="none";},5000);};
+  /* the button's key and the door it opens — see ☁ THROUGH YOUR CLOUD */
+  var cloudOn=function(){return !!gv(GIVE,"");};
+  var cloudAsk=function(){var was=gv(GIVE,""),v=prompt("☁ Send through your cloud: paste the button's key from My Shelf (⚙ Settings → 🔑 Keys and services → 🚪 A door for Claude → 📚 The button, through your cloud). Empty it to keep things in this browser instead.",was);
+    if(v===null)return;v=String(v).trim();
+    if(!v){dv(GIVE);say("☁ Off: what the button keeps waits in this browser until My Shelf is open here.");return;}
+    if(!/^https?:\/\/\S+\|[A-Za-z0-9_-]{40,64}$/.test(v)){alert("📚 That isn't the button's key: it is the function's address, a |, and the key, as the card in My Shelf shows it.");return;}
+    sv(GIVE,v);say("☁ On: what the button keeps goes through your cloud, into its story on whichever copy of My Shelf next syncs.");};
+  var cloudSend=function(item){return new Promise(function(ok,no){var g=gv(GIVE,""),i=g.lastIndexOf("|");
+    if(!g||i<0||typeof GM_xmlhttpRequest!=="function")return no(new Error("no cloud"));
+    GM_xmlhttpRequest({method:"POST",url:g.slice(0,i)+"?ask=give",headers:{"Content-Type":"application/json","x-door-give-key":g.slice(i+1)},data:JSON.stringify(item),timeout:40000,
+      onload:function(x){if(x.status>=200&&x.status<300)ok(true);else{var m="";try{m=JSON.parse(x.responseText).error||"";}catch(e){}no(new Error(m||("your cloud answered "+x.status)));}},
+      onerror:function(){no(new Error("your cloud couldn't be reached"));},ontimeout:function(){no(new Error("your cloud didn't answer"));}});});};
+  var keepHere=function(item,sel){var q=list(),old=null;
+    for(var i=0;i<q.length;i++)if(q[i].here===item.here)old=q[i];
+    if(old){old.id=item.id;old.at=item.at;old.chat=item.chat;if(sel)old.quotes=[].concat(old.quotes||[],[sel]);}
+    else q.push(item);
+    sv(Q,q);mine={};mine[item.id]=1;};
   var keep=function(sel){return function(packed){
-    var here=location.href.split("?")[0].split("#")[0],q=list(),id=Date.now().toString(36)+Math.random().toString(36).slice(2,7),old=null;
-    for(var i=0;i<q.length;i++)if(q[i].here===here)old=q[i];
-    if(old){old.id=id;old.at=Date.now();old.chat=packed;if(sel)old.quotes=[].concat(old.quotes||[],[sel]);}
-    else q.push({id:id,here:here,at:Date.now(),chat:packed,quotes:sel?[sel]:[]});
-    sv(Q,q);mine={};mine[id]=1;
+    var here=location.href.split("?")[0].split("#")[0],id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+    var item={id:id,here:here,at:Date.now(),chat:packed,quotes:sel?[sel]:[]};
+    if(cloudOn()){cloudSend(item).then(function(){say(sel?"☁ Sent to your cloud: the quote, and the chat's new chapters, go into its story on whichever copy of My Shelf next syncs.":"☁ Sent to your cloud: the chat's new chapters go into its story on whichever copy of My Shelf next syncs.");},
+      function(e){keepHere(item,sel);say("📚 Kept here instead ("+((e&&e.message)||e)+"): it goes into its story when My Shelf is open in this browser.");});return id;}
+    keepHere(item,sel);
     say(sel?"❝ Kept for My Shelf: the quote, and the chat's new chapters, go into its story when My Shelf is open.":"📚 Kept for My Shelf: the chat's new chapters go into its story when My Shelf is open.");
     return id;};};
   /* a whole fic waits like one chat of many, under a key of its own, marked fic */
-  var keepFic=function(packed,here){var q=list(),id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  var ficHere=function(packed,here,id){var q=list();
     sv(ONE+id,packed);if(gv(ONE+id,"")!==packed)throw new Error("this browser wouldn't keep it");
     q.filter(function(x){return x.here===here&&x.key;}).forEach(function(x){dv(x.key);});
     q=q.filter(function(x){return x.here!==here;});q.push({id:id,here:here,at:Date.now(),key:ONE+id,fic:1,quotes:[]});sv(Q,q);
-    mine={};mine[id]=1;say("📚 Kept for My Shelf: the whole fic goes onto your shelf, with its file, when My Shelf is open.");return id;};
+    mine={};mine[id]=1;return id;};
+  var keepFic=function(packed,here){var id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+    if(cloudOn())return cloudSend({id:id,here:here,at:Date.now(),fic:1,chat:packed,quotes:[]}).then(function(){say("☁ Sent to your cloud: the whole fic goes onto your shelf, with its file, on whichever copy of My Shelf next syncs.");return id;},
+      function(e){ficHere(packed,here,id);say("📚 Kept here instead ("+((e&&e.message)||e)+"): the whole fic goes onto your shelf when My Shelf is open in this browser.");return id;});
+    ficHere(packed,here,id);say("📚 Kept for My Shelf: the whole fic goes onto your shelf, with its file, when My Shelf is open.");return id;};
   var busyFic=false;
   try{GM_addValueChangeListener(Q,function(n,o,v,remote){if(!remote)return;var q=[].concat(v||[]);
     for(var k in mine)if(!q.some(function(x){return x&&x.id===k;})){delete mine[k];say("✓ It's in My Shelf.");}});}catch(e){}
@@ -325,12 +364,18 @@ function chatMany(o){
       pause:function(ms){return new Promise(function(r){setTimeout(r,ms);});},
       open:function(){window.open(app,"_blank");},
       keep:function(r,packed,run){var id=Date.now().toString(36)+Math.random().toString(36).slice(2,7),here="https://claude.ai/chat/"+r.uuid;
-        sv(ONE+id,packed);
-        if(gv(ONE+id,"")!==packed)throw new Error("this browser wouldn't keep it");
-        var q=list();q.filter(function(x){return x.here===here&&x.key;}).forEach(function(x){dv(x.key);});
-        q=q.filter(function(x){return !(x.here===here&&x.key);});q.push({id:id,here:here,at:Date.now(),key:ONE+id,many:run.id,of:run.n,quotes:[]});sv(Q,q);
-        var w=gv(READ,{})||{};w[r.uuid]=r.at;sv(READ,w);},
-      kept:function(run,n){manyRun=n?run.id:null;},
+        var here_=function(){sv(ONE+id,packed);
+          if(gv(ONE+id,"")!==packed)throw new Error("this browser wouldn't keep it");
+          var q=list();q.filter(function(x){return x.here===here&&x.key;}).forEach(function(x){dv(x.key);});
+          q=q.filter(function(x){return !(x.here===here&&x.key);});q.push({id:id,here:here,at:Date.now(),key:ONE+id,many:run.id,of:run.n,quotes:[]});sv(Q,q);};
+        var read=function(){var w=gv(READ,{})||{};w[r.uuid]=r.at;sv(READ,w);};
+        /* through the cloud when the button has its key; here when the cloud won't take it — see ☁ THROUGH YOUR CLOUD */
+        if(cloudOn())return cloudSend({id:id,here:here,at:Date.now(),chat:packed,many:run.id,of:run.n,quotes:[]}).then(function(){run.cloud=(run.cloud||0)+1;read();},function(e){run.err=(e&&e.message)||String(e);here_();read();});
+        here_();read();},
+      kept:function(run,n){manyRun=n?run.id:null;
+        if(run.cloud)setTimeout(function(){if(M)M.say("☁ "+run.cloud+" of "+n+" sent through your cloud: they go into their stories on whichever copy of My Shelf next syncs"+(run.cloud<n?"; the rest wait here for My Shelf in this browser ("+(run.err||"your cloud couldn't be reached")+").":"."));},0);},
+      cloud:function(){cloudAsk();if(M)M.say(cloudOn()?"☁ Through your cloud: on. What Bring reads goes into your cloud, not this browser.":"☁ Through your cloud: off. What Bring reads waits here for My Shelf in this browser.");},
+      cloudOn:cloudOn,
       closed:function(){M=null;}});
     (document.body||document.documentElement).appendChild(M.el);M.load();
   };
