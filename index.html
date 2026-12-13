@@ -20474,7 +20474,7 @@ const GUIDE=[
      steps:[["play","Press <b>▶</b> on a song's row: it plays, and the list goes on from there. <b>🔀 Shuffle all</b> deals the whole list."],
        ["fab","<b>♪</b> in the corner opens the player on every screen: ⏮ ▶ ⏭ ✕, and your songs below, each with its cover."],
        ["bar","Press the bar to jump along the song; your phone's lock screen and media keys work the player too."],
-       ["sleep","Under the buttons: the volume, <b>💤</b> a sleep timer, and <b>Fade between songs</b>."],
+       ["sleep","Under the buttons: the volume, <b>〰 Even</b> (every song at about one loudness, judged from its first fifteen seconds: a loud one is turned down to meet the quiet ones), <b>💤</b> a sleep timer, and <b>Fade between songs</b>."],
        ["order","<b>⚙ Order: …</b> unfolds the order and the folder, genre and mood chips. When a list ends it goes on, shuffled."]],
      show:{open:"musicCard",ring:[["#fabMusic",2],['[data-mp="seek"]',3],["[data-mpsleep]",4]]}},
     {id:"words",t:"🎤 The words, and where else it lives",sub:"lyrics as it plays",pics:["mu-player"],
@@ -21466,6 +21466,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-13.1",go:["tab:library"],guide:["song|play"],lines:["<b>〰 Every song at about one loudness.</b> In the player, 〰 Even (on unless you turn it off) judges each song from its first fifteen seconds and turns a loud one down to meet the quiet ones, so the volume you set holds from song to song. A song is judged once on this device, the first time it plays; the ones you have already played are judged as they come round."]},
   {v:"2026-12-12.14",go:["el:care:#chatUserLine"],noguide:"the guide's page says the button reads the fic as your browser sees it, which holds; no button moved",lines:["<b>📚 At AO3 the button reads the work's own page, not its download file.</b> AO3 refused the download file to the button (it answered 403), so a press reads the work's page whole instead, every chapter on it, as your browser shows it. Press <b>📚 install the chat button</b> once more (🧰 Shelf care → 📥 Adding) so your browser has this one."]},
   {v:"2026-12-12.13",go:["el:library:[data-fillsopen]"],noguide:"the guide's line on 🎯 Fills something already says finished ones come as rereads; two more squares count them now, no button changed",lines:["<b>🎯 Finished fics and AI stories in Would fill something.</b> A finished fic read again this month fills the card's A fanfic square, and a finished AI story read again fills An AI story, but neither was offered as a reread, so with the Finished toggle on the list showed none. They stand with the other rereads now, marked ↻, after the waiting ones."]},
   {v:"2026-12-12.12",go:["guide:map:book|fandompic"],guide:["book|fandompic"],lines:["<b>🎭 A fandom's picture: one for its fics and one for its AI stories, when you want them apart.</b> The first picture you set for a fandom is worn by its fics and its AI stories alike, as before. Set one from an AI story's page after that and it is the AI stories' alone; the fics keep the first, and the other way round. The 🎭 menu under a cover says which one a new picture would be for. A fandom renamed or merged carries all of them."]},
@@ -48718,8 +48719,37 @@ function mpAlone(){if(amb)ambStop(false);if(rdState)rdState.snd=false;}
    Both sliders (data-mpvol, #rdlMv) start at 0 and so does this: they stopped at 5%,
    and 5% of full is still plainly heard, so the bottom of the slider was never quiet. */
 const mpVol=()=>Math.max(0,Math.min(1,(settings&&settings.musicVol!=null?+settings.musicVol||0:100)/100));
+/* ---- EVERY SONG AT ONE LOUDNESS ----
+   Songs come at every level, and the slider set for one shouted or whispered on the
+   next. With 〰 Even on (settings.musicEven, this device's, on unless turned off) a
+   song's first fifteen seconds are decoded once (mpLoudMeasure: an OfflineAudioContext
+   on the first MP_LOUD_BYTES of its file, the whole file when a slice will not decode;
+   a song that comes as a stream is left as it is) and their loudness, the RMS, is
+   kept per song on this device (settings.musicLoud, MP_LOUD_KEEP newest). mpLoudK
+   turns it into a factor that brings the song down to MP_LOUD_TARGET (about -18 dBFS)
+   and never up, since an element's volume cannot pass 1, and mpLevel multiplies it in. */
+const MP_LOUD_TARGET=0.126,MP_LOUD_BYTES=400000,MP_LOUD_SECS=15,MP_LOUD_KEEP=400;
+const mpEvenOn=()=>!(settings&&settings.musicEven===false);
+const mpLoudK=rms=>rms>0?Math.max(0.1,Math.min(1,MP_LOUD_TARGET/rms)):1;
+async function mpLoudMeasure(blob){
+  const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!AC||!blob||!blob.size)return 0;
+  let buf;try{buf=await new AC(1,44100,44100).decodeAudioData(await blob.slice(0,MP_LOUD_BYTES).arrayBuffer());}
+  catch(e){try{buf=await new AC(1,44100,44100).decodeAudioData(await blob.arrayBuffer());}catch(e2){return 0;}}
+  const n=Math.min(buf.length,Math.round(MP_LOUD_SECS*buf.sampleRate));if(!n)return 0;
+  let sum=0;for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<n;i++)sum+=d[i]*d[i];}
+  return Math.sqrt(sum/(n*buf.numberOfChannels));
+}
+async function mpLoudFor(id,blob){
+  const kept=(settings&&settings.musicLoud)||{};
+  if(kept[id]!=null)return kept[id];
+  const rms=await mpLoudMeasure(blob);if(!(rms>0))return 0;
+  const m=Object.assign({},kept,{[id]:Math.round(rms*1000)/1000}),ks=Object.keys(m);
+  if(ks.length>MP_LOUD_KEEP)ks.slice(0,ks.length-MP_LOUD_KEEP).forEach(k=>{delete m[k];});
+  settings.musicLoud=m;saveSettings();return m[id];
+}
 function mpLevel(){const a=MP&&MP.el;if(!a)return;
   let k=mpVol()*(rdState&&rdState.tts&&!rdState.tts.paused?RD_VOICE_DUCK:1);
+  if(mpEvenOn()&&MP.loudK>0)k*=MP.loudK;   /* see EVERY SONG AT ONE LOUDNESS */
   /* the soft fade and the sleep timer's — see THE ♪ PANEL, TIDIED */
   const d=a.duration&&isFinite(a.duration)?a.duration:0,t=+a.currentTime||0;
   if(MP.kind!=="lv"&&mpFadeOn()&&d>MP_FADE*4)k*=Math.max(0,Math.min(1,t/MP_FADE_IN,(d-t)/MP_FADE));
@@ -48734,6 +48764,7 @@ function mpSleepTick(){
 function mpCtlHtml(){
   const left=MP.sleepAt?Math.max(1,Math.ceil((MP.sleepAt-Date.now())/60000)):0;
   return `<div class="mpctl"><label class="mpvol" title="How loud, on this device"><span aria-hidden="true">🔈</span><input type="range" min="0" max="100" step="5" value="${Math.round(mpVol()*100)}" data-mpvol aria-label="How loud"></label>
+    <label class="mpfade" title="Every song at about one loudness: judged from its first fifteen seconds, a loud one is turned down to meet the quiet ones"><input type="checkbox" data-mpeven${mpEvenOn()?" checked":""}> 〰 Even</label>
     <select class="mpsleep" data-mpsleep aria-label="Sleep timer"><option value="0"${!left&&!MP.sleepEnd?" selected":""}>💤 No sleep timer</option>${MP_SLEEPS.map(m=>`<option value="${m}">💤 Stop in ${m} min</option>`).join("")}<option value="end"${MP.sleepEnd?" selected":""}>💤 After this ${MP.kind==="lv"?"chapter":"song"}</option>${left?`<option value="keep" selected>💤 ${left} min left</option>`:""}</select>
     ${MP.kind==="lv"?`<select class="mpsleep" data-lvrate aria-label="How fast">${LV_RATES.map(r=>`<option value="${r}"${r===lvRate()?" selected":""}>${r===1?"🎧 1× as read":"🎧 "+r+"×"}</option>`).join("")}</select>`:`<label class="mpfade"><input type="checkbox" data-mpfade${mpFadeOn()?" checked":""}> Fade between songs</label>`}</div>${MP.sleepSaid?`<div class="mps">${esc(MP.sleepSaid)}</div>`:""}`;
 }
@@ -48742,7 +48773,8 @@ document.addEventListener("input",e=>{const t=e.target;if(!(t&&t.matches&&t.matc
 document.addEventListener("change",e=>{const t=e.target;if(!(t&&t.matches))return;
   if(t.matches("[data-mpsleep]")){if(t.value==="keep")return;MP.sleepAt=0;MP.sleepEnd=false;MP.sleepSaid="";
     if(t.value==="end")MP.sleepEnd=true;else if(+t.value>0)MP.sleepAt=Date.now()+(+t.value)*60000;mpLevel();mpPaint();}
-  else if(t.matches("[data-mpfade]")){if(t.checked)delete settings.musicFade;else settings.musicFade=false;saveSettings();mpLevel();}});
+  else if(t.matches("[data-mpfade]")){if(t.checked)delete settings.musicFade;else settings.musicFade=false;saveSettings();mpLevel();}
+  else if(t.matches("[data-mpeven]")){if(t.checked)delete settings.musicEven;else settings.musicEven=false;saveSettings();mpLevel();}});
 function mpEl(){
   if(MP.el)return MP.el;
   if(TEST_RUN){MP.el={paused:true,currentTime:0,duration:0,src:"",play(){this.paused=false;return Promise.resolve();},pause(){this.paused=true;}};return MP.el;}
@@ -48798,6 +48830,8 @@ async function mpStart(i,pressed){
     /* a new src puts the speed back to the default: set after it, and the place a reading was left at */
     try{const r=MP.kind==="lv"?lvRate():1;a.defaultPlaybackRate=r;a.playbackRate=r;}catch(e){}
     if(f.lv&&MP.lvSeek){try{a.currentTime=MP.lvSeek;}catch(e){}MP.lvSeek=0;}
+    /* the song's own loudness, judged once — see EVERY SONG AT ONE LOUDNESS */
+    MP.loudK=1;if(mpEvenOn()&&got.blob&&!TEST_RUN){try{const r=await mpLoudFor(f.id,got.blob);if(my!==MP.tok)return;MP.loudK=mpLoudK(r);}catch(e){MP.loudK=1;}}
     mpLevel();
     await a.play();if(my!==MP.tok)return;
     if(TEST_RUN){MP.state="play";MP.took=(performance.now()-MP.t0)/1000;MP.t0=0;}
