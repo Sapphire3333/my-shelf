@@ -1520,6 +1520,19 @@ SHOTS["set-logfoot"] = { async at(dev) {
   btn.scrollIntoView({ block: "center" }); await wait(400);
   return { clip: box(rows, 6), spots: { btn } };
 } };
+/* 🕘 History → 🗑 Recently deleted: a book, an older version with a quote its book lacks, and two that hold nothing */
+SHOTS["hist-bin"] = { async at(dev) {
+  signedIn(); for (const t of await dbAll("trash")) await dbDel("trash", t.id);
+  const J = x => JSON.parse(JSON.stringify(x)), now = Date.now(), old = (id, n, f) => { const b = J(at_(id)); f(b); return { id: b.id + "~sync" + n, at: now - n * 36e5, conflict: true, book: b, cover: null, images: {} }; };
+  const gone = Object.assign(blankBook("guide-gone"), { title: "The Paper Tide", author: "Ona Merrow" });
+  await dbPut("trash", { id: gone.id, at: now - 2 * 864e5, book: gone, cover: null, images: {} });
+  await dbPut("trash", old("guide-b0", 5, b => { b.quotes = [...(b.quotes || []), "A lamp is only a promise kept in glass."]; }));
+  await dbPut("trash", old("guide-b1", 9, b => { b.modified = 1; }));
+  await dbPut("trash", old("guide-b3", 30, b => { b.modified = 1; }));
+  await goTo("hist:bin"); await wait(1200); fabOff();
+  const list = need("#trashList"); await until(() => $("[data-binold]", list), 5000); await place(list, 20);
+  return { clip: box(list, dev === "ph" ? 6 : 12), spots: { back: $("[data-tr]", list), take: $("[data-tmerge]", list), clear: $("[data-binold]", list), gone: $("[data-tx]", list) } };
+} };
 SHOTS["set-log"] = { async at(dev) {
   await goTab("overview"); await wait(400); window.scrollTo(0, 0); await wait(200); fabOff();
   helpOpen = "hs-log"; if ($("#helpSheet")) closeHelpSheet(); showHelpSheet(); await wait(900);
