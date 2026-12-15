@@ -1533,6 +1533,16 @@ SHOTS["hist-bin"] = { async at(dev) {
   const list = need("#trashList"); await until(() => $("[data-binold]", list), 5000); await place(list, 20);
   return { clip: box(list, dev === "ph" ? 6 : 12), spots: { back: $("[data-tr]", list), take: $("[data-tmerge]", list), clear: $("[data-binold]", list), gone: $("[data-tx]", list) } };
 } };
+/* 📚 Library → ☰ Filters → 🏛 Free to borrow: everything asked about, a few of them to borrow */
+SHOTS["lib-borrow"] = { async at(dev) {
+  signedIn(); settings.freeOff = true; const us = freeUnits();
+  us.forEach((u, i) => { freeLook.at[u.key] = freeDay(); if (i < 14) freeLook.hit[u.key] = { k: i % 4 === 3 ? "p" : "b", ia: "guide" + i, l: "eng" }; });
+  books.slice(-9, -3).forEach(b => { if (!isFic(b) && !isColl(b)) b.driveFile = { id: "g" + b.id, name: "guide.epub" }; });
+  us.forEach(u => { const h = freeLook.hit[u.key]; if (h) freeLive.set(h.ia, { t: Date.now(), n: 0, s: h.k === "p" ? "open" : "borrow_available" }); });
+  settings.freeOff = false; freeOpen(); await wait(700); fabOff();
+  const p = need("#freePanel");
+  return { clip: box(p, dev === "ph" ? 4 : 10), spots: { tab: $("[data-frtab]", p), asked: $(".hint", p), again: $('[data-fr="again"]', p), search: $('[data-fr="search"]', p) } };
+} };
 SHOTS["set-log"] = { async at(dev) {
   await goTab("overview"); await wait(400); window.scrollTo(0, 0); await wait(200); fabOff();
   helpOpen = "hs-log"; if ($("#helpSheet")) closeHelpSheet(); showHelpSheet(); await wait(900);
