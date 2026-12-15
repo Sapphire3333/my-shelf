@@ -15063,6 +15063,7 @@ let libSeriesMode=false;                      /* the shelf shown as series progr
 let gavPick=null;                             /* showing one group on its own; forgotten on reload */
 let gapsOpen=false;                           /* the "show me which" list under Insights' gaps line */
 let vEntRate=null;                            /* which story's star picker is open in the reading view */
+let vEntStatusAt="card";   /* a story stands twice on its collection's page, in the Contents and as a card: the list opens under the one pressed */
 let vEntStatus=null;                          /* ...and which story's status list is open */
 let vEntReads=null;                           /* ...and which story's readings are unfolded */
 let vEntLook=null;                            /* ...and which story has its look-it-up links out */
@@ -17165,7 +17166,8 @@ async function pullAll(){
         try{sanitizeBook(rb);}catch(e){}
         const open=openHere(row.id);
         await dbPut("books",rb);
-        const i=books.findIndex(b=>b.id===row.id);
+          /* where it stands, by the copy this pull began with; searched for only if that one has been replaced since */
+        let i=lb?books.indexOf(lb):-1;if(i<0)i=books.findIndex(b=>b.id===row.id);
         if(i>=0)books[i]=rb;else books.push(rb);
         coverCache.delete(row.id);SYNC.triedCover.delete(row.id);
         changed.push(rb);
@@ -17185,17 +17187,26 @@ async function pullAll(){
        nothing has been started on the page in the meantime */
     if(openTaken&&openHere(openTaken)&&!openDirty()){try{await rebaseOpenBook(openTaken);}catch(e){}}
     // apply remote deletions locally
+    /* ---- A SYNC LOOKS A BOOK UP, IT DOES NOT SEARCH FOR IT ----
+       Both walks below asked the whole shelf for each record they read. Two
+       thousand deletions kept for ninety days and fifteen hundred bin entries
+       over ten thousand books were thirty-five million comparisons, at every
+       pull, with nothing new in it: 0.8 s of a held page in Chrome for the
+       deletions alone, a hundred and sixty times a day, and longer with every
+       book deleted. One map of the shelf answers both. */
+    const nowBy=new Map(books.map(b=>[b.id,b])),went=new Set();
     for(const id of Object.keys(deletions)){
-      if(heldBack(id))continue;
-      const lb=books.find(b=>b.id===id);
-      if(lb&&deletions[id]>=(lb.modified||0)){await dbDel("books",id);books=books.filter(b=>b.id!==id);touched=true;booksGone++;}
+      const lb=nowBy.get(id);
+      if(!lb||deletions[id]<(lb.modified||0)||heldBack(id))continue;
+      await dbDel("books",id);went.add(id);nowBy.delete(id);touched=true;booksGone++;
     }
+    if(went.size)books=books.filter(b=>!went.has(b.id));
     /* bin entries for books that are alive again are stale: restoring removes the
        entry only on the restoring device, so every other device drops its copy
        here — otherwise its 30-day purge would delete the living book's pictures */
     {const binStale=[];
      for(const k of Object.keys(trashCloud)){
-       const lb=books.find(b=>b.id===k);
+       const lb=nowBy.get(k);
        if(lb&&binLive(k)&&(lb.modified||0)>((trashCloud[k]&&trashCloud[k].at)||0)){delete trashCloud[k];binStale.push(k);}
      }
      if(binStale.length)saveTrashCloud(binStale);}
@@ -20678,7 +20689,7 @@ const GUIDE=[
        ["modes","<b>🎯 Levels</b> get harder, the next one opening when you win. <b>🗓 Today's board</b> is the same on all your devices. <b>🎲 Any board</b> comes in the size you choose."],
        ["start","The ink starts at the well, the round piece."],
        ["end","It has to reach the press, the square one."],
-       ["go","Press <b>▶ Pour</b>. You have 8 seconds, then the ink fills a square every 3. Once the whole way is joined it races."],
+       ["go","Press <b>▶ Pour</b>. You have 8 seconds, then the ink fills a square every 3. Once the whole way is joined the clock stops and the ink runs the rest at once."],
        ["turn","Now press a piece to turn it, ahead of the ink. <b>↶ Undo</b> turns the last one back."],
        [null,"The key under the board says what the odd pieces do: blots, rusted pieces and tanks, and on later levels books the ink must reach first, valves and crossings."],
        [null,"Through, it pays from 20 to 95 XP by the board, and Today's board 50 the first time. A spill costs nothing: <b>↺ Try this board again</b>."]],
@@ -22083,6 +22094,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-15.25",go:["arc:pi"],guide:["chal|pipes"],lines:["<b>☁ The app no longer gets slower as the day goes on.</b> Every sync looked through your whole shelf once for each book ever deleted and each one in the bin, so each deletion made every later sync hold the page a little longer. It looks them up now.","<b>🚰 Pipes stops the clock the moment the way is joined.</b> The ink runs the rest in about a second, from wherever it is, and the line says how fast you joined it.","<b>📚 One stage list at a time on a series' page.</b> Pressing a story's stage opened the list twice, in the Contents and on its card. It opens where you pressed.","<b>🏷 A tie between two spellings of a tag goes to the one your blurbs use more,</b> in 🧰 Shelf care's tag pairs; ⇄ still swaps them."]},
   {v:"2026-12-15.24",go:["free:"],guide:["lib|borrow"],lines:["<b>🏛 Free to borrow says what it leaves out.</b> It said it had asked about all of them, and the number was far below the one on your shelf. The line now counts the rest: books you have a file for already, and fics and AI stories, which libraries don't lend. 📚 Library → ☰ Filters → 🏛 Free to borrow, and the guide has a page for it."]},
   {v:"2026-12-15.23",go:["tab:overview"],noguide:"Today looks and works as before, only sooner",lines:["<b>🏠 Today opens sooner.</b> It worked out the same things about your whole shelf several times for one page, and again at every visit though no book had changed. It asks each once now, and keeps what only a book can change until one does."]},
   {v:"2026-12-15.22",nogo:"in the reader, when such a file is opened",guide:["rd|pages"],lines:["<b>🖼 An EPUB that is only pictures opens like a comic.</b> One whole page fills the screen, every page of the file at its full size: a tap turns it, two fingers zoom, and the button at the foot turns the order round for manga. It was a column of small pictures, the first eighty of them, and a file given by hand on a book's page was turned away for having hardly any text. A book with words beside its pictures opens as before. Comics remember Pages or Scroll apart from your other books now, starting in Pages. One already on this device is fetched from Drive once more the next time you open it."]},
@@ -74758,7 +74770,7 @@ const piPlanSay=p=>[PIP_SIZE_SAY[p.size],p.books?p.books+" books":"",p.valves?p.
 const piValveIn=c=>((c.vin||0)+c.rot)%4;
 const PIP_STEP=3,PIP_HEAD=8,PIP_FAST=10;
 const PIP_END=[[50,-2],[102,50],[50,102],[-2,50]];
-let PIP={at:0,state:"ready",timer:0,ink:new Set(),n:0,fast:false,turns:0,turn:{},t0:0,tf:0,bk:new Set(),ax:{},undo:[]};
+let PIP={at:0,state:"ready",timer:0,ink:new Set(),n:0,fast:false,turns:0,turn:{},t0:0,tf:0,bk:new Set(),ax:{},undo:[],tj:0,go:null};
 const piRot=(m,r)=>((m<<r)|(m>>(4-r)))&15;
 function piNbr(s,i,d){let c=i%s.c,r=Math.floor(i/s.c);if(d===0)r--;else if(d===1)c++;else if(d===2)r++;else c--;return c<0||c>=s.c||r<0||r>=s.r?-1:r*s.c+c;}
 const piArms=(s,i)=>{const c=s.cells[i];return c.k==="b"?0:piRot(c.m,c.rot);};
@@ -74785,12 +74797,12 @@ function piTrace(s){
 }
 const piSize=()=>{const i=parseInt(settings&&settings.piSize);return i>=0&&i<PIP_SIZES.length?i:1;};
 function piCan(){return true;}
-function piStop(){clearTimeout(PIP.timer);PIP={at:0,state:"ready",timer:0,ink:new Set(),n:0,fast:false,turns:0,turn:{},t0:0,tf:0,bk:new Set(),ax:{},undo:[]};}
+function piStop(){clearTimeout(PIP.timer);PIP={at:0,state:"ready",timer:0,ink:new Set(),n:0,fast:false,turns:0,turn:{},t0:0,tf:0,bk:new Set(),ax:{},undo:[],tj:0,go:null};}
 function piDeal(same){
   const old=arcSlot("pi");piStop();
   if(same&&old&&old.cells){
     old.cells.forEach(c=>{c.rot=c.rot0;});
-    return arcPut("pi",Object.assign({},old,{over:false,won:false,why:"",at:Math.max(Date.now(),(old.at||0)+1)}));
+    return arcPut("pi",Object.assign({},old,{over:false,won:false,why:"",jt:null,at:Math.max(Date.now(),(old.at||0)+1)}));
   }
   const P=piPlan(),si=P.size,[cols,rows]=PIP_SIZES[si],n=cols*rows,S={c:cols,r:rows},rnd=k=>Math.floor(Math.random()*k);
   /* today's board is dealt from the day alone, so both devices get the same one */
@@ -74867,12 +74879,14 @@ function piFlowSvg(c,from,out,dur){
 }
 const piLive=s=>!!(s&&PIP.at===s.at);
 function piSay(s){
-  const live=piLive(s),st=live?PIP.state:"ready",secs=PIP.tf?Math.round((Date.now()-PIP.tf)/1000):0;
-  if(s.won)return `<b class="pipok">Through: the ink reached the press.</b>`;
+  const live=piLive(s),st=live?PIP.state:"ready",secs=PIP.tf?Math.round(((PIP.tj||Date.now())-PIP.tf)/1000):0;
+  const joined=n=>n>0?`Joined in ${n} s`:"Joined before the ink set off";
+  if(s.won)return `<b class="pipok">${s.jt!=null?joined(s.jt)+": t":"T"}hrough to the press.</b>`;
   if(s.over)return s.why==="early"?`<b class="pipno">The ink reached the press with a book it hadn't printed.</b> Try the same board again, or a new one.`
     :`<b class="pipno">Spilled${live&&PIP.n?` after ${PIP.n} square${PIP.n===1?"":"s"}`:""}.</b> Try the same board again, or a new one.`;
   if(st==="count")return `<b class="pipcount">Pours in ${Math.max(1,Math.ceil(PIP_HEAD-(Date.now()-PIP.t0)/1000))}</b> · turn the pieces now`;
-  if(st==="flow")return (PIP.fast?`<b class="pipok">The way is joined: the ink is racing.</b> `:"")+`${PIP.n} square${PIP.n===1?"":"s"} printed${s.books?` · books ${PIP.bk.size} of ${s.books}`:""} · ${secs} s`;
+  if(st==="flow"&&PIP.fast)return `<b class="pipok">${joined(secs)}.</b> The ink is running through.`;
+  if(st==="flow")return `${PIP.n} square${PIP.n===1?"":"s"} printed${s.books?` · books ${PIP.bk.size} of ${s.books}`:""} · ${secs} s`;
   return `Press ▶ Pour: ${PIP_HEAD} s to turn the pieces, then the ink runs a square every ${PIP_STEP} s. Lead it from the well to the press${s.books?`, through all ${s.books} books`:""}.`;
 }
 function piHtml(){
@@ -74881,7 +74895,7 @@ function piHtml(){
   const modes=`<div class="pills pipmodes" style="margin:0 0 7px">${PIP_MODES.map(([k,t])=>`<button class="pill ${md===k?"on":""}" data-pimode="${k}">${esc(t)}</button>`).join("")}</div>`
     +(md==="free"?sizes:md==="lv"?`<div class="hint" style="margin:0 0 7px">Level ${pl.lv}: ${esc(piPlanSay(pl))}. Win it and the next one opens.</div>`
       :`<div class="hint" style="margin:0 0 7px">Today's board, the same on every device: ${esc(piPlanSay(pl))}${quests&&quests.piDay===questToday()?" · through today ✓":` · +${PIP_DAY_XP} the first time through`}.</div>`);
-  if(!s||!s.cells)return `<div class="hint" style="margin:0 0 7px">A board of pipes. Turn the pieces to lead the ink from the well to the press before it catches you up: ${PIP_HEAD} s' head start, then a square every ${PIP_STEP} s, and it races once the whole way is joined. Blots let nothing through, rusted pieces won't turn, tanks fill slowly and buy you time. Levels bring books the ink must print on its way, one-way valves and crossings.${arcCovered().length?" One of your covers lies under the pipes, and the ink prints it in colour as it runs.":""}</div>${modes}${arcDealBtn("pi","🚰 Lay a board")}`;
+  if(!s||!s.cells)return `<div class="hint" style="margin:0 0 7px">A board of pipes. Turn the pieces to lead the ink from the well to the press before it catches you up: ${PIP_HEAD} s' head start, then a square every ${PIP_STEP} s. Join the whole way and the clock stops. Blots let nothing through, rusted pieces won't turn, tanks fill slowly and buy you time. Levels bring books the ink must print on its way, one-way valves and crossings.${arcCovered().length?" One of your covers lies under the pipes, and the ink prints it in colour as it runs.":""}</div>${modes}${arcDealBtn("pi","🚰 Lay a board")}`;
   const live=piLive(s),st=live?PIP.state:"ready",ink=live?PIP.ink:new Set(),done=s.won||s.over;
   const tiles=s.cells.map((c,i)=>{const col=i%s.c,row=Math.floor(i/s.c),inked=s.won||ink.has(i),turn=live&&PIP.turn[i]!=null?PIP.turn[i]:c.rot;
     const what=c.k==="b"?"A blot":c.k==="s"?"The well":c.k==="e"?"The press":c.x?"A crossing":c.lock?"A rusted piece":c.vl?"Turn the valve":"Turn the piece";
@@ -74918,7 +74932,7 @@ function piFit(m){
 }
 const piAlive=s=>!!q("#pipBoard")&&piLive(s)&&arcSlot("pi")===s;
 /* ↶ Undo: the last turn of a piece the ink has not reached yet */
-const piCanUndo=()=>(PIP.undo||[]).some(i=>!PIP.ink.has(i));
+const piCanUndo=()=>!PIP.fast&&(PIP.undo||[]).some(i=>!PIP.ink.has(i));
 function piUndoPaint(){const b=q("[data-pipundo]");if(b)b.disabled=!piCanUndo();}
 function piUndo(s){
   if(s.over||PIP.state==="ready"||PIP.at!==s.at)return;
@@ -74926,8 +74940,7 @@ function piUndo(s){
     c.rot=(c.rot+3)%4;PIP.turn[i]=(PIP.turn[i]!=null?PIP.turn[i]:c.rot0)-1;
     const r=q(`#pipBoard [data-pip="${i}"] .piprot`);if(r)r.style.transform=`rotate(${PIP.turn[i]*90}deg)`;
     try{gameSfx("tap");}catch(er){}
-    const was=PIP.fast;if(PIP.state==="flow"){PIP.fast=piTrace(s)==="won";if(was!==PIP.fast)piPaint();}
-    break;}
+    piJoin(s);break;}
   piUndoPaint();
 }
 function piPaint(){const s=arcSlot("pi"),el=q("#pipStat");if(s&&el)el.innerHTML=piSay(s);}
@@ -74939,17 +74952,35 @@ function piTick(s){
   if(Date.now()-PIP.t0>=PIP_HEAD*1000){PIP.state="flow";PIP.tf=Date.now();piButtons();piEnter(s,s.start,-1);return;}
   piPaint();PIP.timer=setTimeout(()=>piTick(s),200);
 }
+/* ---- JOINED IS DONE ----
+   The clock went on counting after the last piece was turned, and the ink took a
+   third of a second a square to get there: a board already solved made its solver
+   watch. The moment the way joins (piTrace says "won", every book on it), the
+   clock stops, the pieces hold still, and the ink runs what is left of the route
+   in PIP_RUN ms at most, from wherever it is; joined during the head start, it
+   sets off at once. */
+const PIP_RUN=1400;
+function piLeft(s,i,from){let n=0;for(;n<400;n++){if(s.cells[i].k==="e")break;const {out,nx}=piNext(s,i,from);if(nx<0)break;from=(out+2)%4;i=nx;}return n+1;}
+function piJoin(s){
+  if(PIP.fast||(PIP.state!=="count"&&PIP.state!=="flow")||piTrace(s)!=="won")return false;
+  PIP.fast=true;PIP.tj=Date.now();
+  if(PIP.state==="count"){clearTimeout(PIP.timer);PIP.state="flow";PIP.tf=PIP.tj;piButtons();piEnter(s,s.start,-1);}
+  else if(PIP.go){clearTimeout(PIP.timer);
+    const f=qa("#pipBoard .pipflow");if(f.length)f[f.length-1].querySelectorAll("*").forEach(x=>{x.style.animationDuration="90ms";x.style.animationDelay="0ms";});
+    PIP.timer=setTimeout(PIP.go,90);}
+  piPaint();piUndoPaint();return true;
+}
 function piEnter(s,i,from){
   if(!piAlive(s)){if(PIP.at===s.at)piStop();return;}
   const c=s.cells[i];PIP.ink.add(i);PIP.n++;if(c.bk)PIP.bk.add(i);if((PIP.undo||[]).indexOf(i)>=0)piUndoPaint();
   if(c.x&&from>=0)PIP.ax[i]=PIP.ax[i]!=null&&PIP.ax[i]!==from%2?2:from%2;
   const {out,nx}=c.k==="e"?{out:-1,nx:-1}:piNext(s,i,from);
-  PIP.fast=piTrace(s)==="won";
-  const dur=PIP_STEP*1000*(c.tank?3:1)/(PIP.fast?PIP_FAST:1);
+  if(!PIP.fast&&piTrace(s)==="won"){PIP.fast=true;PIP.tj=Date.now();piUndoPaint();}
+  const dur=PIP.fast?Math.min(PIP_STEP*1000/PIP_FAST,PIP_RUN/piLeft(s,i,from)):PIP_STEP*1000*(c.tank?3:1);
   const el=q(`#pipBoard [data-pip="${i}"]`);
   if(el){el.classList.add("inked");el.insertAdjacentHTML("beforeend",piFlowSvg(c,from,out,dur));}
   piPaint();
-  PIP.timer=setTimeout(()=>{
+  PIP.timer=setTimeout(PIP.go=()=>{PIP.go=null;
     if(!piAlive(s)){if(PIP.at===s.at)piStop();return;}
     if(c.k==="e"){const all=PIP.bk.size>=(s.books||0);return piEnd(s,all,all?"":"early");}
     const f2=(out+2)%4,cx=nx>=0&&s.cells[nx].x&&PIP.ax[nx]!=null&&PIP.ax[nx]!==2&&PIP.ax[nx]!==f2%2;
@@ -74961,7 +74992,7 @@ function piEnter(s,i,from){
   },dur);
 }
 function piEnd(s,won,why){
-  clearTimeout(PIP.timer);PIP.state="over";
+  clearTimeout(PIP.timer);PIP.state="over";if(won&&PIP.tj&&PIP.tf)s.jt=Math.max(0,Math.round((PIP.tj-PIP.tf)/1000));
   s.over=true;s.won=won;s.why=why||"";
   /* a level won opens the next; today's board pays its own the first time through */
   if(won&&s.mode==="lv")quests.piLv=Math.max(piLevel(),(s.lv||1)+1);
@@ -74984,11 +75015,11 @@ function piWire(m){
     const i=+t.dataset.pip,c=s.cells[i];
     if(s.over)return;
     if(PIP.state==="ready"){const st=q("#pipStat");if(st)st.innerHTML="<b>Press ▶ Pour first.</b> The pieces turn once the clock is running.";return;}
-    if(c.k!=="p"||c.lock||c.x||PIP.ink.has(i))return;
+    if(c.k!=="p"||c.lock||c.x||PIP.ink.has(i)||PIP.fast)return;
     c.rot=(c.rot+1)%4;PIP.turn[i]=(PIP.turn[i]!=null?PIP.turn[i]:c.rot0)+1;PIP.turns++;PIP.undo.push(i);piUndoPaint();
     const r=t.querySelector(".piprot");if(r)r.style.transform=`rotate(${PIP.turn[i]*90}deg)`;
     try{gameSfx("tap");}catch(er){}
-    const was=PIP.fast;if(PIP.state==="flow"){PIP.fast=piTrace(s)==="won";if(was!==PIP.fast)piPaint();}};
+    piJoin(s);};
   qa("[data-pipgo]",m).forEach(x=>x.onclick=()=>{if(s.over||PIP.state!=="ready")return;PIP.at=s.at;PIP.state="count";PIP.t0=Date.now();
     /* the size is chosen before the pour: a press on it now would deal another board */
     qa(".pipsizes").forEach(el=>el.remove());piButtons();wireAgain();piTick(s);});
@@ -89496,7 +89527,7 @@ function tagWhoFill(who,p,beforeOpen,afterOff){
    and kwBreaks through mergeTagsMany. */
 const TAG_TICK_PAGE=300;
 const TAG_TICK_SAY={
-  "close spelling":"Likeliest typos first. Nothing is merged until you press Merge.",
+  "close spelling":"Likeliest typos first. When both are used as often, the spelling your blurbs use more stays. Nothing is merged until you press Merge.",
   "the same word with an ending on it":"Some of these are one word, like Humor and Humorous, and some are two. Nothing is merged until you press Merge.",
   "only a tail":"Only a mark like “- Freeform” or a word like Fic or AU differs. Ticked to start. The shorter name stays.",
 };
@@ -89506,16 +89537,30 @@ function openTagTicks(kind){
   const tab=(TAG_PAIR_TABS.find(([h])=>h===kind)||["",kind])[1];
   let list=[],limit=TAG_TICK_PAGE,said="",canUndo=false,busy=false;
   const isOn=p=>on.has(p.key)?on.get(p.key):startOn;
+  /* ---- A TIE GOES TO THE SPELLING THE BLURBS USE ----
+     Two spellings on as many books each, and the first one met stayed, which was as often the
+     typo. The words only one of the two has are looked for in every blurb and title: the
+     spelling found in more of them stays. Asked of the tied pairs alone, once as the list is made. */
+  let said2=new Map();
+  const ownWords=(a,b)=>{const w=x=>String(x).toLowerCase().match(/[\p{L}\p{N}']+/gu)||[],B=new Set(w(b));return w(a).filter(x=>!B.has(x));};
+  const tieLook=()=>{const need=new Set();
+    if(kind!=="only a tail")list.forEach(p=>{if(p.na===p.nb){ownWords(p.a,p.b).forEach(x=>need.add(x));ownWords(p.b,p.a).forEach(x=>need.add(x));}});
+    said2=new Map();if(!need.size)return;
+    const re=new RegExp("(?<![\\p{L}\\p{N}])(?:"+[...need].sort((x,y)=>y.length-x.length).map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")(?![\\p{L}\\p{N}])","giu");
+    const look=x=>{const t=(x.title||"")+" "+(x.summary||""),m=t.match(re);if(m)new Set(m.map(y=>y.toLowerCase())).forEach(k=>said2.set(k,(said2.get(k)||0)+1));};
+    books.forEach(b=>{look(b);(b.entries||[]).forEach(look);});};
+  const inBlurbs=(a,b)=>ownWords(a,b).reduce((n,x)=>Math.max(n,said2.get(x)||0),0);
   const fresh=()=>{
     const left=tagLeft();
     list=tagTickOrder(tagDupePairs().filter(p=>!left.has(leaveKey(p.a,p.b))&&tagPairKind(p)===kind),kind);
     list.forEach(p=>{p.key=leaveKey(p.a,p.b);});
+    try{tieLook();}catch(e){said2=new Map();}
   };
   /* who stays unless ⇄ says otherwise: the shorter name for a tail, the spelling
      more use for the rest */
   const sides=p=>{
     const fa=pairForm(p.a)[0].split(" ").length,fb=pairForm(p.b)[0].split(" ").length;
-    let aStays=kind==="only a tail"?fa<fb:p.na>=p.nb;
+    let aStays=kind==="only a tail"?fa<fb:p.na!==p.nb?p.na>p.nb:inBlurbs(p.a,p.b)>=inBlurbs(p.b,p.a);
     if(swap.has(p.key))aStays=!aStays;
     return aStays?{keep:p.a,nk:p.na,drop:p.b,nd:p.nb}:{keep:p.b,nk:p.nb,drop:p.a,nd:p.na};
   };
@@ -98061,7 +98106,7 @@ function renderBookView(){
           <span class="tocmain"><span class="tocl1"><span class="tocn${part?" part":""}">${NUM[en.id]||(i+1)}</span>
           <span class="toct">${esc(en.title)||"Untitled"}</span>
           ${tocFileSign(b,en)}${fillSignToc(b,en)}${screenEnSign(b,en)}</span>${l2?`<span class="tocl2">${l2}</span>`:""}</span>
-        </div>${vEntStatus===en.id?entStagePickHtml(b,en):""}`;}).join("");})()}</div>${entNewHtml(b)}`;})()}
+        </div>${vEntStatus===en.id&&vEntStatusAt==="toc"?entStagePickHtml(b,en):""}`;}).join("");})()}</div>${entNewHtml(b)}`;})()}
     ${isColl(b)&&(b.entries||[]).length?`<div class="cap2${entFold?" entwrapmini":""}" id="entWrap">${entCapHtml(b,"",entFold)}</div>
       <div class="entbox"${entFold?' data-entfold="1"':""}>${(()=>{const NUM=entNumbers(b);return (b.entries||[]).map((en,i)=>`<div class="ent${entFold&&en.id===entOpenId?" entopen":""}" data-entrow="${esc(en.id)}"${entStickAttr(b,en)}>
         ${settings.journal&&String(en.status||"")==="reading"&&!en.dnf?`<div class="jribbon jmini" title="You're reading this story"><i></i></div>`:""}
@@ -98101,7 +98146,7 @@ function renderBookView(){
             ${/* the menus stand on their own line straight under the row that opened them. They
                   came after the page, the tags, the readings and More like this, about 250 px
                   below the button on a 412 px phone */""}
-            ${vEntStatus===en.id?entStagePickHtml(b,en):""}
+            ${vEntStatus===en.id&&vEntStatusAt==="card"?entStagePickHtml(b,en):""}
             ${vEntRate===en.id?`<div class="stpick vpick ratepick" style="position:static;flex:1 1 100%;margin:0;min-width:0;max-width:100%">
             ${markBoxHtml("data-evr",en.id+"|",en.rating)}
             ${sugHtml(en,en.id)}
@@ -98845,7 +98890,8 @@ function renderBookView(){
      use it, and passing through two wrong answers to reach the right one */
   qa("[data-enst]",page).forEach(x=>x.onclick=e=>{
     e.stopPropagation();
-    vEntStatus=vEntStatus===x.dataset.enst?null:x.dataset.enst;
+    const at=x.classList.contains("tocst")?"toc":"card";
+    vEntStatus=vEntStatus===x.dataset.enst&&vEntStatusAt===at?null:x.dataset.enst;vEntStatusAt=at;
     vEntRate=null;
     renderBookView();
   });
