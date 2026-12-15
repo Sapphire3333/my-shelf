@@ -47,14 +47,14 @@
 //
 // And at …/door/mcp it speaks the Model Context Protocol over HTTP (JSON-RPC by POST,
 // plain JSON answers), so the Claude app itself can read the shelf from any chat: add it
-// at claude.ai → Settings → Connectors → Add custom connector with that address, sign-in
+// at claude.ai/customize/connectors → + Add → Add custom connector with that address, sign-in
 // method "API key", the door's key, sent as "Authorization: Bearer" (the key is also
 // taken as x-door-key or ?k=). Three tools, all reading: shelf_count, shelf_find and
 // shelf_book. tools/mcp_probe.py in the repository speaks the protocol to it for a test.
 //
 // No npm packages: fetch and WebCrypto only, like the app's other functions.
 
-const FN_VERSION = 4;
+const FN_VERSION = 5;
 const BOOKS_MAX = 2000;
 const DAYS_MAX = 14;
 const GIVE_MAX = 3e6;
@@ -154,6 +154,8 @@ const MCP_PROTOCOLS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "
 const MCP_PROTOCOL_DEFAULT = "2025-06-18";
 const MCP_TEXT_MAX = 140000; // the Claude app shows a tool result of at most about 150,000 characters
 const FIND_MAX = 60;
+// the kinds a chat asks for, by the word the app keeps on a book's `kind`
+const KINDS = { book: "book", fic: "fanfic", ai: "ai" };
 const NOT_PART = "&id=not.like.part:*";
 
 const mcpTools = () => [
@@ -195,7 +197,7 @@ async function shelfCount(uid) {
   const by = { reading: 0, finished: 0, want: 0, fic: 0, ai: 0 };
   for (let from = 0; from <= all; from += 1000) {
     const { rows } = await db("books?" + uid + NOT_PART + "&select=status:data->>status,kind:data->>kind&order=id.asc&limit=1000&offset=" + from);
-    for (const r of rows || []) { if (r.status === "reading" || r.status === "finished" || r.status === "want") by[r.status]++; if (r.kind === "fic" || r.kind === "ai") by[r.kind]++; }
+    for (const r of rows || []) { if (r.status === "reading" || r.status === "finished" || r.status === "want") by[r.status]++; if (r.kind === KINDS.fic) by.fic++; else if (r.kind === KINDS.ai) by.ai++; }
     if (!rows || rows.length < 1000) break;
   }
   const newest = await db("books?" + uid + NOT_PART + "&select=modified&order=modified.desc&limit=1");
@@ -210,7 +212,7 @@ async function shelfCount(uid) {
 
 const HEAD_COLS = "id,modified,title:data->>title,author:data->>author,kind:data->>kind,type:data->>type,status:data->>status,rating:data->>rating,pages:data->>pages,progress:data->>progress,series:data->>series,seriesNum:data->>seriesNum,dateFinished:data->>dateFinished";
 const line = (r) => {
-  const bits = [r.kind && r.kind !== "book" ? (r.kind === "ai" ? "AI story" : r.kind === "fic" ? "fic" : r.kind) : "", r.type === "collection" ? "collection" : r.series ? "series: " + r.series + (r.seriesNum ? " #" + r.seriesNum : "") : "",
+  const bits = [r.kind && r.kind !== "book" ? (r.kind === KINDS.ai ? "AI story" : r.kind === KINDS.fic ? "fic" : r.kind) : "", r.type === "collection" ? "collection" : r.series ? "series: " + r.series + (r.seriesNum ? " #" + r.seriesNum : "") : "",
     r.status || "", r.rating != null && r.rating !== "" ? r.rating + "/10" : "", r.pages ? r.pages + " pages" : "", r.progress ? "at " + r.progress : "", r.dateFinished ? "finished " + r.dateFinished : ""].filter(Boolean);
   return "- " + (r.title || "(no title)") + (r.author ? " — " + r.author : "") + (bits.length ? " (" + bits.join(", ") + ")" : "") + "  id: " + r.id;
 };
@@ -219,7 +221,7 @@ async function shelfFind(uid, a) {
   const words = String(a.words || "").split(/\s+/).map((w) => w.trim()).filter(Boolean).slice(0, 8);
   const limit = num(a.limit, 20, 1, FIND_MAX);
   let path = "books?" + uid + NOT_PART + "&select=" + HEAD_COLS + "&order=modified.desc&limit=" + limit;
-  if (a.kind && ["book", "fic", "ai"].includes(a.kind)) path += "&data->>kind=eq." + a.kind;
+  if (Object.hasOwn(KINDS, String(a.kind || ""))) path += "&data->>kind=eq." + KINDS[a.kind];
   if (a.status && ["reading", "finished", "want"].includes(a.status)) path += "&data->>status=eq." + a.status;
   const one = (w) => "or(data->>title.ilike." + pat(w) + ",data->>author.ilike." + pat(w) + ",data->>series.ilike." + pat(w) + ",data->>entries.ilike." + pat(w) + ")";
   if (words.length === 1) path += "&" + one(words[0]).replace(/^or\(/, "or=(");
