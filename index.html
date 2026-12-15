@@ -15456,6 +15456,8 @@ function drawHtml(){
   return head+`<div class="hint" style="margin:6px 0 0;line-height:1.6;overflow-wrap:anywhere">${rows.join("<br>")}<br>Newest first, on this device only. A picture of this after the page jumps about says what made it.</div>`;
 }
 const SYNC={supa:null,user:null,on:false,queue:[],
+  /* bytes of book rows sent and taken since the page opened — see THE STORIES TRAVEL LIGHT */
+  wire:{up:0,down:0,ups:0,downs:0},
   /* What we have FINISHED uploading: the kind-and-id of the op against the moment
      it was queued. The waiting list is shared with the other tab through the
      database, and a list that can only ever be joined has no way of saying "this
@@ -15569,7 +15571,10 @@ function bookMergeFields(into,from){if(!into||!from||into===from)return 0;const 
     const vf=from[f]===undefined?null:from[f];if(JSON.stringify(vf)===JSON.stringify(into[f]===undefined?null:into[f])){into.fm=into.fm||{};into.fm[f]=tc;continue;}
     into[f]=JSON.parse(JSON.stringify(vf));into.fm=into.fm||{};into.fm[f]=tc;n++;}
   return n;}
-const touchBook=(b,quiet)=>{if(!b)return 0;if(!quiet)b.edited=Date.now();drvWatchSoon();b.modified=nextMod(b);try{fmStamp(b);}catch(e){}return b.modified;};
+const touchBook=(b,quiet)=>{if(!b)return 0;if(!quiet)b.edited=Date.now();drvWatchSoon();b.modified=nextMod(b);try{fmStamp(b);}catch(e){}
+  /* a chapter's row in the cloud is named by its id — see THE STORIES TRAVEL LIGHT */
+  try{if(Array.isArray(b.chapters))for(const c of b.chapters)if(c&&typeof c==="object"&&(c.id==null||c.id===""))c.id=uid();}catch(e){}
+  return b.modified;};
 
 /* the two values being filled in — the address and the public key. Separate
    from syncConfigured because plenty can be done with just these two: an
@@ -16067,6 +16072,111 @@ async function bookMergedHere(b){
   await dbPut("books",b);const i=books.findIndex(x=>x.id===b.id);if(i>=0)books[i]=b;
   try{await rebaseOpenBook(b.id);}catch(e){}
 }
+/* ┌─ THE STORIES TRAVEL LIGHT ────────────────────────────────────────────────┐
+   │ A book went to the cloud as one row holding the whole book, and came down │
+   │ whole on every other copy whenever anything in it changed. Measured on a  │
+   │ shelf of ten thousand books: the chapters of 357 AI stories were 137 MB   │
+   │ of its 178, the largest story 4.3 MB over 221 chapters, and a quote kept  │
+   │ on it sent those megabytes up and brought them down on every copy. So a   │
+   │ book with chapters, prompts, a discussion, a reader's notebook or marks   │
+   │ goes up as a HEAD (every other field, and `pt`: the parts it points at,   │
+   │ each by its content hash) and PART ROWS in the same table: one per        │
+   │ chapter, part:<bookId>:ch:<chapterId>, and one for each of the other     │
+   │ lists, part:<bookId>:pr|disc|nb|mk. The hash (partHash, over canonJson,   │
+   │ so the cloud's own key order is no change) is the whole bookkeeping: a    │
+   │ send reads the cloud head's pt and sends only the parts whose hash        │
+   │ differs (bookPartsUp); a pull takes a head, keeps every part this copy    │
+   │ holds under the same hash and fetches the rest (cloudRowsAssemble).       │
+   │ Nothing is remembered locally: the local book keeps its old shape, pt is  │
+   │ stripped as a head is assembled, so a backup carries none of it and the   │
+   │ backup format stands. A book with none of these lists goes up whole, as   │
+   │ before, and a whole row an older build still writes is taken whole. A     │
+   │ head an older build took for a book (chapters gone, pt kept) is fetched   │
+   │ again by the next pull here; a whole row with no chapters key, where this │
+   │ copy holds chapters, gets them back and goes up again. The pull's listing │
+   │ leaves part rows out (not like part:%); a delete takes a book's part rows │
+   │ with it; the rows for chapters gone are deleted as the head goes up.      │
+   │ SYNC.wire counts the bytes either way, for the rehearsal and the diary.   │
+   └───────────────────────────────────────────────────────────────────────────┘ */
+const PART_WHOLE={pr:"prompts",disc:"discussion",nb:"nb",mk:"marks"};
+const PART_FIELDS=["chapters",...Object.values(PART_WHOLE)];
+const partHash=x=>{const t=canonJson(x);return (fmHash(t)>>>0).toString(36)+"."+t.length.toString(36);};
+const partFull=v=>v!=null&&(Array.isArray(v)?v.length>0:typeof v==="object"?Object.keys(v).length>0:!!v);
+/* a chapter's key in its row id: its id, or for one never given an id (touchBook gives them now) its content's hash */
+const partChId=c=>(c&&c.id!=null&&c.id!=="")?String(c.id):"~"+partHash(c);
+const partRowId=(id,kind,ch)=>"part:"+id+":"+kind+(ch!=null?":"+ch:"");
+/* the parts a book has, each by its content hash: {ch:[[id,hash],...] in order, pr, disc, nb, mk}; null for a book with none */
+function ptOf(b){
+  if(!b||!PART_FIELDS.some(f=>partFull(b[f])))return null;
+  const pt={};
+  if(partFull(b.chapters))pt.ch=b.chapters.map(c=>[partChId(c),partHash(c)]);
+  for(const k in PART_WHOLE){const f=PART_WHOLE[k];if(partFull(b[f]))pt[k]=partHash(b[f]);}
+  return pt;
+}
+/* the row that goes up for a book with parts: the book without them, pointing at them */
+function bookHead(b,pt){const h=Object.assign({},b);for(const f of PART_FIELDS)delete h[f];h.pt=pt;return h;}
+/* a head an older build stored as a book: it points at chapters and holds none */
+const bareHead=x=>!!(x&&x.pt&&Array.isArray(x.pt.ch)&&x.pt.ch.length&&!partFull(x.chapters));
+const wireUp=o=>{try{SYNC.wire.up+=JSON.stringify(o).length;SYNC.wire.ups++;}catch(e){}};
+const wireDown=o=>{try{SYNC.wire.down+=JSON.stringify(o).length;SYNC.wire.downs++;}catch(e){}};
+/* the part rows the cloud lacks, or holds under another hash, go up; the rows of chapters gone are deleted.
+   Returns the pt the head must carry, or null when the book goes up whole. */
+async function bookPartsUp(s,uid,b,cloudPt){
+  const pt=ptOf(b);if(!pt)return null;
+  const was=(cloudPt&&typeof cloudPt==="object")?cloudPt:{};
+  const rows=[],gone=[];
+  const had=new Map((Array.isArray(was.ch)?was.ch:[]).filter(Array.isArray).map(x=>[x[0],x[1]]));
+  if(pt.ch){
+    pt.ch.forEach(([id,h],i)=>{if(had.get(id)!==h)rows.push({user_id:uid,id:partRowId(b.id,"ch",id),data:b.chapters[i],modified:b.modified||0});});
+    const now=new Set(pt.ch.map(x=>x[0]));for(const [id] of had)if(!now.has(id))gone.push(partRowId(b.id,"ch",id));}
+  else for(const [id] of had)gone.push(partRowId(b.id,"ch",id));
+  for(const k in PART_WHOLE){
+    if(pt[k]){if(was[k]!==pt[k])rows.push({user_id:uid,id:partRowId(b.id,k),data:{v:b[PART_WHOLE[k]]},modified:b.modified||0});}
+    else if(was[k])gone.push(partRowId(b.id,k));}
+  /* a few megabytes to a request at most: a chunk closes once it holds that much */
+  for(let i=0;i<rows.length;){const chunk=[];let n=0;
+    do{const r=rows[i++];chunk.push(r);n+=JSON.stringify(r.data).length;}while(i<rows.length&&n<3e6&&chunk.length<80);
+    const {error}=await s.from("books").upsert(chunk);if(error)throw error;wireUp(chunk);}
+  for(let i=0;i<gone.length;i+=100){const {error}=await s.from("books").delete().eq("user_id",uid).in("id",gone.slice(i,i+100));if(error)throw error;}
+  return pt;
+}
+/* rows {id,data,modified} read from the cloud become whole books in place: a head's parts come from the local copy
+   (localOf(id)) where the hash agrees, from the cloud otherwise, asked for forty rows at a time. The head's pt moves
+   onto the ROW (row.pt), never left on the book. A part the cloud lacks leaves the local copy's standing, and the row
+   a stamp short, so the next pull asks for it again. */
+async function cloudRowsAssemble(s,uid,rows,localOf){
+  const want=[];
+  for(const row of rows||[]){
+    const rb=row.data;if(!rb||typeof rb!=="object")continue;
+    wireDown(rb);
+    const pt=rb.pt;delete rb.pt;if(!pt||typeof pt!=="object")continue;
+    row.pt=pt;
+    const lb=localOf?localOf(row.id):null,lpt=lb?ptOf(lb):null;
+    const lch=new Map();if(lpt&&lpt.ch)lpt.ch.forEach(([id,h],i)=>lch.set(id,{h,c:lb.chapters[i]}));
+    if(Array.isArray(pt.ch)){const ch=new Array(pt.ch.length);rb.chapters=ch;
+      pt.ch.forEach((x,i)=>{const id=x&&x[0],h=x&&x[1],l=lch.get(id);
+        if(l&&l.h===h)ch[i]=l.c;else want.push({id:partRowId(row.id,"ch",id),put:v=>{ch[i]=v;},miss:()=>{if(l)ch[i]=l.c;else row.short=true;}});});}
+    for(const k in PART_WHOLE){const f=PART_WHOLE[k];if(!pt[k])continue;
+      if(lpt&&lpt[k]===pt[k])rb[f]=lb[f];
+      else want.push({id:partRowId(row.id,k),put:v=>{rb[f]=(v&&typeof v==="object"&&!Array.isArray(v)&&"v" in v)?v.v:v;},miss:()=>{if(lb&&partFull(lb[f]))rb[f]=lb[f];else row.short=true;}});}
+  }
+  for(let i=0;i<want.length;i+=40){const slice=want.slice(i,i+40);
+    const {data:got,error}=await s.from("books").select("id,data").eq("user_id",uid).in("id",slice.map(w=>w.id));
+    if(error)throw error;
+    const by=new Map((got||[]).map(r=>[r.id,r.data]));
+    for(const w of slice){if(by.has(w.id)){const v=by.get(w.id);wireDown(v);w.put(v);}else w.miss();}}
+  for(const row of rows||[]){const rb=row.data;if(!rb||!row.pt)continue;
+    if(Array.isArray(rb.chapters))rb.chapters=rb.chapters.filter(c=>c!==undefined);
+    if(row.short){row.modified=Math.max(0,(row.modified||0)-1);if(rb.modified)rb.modified=row.modified;console.warn("[shelf] a part of",row.id,"is not in the cloud; asked again on the next pull");}}
+  return rows;
+}
+/* one book's row from the cloud, whole: {id, data, modified, pt} or null */
+async function cloudBookRead(s,uid,id){
+  const {data:row,error}=await s.from("books").select("id,data,modified").eq("user_id",uid).eq("id",id).maybeSingle();
+  if(error)throw error;if(!row||!row.data)return null;
+  await cloudRowsAssemble(s,uid,[row],x=>books.find(b=>b.id===x));
+  return row;
+}
 async function runOp(op){
   const s=SYNC.supa,uid=SYNC.user.id;
   if(op.kind==="book"){
@@ -16084,22 +16194,25 @@ async function runOp(op){
        When the cloud's copy is the newer, this device's older edit goes to
        Recently deleted instead, nothing is sent, and the pull that follows
        every flush brings the newer copy here. */
-    let older=false;
+    let older=false,cloudPt=null;
     try{
       const seen=SYNC.seen[op.id]||0;
-      const {data:cr}=await s.from("books").select("modified").eq("user_id",uid).eq("id",op.id).maybeSingle();
+      /* the stamp and the head's pt together — see THE STORIES TRAVEL LIGHT */
+      const {data:cr,error:crErr}=await s.from("books").select("modified,pt:data->pt").eq("user_id",uid).eq("id",op.id).maybeSingle();
+      if(crErr)console.warn("[shelf] the cloud's stamp could not be read:",crErr.message||crErr);
+      cloudPt=cr&&cr.pt&&typeof cr.pt==="object"?cr.pt:null;
       if(cr&&(cr.modified||0)>(b.modified||0)){
         await dbPut("trash",{id:op.id+"~late"+(b.modified||0),at:Date.now(),
           conflict:true,book:JSON.parse(JSON.stringify(b)),cover:null,images:{}});
         older=true;
         /* what this late edit added goes up on the cloud's newer copy — see 🧩 TWO COPIES OF A BOOK */
-        const {data:full}=await s.from("books").select("data,modified").eq("user_id",uid).eq("id",op.id).maybeSingle();
+        const full=await cloudBookRead(s,uid,op.id);
         if(full&&full.data){
           const cb=full.data;cb.id=op.id;cb.modified=full.modified||cb.modified||0;try{sanitizeBook(cb);}catch(e){}
           if(bookMergeLists(cb,b).length+bookMergeFields(cb,b)){cb.modified=(cb.modified||0)+1;if(cloudSafe(cb))await cloudSafeKeep(cb);await bookMergedHere(cb);b=cb;older=false;}
         }
       }else if(cr&&(cr.modified||0)>seen&&(cr.modified||0)!==(b.modified||0)){
-        const {data:full}=await s.from("books").select("data,modified").eq("user_id",uid).eq("id",op.id).maybeSingle();
+        const full=await cloudBookRead(s,uid,op.id);
         if(full&&full.data){
           const cb=full.data;cb.id=op.id;cb.modified=full.modified||cb.modified||0;
           /* row id includes the cloud's stamp: a retry after a failed upload
@@ -16114,8 +16227,10 @@ async function runOp(op){
       }
     }catch(e){/* the safety net must never block the save itself */}
     if(older){delete SYNC.held[op.id];return;}
-    const {error}=await s.from("books").upsert({user_id:uid,id:b.id,data:b,modified:b.modified||b.created||0});
-    if(error)throw error;
+    /* its parts first, then the head that points at them — see THE STORIES TRAVEL LIGHT */
+    const pt=await bookPartsUp(s,uid,b,cloudPt),head=pt?bookHead(b,pt):b;
+    const {error}=await s.from("books").upsert({user_id:uid,id:b.id,data:head,modified:b.modified||b.created||0});
+    if(error)throw error;wireUp(head);
     /* our own upload is now the cloud's version — remember it, or the next save
        would mistake it for someone else's edit and bin a copy of our own work.
        Whatever was held back is settled too: it was just binned or outranked. */
@@ -16125,6 +16240,9 @@ async function runOp(op){
   }else if(op.kind==="bookDel"){
     const {error}=await s.from("books").delete().eq("user_id",uid).eq("id",op.id);
     if(error)throw error;
+    /* and its part rows — see THE STORIES TRAVEL LIGHT */
+    const {error:pe}=await s.from("books").delete().eq("user_id",uid).like("id",partRowId(op.id,"")+"%");
+    if(pe)throw pe;
   }else if(op.kind==="bin"){
     /* one bin entry, one row: written as it stands, or taken away when the map no longer has it — see THE BIN TRAVELS A BOOK AT A TIME */
     const e=trashCloud[op.id];
@@ -16290,10 +16408,13 @@ async function runBookBatch(ops){
     if(b){if(cloudSafe(b))await cloudSafeKeep(b);live.push({op:o,b});}   /* see A CHARACTER THE CLOUD REFUSES */
   }
   if(!live.length)return;
-  const ids=live.map(x=>x.b.id);
+  const ids=live.map(x=>x.b.id),cloudPts=new Map();
   try{
-    const {data:crs}=await s.from("books").select("id,modified").eq("user_id",uid).in("id",ids);
+    /* the stamps and the heads' pt together — see THE STORIES TRAVEL LIGHT */
+    const {data:crs,error:crErr}=await s.from("books").select("id,modified,pt:data->pt").eq("user_id",uid).in("id",ids);
+    if(crErr)console.warn("[shelf] the cloud's stamps could not be read:",crErr.message||crErr);
     const cloud=new Map((crs||[]).map(r=>[r.id,r.modified||0]));
+    for(const r of crs||[])if(r.pt&&typeof r.pt==="object")cloudPts.set(r.id,r.pt);
     /* the batch keeps NEWEST WINS, ON THE WAY UP TOO — see runOp */
     for(const x of live.slice()){
       if((cloud.get(x.op.id)||0)>(x.b.modified||0)){
@@ -16301,7 +16422,7 @@ async function runBookBatch(ops){
           conflict:true,book:JSON.parse(JSON.stringify(x.b)),cover:null,images:{}});
         /* what this late edit added goes up on the cloud's newer copy — see 🧩 TWO COPIES OF A BOOK */
         let up=false;
-        try{const {data:full}=await s.from("books").select("data,modified").eq("user_id",uid).eq("id",x.op.id).maybeSingle();
+        try{const full=await cloudBookRead(s,uid,x.op.id);
           if(full&&full.data){const cb=full.data;cb.id=x.op.id;cb.modified=full.modified||cb.modified||0;try{sanitizeBook(cb);}catch(e){}
             if(bookMergeLists(cb,x.b).length+bookMergeFields(cb,x.b)){cb.modified=(cb.modified||0)+1;if(cloudSafe(cb))await cloudSafeKeep(cb);await bookMergedHere(cb);x.b=cb;cloud.set(x.op.id,cb.modified);up=true;}}}catch(e){}
         if(!up){live.splice(live.indexOf(x),1);delete SYNC.held[x.op.id];}
@@ -16313,6 +16434,7 @@ async function runBookBatch(ops){
     }).map(x=>x.op.id);
     if(conflicted.length){
       const {data:fulls}=await s.from("books").select("id,data,modified").eq("user_id",uid).in("id",conflicted);
+      await cloudRowsAssemble(s,uid,fulls||[],id=>{const x=live.find(y=>y.op.id===id);return x?x.b:null;});
       for(const full of (fulls||[])){
         if(!full||!full.data)continue;
         const cb=full.data;cb.id=full.id;cb.modified=full.modified||cb.modified||0;
@@ -16327,8 +16449,11 @@ async function runBookBatch(ops){
     }
   }catch(e){/* the safety net must never block the save itself */}
   if(!live.length)return;
-  const {error}=await s.from("books").upsert(live.map(({b})=>({user_id:uid,id:b.id,data:b,modified:b.modified||b.created||0})));
-  if(error)throw error;
+  /* each book's parts first, then the heads in one request — see THE STORIES TRAVEL LIGHT */
+  const heads=[];
+  for(const {b} of live){const pt=await bookPartsUp(s,uid,b,cloudPts.get(b.id)||null);heads.push({user_id:uid,id:b.id,data:pt?bookHead(b,pt):b,modified:b.modified||b.created||0});}
+  const {error}=await s.from("books").upsert(heads);
+  if(error)throw error;wireUp(heads);
   for(const {op,b} of live){
     SYNC.seen[op.id]=Math.max(SYNC.seen[op.id]||0,b.modified||0);
     delete SYNC.held[op.id];
@@ -16844,6 +16969,7 @@ async function pullAll(){
     const heads=[];
     for(let from=0;;from+=1000){
       const {data:page,error}=await s.from("books").select("id,modified").eq("user_id",uid)
+        .not("id","like","part:%")   /* the part rows are reached through their heads — see THE STORIES TRAVEL LIGHT */
         .order("id",{ascending:true}).range(from,from+999);
       if(error){setSync(navigator.onLine?"error":"offline");return;}
       for(const h of page||[])heads.push(h);
@@ -16896,13 +17022,17 @@ async function pullAll(){
       delete SYNC.held[h.id];
       const lb=localMap.get(h.id);
       /* a row with no stamp at all is fetched to be inspected the old way —
-         its true `modified` may be sitting inside the body */
-      if(!lb||rm>(lb.modified||0)||!rm)wanted.push(h.id);
+         its true `modified` may be sitting inside the body; a head an older
+         build stored as a book is fetched whole — see THE STORIES TRAVEL LIGHT */
+      if(!lb||rm>(lb.modified||0)||!rm||bareHead(lb))wanted.push(h.id);
     }
+    const healUp=[];
     for(let w=0;w<wanted.length;w+=100){
       const {data:rows,error:e2}=await s.from("books").select("id,data,modified")
         .eq("user_id",uid).in("id",wanted.slice(w,w+100));
       if(e2){setSync(navigator.onLine?"error":"offline");return;}
+      /* heads become whole books here, their parts fetched or kept — see THE STORIES TRAVEL LIGHT */
+      try{await cloudRowsAssemble(s,uid,rows||[],id=>localMap.get(id));}catch(e3){setSync(navigator.onLine?"error":"offline");return;}
       for(const row of rows||[]){
       const rb=row.data||{};rb.id=row.id;rb.modified=row.modified||rb.modified||rb.created||0;
       /* the second look at the open book — something may have been typed */
@@ -16910,7 +17040,11 @@ async function pullAll(){
       if((rb.modified||0)>(SYNC.seen[row.id]||0))SYNC.seen[row.id]=rb.modified||0;
       delete SYNC.held[row.id];
       const lb=localMap.get(row.id);
-      if(!lb||(rb.modified||0)>(lb.modified||0)){
+      /* a whole row with no chapters key at all, where this copy holds chapters, is a head an
+         older build took for a book and sent back: the chapters go onto it and it goes up again */
+      if(!row.pt&&lb&&partFull(lb.chapters)&&!("chapters" in rb)&&(rb.modified||0)>(lb.modified||0)){
+        try{bookMergeLists(rb,lb);rb.modified=(rb.modified||0)+1;healUp.push(row.id);}catch(e){}}
+      if(!lb||(rb.modified||0)>(lb.modified||0)||bareHead(lb)){
         /* same scrub a backup file gets: cloud rows are the only other input
            that arrives from outside this page and is rendered as rich HTML */
         try{sanitizeBook(rb);}catch(e){}
@@ -16927,6 +17061,7 @@ async function pullAll(){
       }
       }
     }
+    for(const id of healUp)enqueue({kind:"book",id});
     /* covers & pictures a few at a time — one by one made a first sync crawl */
     for(let i=0;i<changed.length;i+=4)
       await Promise.all(changed.slice(i,i+4).map(syncBookAssets));
@@ -21775,6 +21910,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-15.6",nogo:"nowhere to open: how a story travels between your copies",noguide:"nothing on a screen changed: a story looks and reads as before",lines:["<b>☁ Your stories travel light.</b> A story went between your copies whole: an AI story of a few megabytes was sent up when you kept one quote on it and brought down on every other copy, chapters and all, when one chapter was added. Each chapter is now a small row of its own in your cloud, and so are a story's prompts, its discussion and your notebook in it; the story's row keeps the rest and names its parts. Keeping a quote sends a few kilobytes; a new chapter sends that chapter; a copy that has a chapter already is not sent it again. Nothing on the shelf or in a backup changes. A copy still on the older build takes a story whole, as before; refresh it to take them this way."]},
   {v:"2026-12-15.4",go:["tab:today"],noguide:"nothing on a screen changed: the room Claude has for the line",lines:["<b>📝 One line for today is no longer cut off.</b> Some days the line stopped at Claude's limit of 800 tokens and the whole of it was lost; the limit is 2,000 now, and the line is still trimmed to its usual length."]},
   {v:"2026-12-15.3",nogo:"nowhere to open: how the bin travels between your copies",noguide:"nothing on a screen changed: the bin looks and works as before",lines:["<b>☁ The bin travels a book at a time.</b> Recently deleted went between your copies as one list holding every binned book whole, ten megabytes sent up when anything in it changed and brought down on every other copy, with a redraw each time. Each binned book is now its own small row: binning, restoring or deleting for good moves only that one. Your copies see the same bin as before; the older build on a copy not yet refreshed still writes the old list, and this build reads it."]},
   {v:"2026-12-15.1",nogo:"nowhere to open: it is how two copies of a book meet in the cloud",noguide:"nothing on a screen changed: how two copies of a book meet",lines:["<b>☁ A change made on one copy no longer loses a change made on another.</b> When two copies of a book met, the one saved later won every field, so a quote kept on a phone that had been offline could put back a mark the computer had just changed. Each copy now stamps the fields it changes, and when the copies meet, each field goes to the copy that changed it last: the mark from one, the quote from the other, the kept lines and chapters from both. This came out of a rehearsal that plays the scenes that lost work in December on two hidden copies before a change goes out."]},
@@ -53587,7 +53723,8 @@ function rdLoosePos(fid,f,c){
 async function rdFreshen(id){
   if(!SYNC.on||!SYNC.user||!SYNC.supa||!navigator.onLine)return false;
   try{
-    const ask=SYNC.supa.from("books").select("id,data,modified").eq("user_id",SYNC.user.id).eq("id",id).maybeSingle();
+    /* the head and its parts, assembled — see THE STORIES TRAVEL LIGHT */
+    const ask=cloudBookRead(SYNC.supa,SYNC.user.id,id).then(row=>({data:row}),e=>({error:e}));
     const got=await Promise.race([ask,new Promise(r=>setTimeout(()=>r(null),4000))]);
     if(!got||got.error)return false;
     const row=got.data;if(!row||!row.data)return true;

@@ -151,7 +151,7 @@ Deno.serve(async (req) => {
     const uid = "user_id=eq." + user;
 
     if (ask === "count") {
-      const b = await db("books?" + uid + "&select=modified&order=modified.desc&limit=1", { headers: { Prefer: "count=exact" } });
+      const b = await db("books?" + uid + "&id=not.like.part:*&select=modified&order=modified.desc&limit=1", { headers: { Prefer: "count=exact" } });
       const total = parseInt(String(b.range.split("/")[1] || "0"), 10) || 0;
       const m = await db("meta?" + uid + "&select=key,at&order=key.asc");
       return say(200, { ok: true, version: FN_VERSION, now: Date.now(), books: total, newest: (b.rows && b.rows[0] && +b.rows[0].modified) || 0, meta: m.rows || [] });
@@ -159,7 +159,7 @@ Deno.serve(async (req) => {
     if (ask === "books") {
       const limit = num(q.get("limit"), 200, 1, BOOKS_MAX), since = num(q.get("since"), 0, 0, 9e15);
       const ids = String(q.get("ids") || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, BOOKS_MAX);
-      let path = "books?" + uid + "&select=id,modified,data&order=modified.desc&limit=" + limit;
+      let path = "books?" + uid + "&id=not.like.part:*&select=id,modified,data&order=modified.desc&limit=" + limit; // part rows (a story's chapters, see THE STORIES TRAVEL LIGHT in index.html) are not books
       if (since) path += "&modified=gt." + since;
       if (ids.length) path += "&id=in.(" + ids.map((s) => '"' + s.replace(/["\\]/g, "") + '"').join(",") + ")";
       const { rows } = await db(path);
