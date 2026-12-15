@@ -10460,6 +10460,41 @@ const SMOKE=`
       bannerNote=bn;SYNC.supa=keep.supa;SYNC.user=keep.user;SYNC.seen=keep.seen;
       for(const id of ids){const i=books.findIndex(y=>y.id===id);if(i>=0)books.splice(i,1);await dbDel("books",id);}
       for(const t of (await dbAll("trash")))if(ids.some(id=>String(t.id).indexOf(id+"~")===0))await dbDel("trash",t.id);}});
+  /* a pull that brings a book changed elsewhere: its cover is fetched only when the cover's own stamp moved */
+  await check("🖼 a book changed on another device keeps the cover it has; a new cover, one put back by ↶, one missing here and one removed are asked for, and one left behind by a page closed half-way",async()=>{
+    const J=x=>JSON.parse(JSON.stringify(x)),keep={supa:SYNC.supa,user:SYNC.user,on:SYNC.on,seen:J(SYNC.seen||{}),q:SYNC.queue.slice(),lean:META_LEAN,conn:SYNC.pulling},kR=syncRedrawSoon;
+    const rows=new Map(),asked=[],pics=new Map();
+    const q=table=>{const st={ins:null,cols:"",r:null};const api={select(c){st.cols=String(c||"");return api;},eq(){return api;},not(){return api;},order(){return api;},range(a,z){st.r=[a,z];return api;},in(k,v){st.ins=v;return api;},
+      maybeSingle(){st.one=true;return api;},update(){return api;},upsert(){return Promise.resolve({data:null,error:null});},
+      then(ok,no){let l=[];if(table==="books"){l=[...rows].filter(([id])=>!st.ins||st.ins.includes(id)).map(([id,r])=>/data/.test(st.cols)?{id,data:J(r),modified:r.modified}:{id,modified:r.modified});if(st.r)l=l.slice(st.r[0],st.r[1]+1);}
+        return Promise.resolve({data:st.one?(l[0]||null):l,error:null}).then(ok,no);}};return api;};
+    const pic=s=>"data:image/jpeg;base64,"+btoa("pic "+s);
+    const names=["same","new","undone","none","gone","half"],id=n=>"fx-cv-"+n;
+    const mk=(n,m,v,x)=>Object.assign(blankBook(id(n)),{title:"Cover Stand-In "+n,modified:m,coverV:v},x);
+    try{
+      syncRedrawSoon=function(){};SYNC.queue=[];SYNC.user={id:"fx"};META_LEAN={uid:"",ok:null,at:{},sig:{}};
+      SYNC.supa={from:q,storage:{from:()=>({download:async p=>{const k=String(p).split("/").pop().split(".jpg")[0];asked.push(k);return pics.has(k)?{data:new Blob([pics.get(k)],{type:"image/jpeg"}),error:null}:{data:null,error:{status:404,message:"not found"}};}})}};
+      return await onShelf(names.map(n=>mk(n,1000,n==="undone"?20:10)),async()=>{
+        for(const b of books)await dbPut("books",J(b));
+        for(const n of ["same","new","undone","gone","half"])await dbPut("covers",{id:id(n),data:pic("old")});
+        rows.set(id("same"),mk("same",2000,10,{rating:4}));rows.set(id("new"),mk("new",2000,11));rows.set(id("undone"),mk("undone",2000,10));
+        rows.set(id("none"),mk("none",2000,10));rows.set(id("gone"),mk("gone",2000,12));rows.set(id("half"),mk("half",1000,10));
+        for(const n of ["same","new","undone","none","half"])pics.set(id(n),"fresh "+n);
+        /* the page closed after the row was kept and before its cover came */
+        const h=books.find(b=>b.id===id("half")),nh=mk("half",1500,15);await covStampHere(h,nh);Object.assign(h,nh);await dbPut("books",J(h));rows.set(id("half"),mk("half",2000,15,{rating:3}));
+        SYNC.on=true;await pullAll();
+        const got=async n=>{const r=await dbGet("covers",id(n));return r?atob(String(r.data).split(",")[1])+"|"+(r.v==null?"":r.v):"";};
+        must(books.find(b=>b.id===id("same")).rating===4,"the changed rows were not taken");
+        must(!asked.includes(id("same"))&&(await got("same")).split("|")[0]==="pic old","the cover of a book whose rating changed was asked for again: "+asked.join(" "));
+        must(asked.length===5&&new Set(asked).size===5,"asked for: "+asked.join(" "));
+        must((await got("new"))==="fresh new|11"&&(await got("undone"))==="fresh undone|10"&&(await got("none"))==="fresh none|10"&&(await got("half"))==="fresh half|15","kept: "+[await got("new"),await got("undone"),await got("none"),await got("half")].join(" "));
+        must((await got("gone"))==="","a cover removed elsewhere stayed here");
+        asked.length=0;for(const n of names){const r=rows.get(id(n));r.modified=3000;r.rating=2;}
+        await pullAll();
+        must(asked.join()===id("gone"),"a second change asked for: "+asked.join(" "));
+        return "6 changed books: 5 covers asked for, the one unchanged left; a second change to all asks only for the one with no cover here";});
+    }finally{syncRedrawSoon=kR;SYNC.on=keep.on;SYNC.supa=keep.supa;SYNC.user=keep.user;SYNC.seen=keep.seen;SYNC.queue=keep.q;META_LEAN=keep.lean;
+      for(const n of names){await dbDel("books",id(n));await dbDel("covers",id(n));coverCache.delete(id(n));}}});
   /* fetching a newer copy before a write keeps this device's unsent lines */
   await check("🧩 a newer cloud copy taken before a write (rdFreshen) keeps the lines kept here and not yet sent, binned and merged, and sends them",async()=>{
     const rows=new Map(),J=x=>JSON.parse(JSON.stringify(x)),keep={supa:SYNC.supa,user:SYNC.user,on:SYNC.on,seen:J(SYNC.seen||{}),q:J(SYNC.queue||[])},bn=bannerNote,wait=ms=>new Promise(r=>setTimeout(r,ms));

@@ -17092,7 +17092,7 @@ async function pullAll(){
     }
     const localMap=new Map(books.map(b=>[b.id,b]));
     const remoteIds=new Set();
-    const changed=[];
+    const changed=[],covWas=new Map();   /* the cover's stamp here before — see A BOOK THAT CHANGED KEEPS ITS COVER */
     /* A book we haven't managed to upload yet is newer than anything the cloud can
        tell us, whatever the timestamps say — clocks on two devices rarely agree.
        Same for the book open in the editor: those edits are still being typed. */
@@ -17165,12 +17165,13 @@ async function pullAll(){
            that arrives from outside this page and is rendered as rich HTML */
         try{sanitizeBook(rb);}catch(e){}
         const open=openHere(row.id);
+        if(lb)await covStampHere(lb,rb);
         await dbPut("books",rb);
           /* where it stands, by the copy this pull began with; searched for only if that one has been replaced since */
         let i=lb?books.indexOf(lb):-1;if(i<0)i=books.findIndex(b=>b.id===row.id);
         if(i>=0)books[i]=rb;else books.push(rb);
         coverCache.delete(row.id);SYNC.triedCover.delete(row.id);
-        changed.push(rb);
+        changed.push(rb);if(lb)covWas.set(row.id,+lb.coverV||0);
         /* rebuilt at once, while it is still the same untouched page. The
            shelf copy is the new one now, so "untouched" is read off the save
            line: a key pressed during the write shows Saving… there */
@@ -17182,7 +17183,7 @@ async function pullAll(){
     /* covers & pictures a few at a time — one by one made a first sync crawl */
     for(let i=0;i<changed.length;i+=4){
       if(changed.length>8)syncStep(`Their covers and pictures: ${i.toLocaleString()} of ${changed.length.toLocaleString()} books…`);
-      await Promise.all(changed.slice(i,i+4).map(syncBookAssets));}
+      await Promise.all(changed.slice(i,i+4).map(b=>syncBookAssets(b,covWas.get(b.id))));}
     /* the open book's cover and pictures have arrived too — drawn now, if
        nothing has been started on the page in the meantime */
     if(openTaken&&openHere(openTaken)&&!openDirty()){try{await rebaseOpenBook(openTaken);}catch(e){}}
@@ -17279,12 +17280,37 @@ async function pullAll(){
 }
 /* "the file isn't there" — as opposed to a network hiccup, which must never delete anything */
 const storeNotFound=e=>!!e&&(e.status===404||e.statusCode===404||e.statusCode==="404"||/not.?found/i.test(e.message||""));
-async function syncBookAssets(b){
-  const s=SYNC.supa;
+/* ┌─ A BOOK THAT CHANGED KEEPS ITS COVER ────────────────────────────────────┐
+   │ Every row a pull brought had its cover downloaded again, whatever had    │
+   │ changed on the book: a corrections file that marks a few thousand books  │
+   │ made each other device fetch a few thousand covers it held already, some │
+   │ 90 KB each, out of the 5 GB a month the free cloud sends. A story's      │
+   │ picture was always asked by its version; a book's own cover now is too.  │
+   │ Every road that gives, replaces or removes a cover stamps coverV, and ↶  │
+   │ puts the old stamp back with the old picture, so the stamp names the     │
+   │ picture: the same stamp is the same cover, and an older one as much as a │
+   │ newer one is another. The stamp held here is the one stored with the     │
+   │ picture (`v` in the covers store, written by a download), else the one   │
+   │ the book carried before this pull (`was`: undefined where nothing is     │
+   │ known, as for a book new here or back from the bin). With no picture     │
+   │ here the cloud is always asked. A row whose stamp moved writes the old   │
+   │ one beside the picture before the row is kept (covStampHere): a page     │
+   │ closed between the two would otherwise hold the new stamp over the old   │
+   │ picture for good.                                                        │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+async function covStampHere(lb,rb){
+  const was=+lb.coverV||0;if(was===(+rb.coverV||0))return;
+  try{const r=await dbGet("covers",lb.id);if(r&&r.data&&r.v==null)await dbPut("covers",Object.assign({},r,{v:was}));}catch(e){}
+}
+async function syncBookAssets(b,was){
+  const s=SYNC.supa,cv=+b.coverV||0;
   try{
-    const {data,error}=await s.storage.from("shelf").download(coverPath(b.id));
-    if(!error&&data){const durl=await blobToDataURL(data);await dbPut("covers",{id:b.id,data:durl});coverCache.set(b.id,durl);}
-    else if(storeNotFound(error)){await dbDel("covers",b.id);coverCache.set(b.id,null);}
+    const here=await dbGet("covers",b.id),held=here&&here.data?(here.v!=null?here.v:was):undefined;
+    if(held!==cv){
+      const {data,error}=await s.storage.from("shelf").download(coverPath(b.id));
+      if(!error&&data){const durl=await blobToDataURL(data);await dbPut("covers",{id:b.id,data:durl,v:cv});coverCache.set(b.id,durl);}
+      else if(storeNotFound(error)){await dbDel("covers",b.id);coverCache.set(b.id,null);}
+    }
   }catch(e){}
   /* each image carries a version (bumped when it's cut out / replaced) so edits
      to an already-downloaded picture still reach other devices */
@@ -22094,6 +22120,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-15.26",nogo:1,noguide:"what travels between devices, with no button of its own",lines:["<b>🖼 A changed book no longer sends its cover again.</b> When a book changed on one device, every other device downloaded its cover again, even when the cover was the same. A cover now travels only when it is new, so syncing is faster and uses much less of your cloud's monthly allowance."]},
   {v:"2026-12-15.25",go:["arc:pi"],guide:["chal|pipes"],lines:["<b>☁ The app no longer gets slower as the day goes on.</b> Every sync looked through your whole shelf once for each book ever deleted and each one in the bin, so each deletion made every later sync hold the page a little longer. It looks them up now.","<b>🚰 Pipes stops the clock the moment the way is joined.</b> The ink runs the rest in about a second, from wherever it is, and the line says how fast you joined it.","<b>📚 One stage list at a time on a series' page.</b> Pressing a story's stage opened the list twice, in the Contents and on its card. It opens where you pressed.","<b>🏷 A tie between two spellings of a tag goes to the one your blurbs use more,</b> in 🧰 Shelf care's tag pairs; ⇄ still swaps them."]},
   {v:"2026-12-15.24",go:["free:"],guide:["lib|borrow"],lines:["<b>🏛 Free to borrow says what it leaves out.</b> It said it had asked about all of them, and the number was far below the one on your shelf. The line now counts the rest: books you have a file for already, and fics and AI stories, which libraries don't lend. 📚 Library → ☰ Filters → 🏛 Free to borrow, and the guide has a page for it."]},
   {v:"2026-12-15.23",go:["tab:overview"],noguide:"Today looks and works as before, only sooner",lines:["<b>🏠 Today opens sooner.</b> It worked out the same things about your whole shelf several times for one page, and again at every visit though no book had changed. It asks each once now, and keeps what only a book can change until one does."]},
@@ -54160,12 +54187,13 @@ async function rdFreshen(id){
     const unsent=(SYNC.queue||[]).some(o=>o&&o.kind==="book"&&o.id===id);
     if(unsent){await dbPut("trash",{id:id+"~late"+(lb.modified||0),at:Date.now(),conflict:true,book:JSON.parse(JSON.stringify(lb)),cover:null,images:{}});
       if(bookMergeLists(rb,lb).length+bookMergeFields(rb,lb))rb.modified=(rb.modified||0)+1;}
+    await covStampHere(lb,rb);
     await dbPut("books",rb);books[i]=rb;delete SYNC.held[id];
     if(unsent){enqueue({kind:"book",id});flushQueue();}
     coverCache.delete(id);SYNC.triedCover.delete(id);
     if(cur&&cur.id===id)await rebaseOpenBook(id);
     /* its cover and pictures follow, not waited for: a press is waiting */
-    syncBookAssets(rb).then(()=>{if(cur&&cur.id===id&&view==="book"&&!openDirty())return rebaseOpenBook(id);}).catch(()=>{});
+    syncBookAssets(rb,+lb.coverV||0).then(()=>{if(cur&&cur.id===id&&view==="book"&&!openDirty())return rebaseOpenBook(id);}).catch(()=>{});
     return true;
   }catch(e){return false;}
 }
