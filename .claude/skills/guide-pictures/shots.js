@@ -2058,7 +2058,9 @@ SHOTS["today-sort"] = { async at(dev) {
   books.forEach(b => { if (b.upnext) delete b.upnext; });
   const L = { "guide-b6": 900, "guide-b4": 700, "guide-b2": 480, "guide-b11": 300 }; for (const id in L) books.find(b => b.id === id).created = Date.now() - L[id] * 864e5;
   ydTextSet("triage", JSON.stringify({ "guide-b6": "A slow second book in a cycle you have started: long, and all about maps.", "guide-b4": "A road story on a dry planet, and the next one in Tidewater, which you liked." }));
-  return dayOn(dev, "triage", { next: '[data-tr="next"]', keep: '[data-tr="keep"]', go: '[data-tr="go"]' });
+  /* the oldest is a series already begun */
+  books.push(Object.assign(blankBook("guide-ts"), { title: "The Salt Roads", author: "Hollis Graye", type: "collection", created: Date.now() - 950 * 864e5, entries: ["The Salt Roads", "The Glass Ferry", "The Last Beacon", "The Long Thaw"].map((title, i) => Object.assign(blankEntry(), { id: "guide-ts" + i, title, pages: "" + (280 + i * 20), status: i < 2 ? "finished" : "want" })) }));
+  return dayOn(dev, "triage", { ser: ".trrow .hint", next: '[data-tr="next"]', keep: '[data-tr="keep"]', go: '[data-tr="go"]' });
 } };
 /* 🧭 Built for you and never pressed, at the foot of 🌅 Your day */
 SHOTS["today-built"] = { async at(dev) {
