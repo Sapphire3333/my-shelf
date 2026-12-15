@@ -1404,7 +1404,7 @@ SHOTS["set-copies"] = { async at(dev) {
   await until(() => !$(".golit"), 5000);
   await place(card, 20);
   const rows = $$("#setCopies .copyrow");
-  return { clip: box(card, dev === "ph" ? 6 : 14), spots: { me: rows[0], other: rows[1] } };
+  return { clip: box(card, dev === "ph" ? 6 : 14), spots: { sync: need("#setCopies [data-syncnow]"), me: rows[0], other: rows[1] } };
 } };
 /* Today's line when a copy's changes have waited a quarter of an hour */
 SHOTS["set-copiesline"] = { async at(dev) {
