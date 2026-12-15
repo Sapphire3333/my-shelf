@@ -54,7 +54,7 @@
 //
 // No npm packages: fetch and WebCrypto only, like the app's other functions.
 
-const FN_VERSION = 3;
+const FN_VERSION = 4;
 const BOOKS_MAX = 2000;
 const DAYS_MAX = 14;
 const GIVE_MAX = 3e6;
@@ -177,6 +177,8 @@ const mcpTools = () => [
 ];
 
 const rpcOk = (id, result) => ({ jsonrpc: "2.0", id, result });
+// what a failure says to the chat: a database that gave up on a long read is told plainly
+const tidyErr = (e) => { const m = String(e && e.message || e); return /57014|statement timeout|canceling statement/i.test(m) ? "The cloud took too long to read the shelf (it reads faster once every story has taken its light shape, which the app does by itself): ask again in a minute." : m; };
 const rpcErr = (id, code, message) => ({ jsonrpc: "2.0", id: id === undefined ? null : id, error: { code, message } });
 const textResult = (text, isError) => ({ content: [{ type: "text", text: String(text).slice(0, MCP_TEXT_MAX) }], isError: !!isError });
 const plain = (html) => String(html == null ? "" : html).replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>\s*<p>/gi, "\n\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
@@ -185,11 +187,17 @@ const when = (ms) => { const n = +ms; return Number.isFinite(n) && n > 0 ? new D
 const pat = (w) => encodeURIComponent("*" + String(w).replace(/[*%,().\\"'`]/g, " ").replace(/\s+/g, " ").trim() + "*");
 const counted = async (path) => { const r = await db(path + "&select=id&limit=1", { headers: { Prefer: "count=exact" } }); return parseInt(String(r.range.split("/")[1] || "0"), 10) || 0; };
 
+// the database gives a query eight seconds; counting by a field inside data reads every row's body,
+// and a shelf whose stories are still whole in the cloud is a hundred megabytes of those. So the
+// shelf is read a thousand rows a page, two small columns each, and counted here.
 async function shelfCount(uid) {
   const all = await counted("books?" + uid + NOT_PART);
-  const by = {};
-  for (const [k, f] of [["reading", "data->>status=eq.reading"], ["finished", "data->>status=eq.finished"], ["want", "data->>status=eq.want"], ["fic", "data->>kind=eq.fic"], ["ai", "data->>kind=eq.ai"]])
-    by[k] = await counted("books?" + uid + NOT_PART + "&" + f);
+  const by = { reading: 0, finished: 0, want: 0, fic: 0, ai: 0 };
+  for (let from = 0; from <= all; from += 1000) {
+    const { rows } = await db("books?" + uid + NOT_PART + "&select=status:data->>status,kind:data->>kind&order=id.asc&limit=1000&offset=" + from);
+    for (const r of rows || []) { if (r.status === "reading" || r.status === "finished" || r.status === "want") by[r.status]++; if (r.kind === "fic" || r.kind === "ai") by[r.kind]++; }
+    if (!rows || rows.length < 1000) break;
+  }
   const newest = await db("books?" + uid + NOT_PART + "&select=modified&order=modified.desc&limit=1");
   const at = newest.rows && newest.rows[0] ? +newest.rows[0].modified : 0;
   return [
@@ -307,7 +315,8 @@ async function mcpOne(m, uid) {
       case "ping": return rpcOk(m.id, {});
       case "tools/list": return rpcOk(m.id, { tools: mcpTools() });
       case "tools/call": {
-        const r = await mcpCall(uid, m.params);
+        let r;
+        try { r = await mcpCall(uid, m.params); } catch (e) { return rpcOk(m.id, textResult(tidyErr(e), true)); }
         return r ? rpcOk(m.id, r) : rpcErr(m.id, -32602, "Unknown tool: " + String(m.params && m.params.name || ""));
       }
       case "resources/list": return rpcOk(m.id, { resources: [] });
@@ -315,7 +324,7 @@ async function mcpOne(m, uid) {
       case "prompts/list": return rpcOk(m.id, { prompts: [] });
       default: return rpcErr(m.id, -32601, "Method not found: " + m.method);
     }
-  } catch (e) { return rpcErr(m.id, -32603, String(e && e.message || e)); }
+  } catch (e) { return rpcErr(m.id, -32603, tidyErr(e)); }
 }
 
 async function mcp(req, q) {

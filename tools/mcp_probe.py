@@ -23,7 +23,7 @@ def main(argv):
     n = [0]
     bad = []
 
-    def post(method, params=None, notify=False):
+    def post(method, params=None, notify=False, unknown=False):
         msg = {"jsonrpc": "2.0", "method": method}
         if params is not None: msg["params"] = params
         if not notify: n[0] += 1; msg["id"] = n[0]
@@ -46,6 +46,11 @@ def main(argv):
             return None
         try: j = json.loads(body) if body else None
         except Exception: j = None
+        if unknown:
+            ok = bool(j) and (j.get("error") or {}).get("code") == -32601
+            print("%-22s -> %d in %d ms: %s" % (method, status, ms, "a -32601 error, as it should be" if ok else body[:200]))
+            if not ok: bad.append("an unknown method did not get a -32601 error")
+            return None
         if status != 200 or not j or "result" not in j:
             print("%-22s -> %d in %d ms: %s" % (method, status, ms, body[:300])); bad.append(method + " answered " + str(status)); return None
         print("%-22s -> 200 in %d ms" % (method, ms))
@@ -85,7 +90,7 @@ def main(argv):
         call("shelf_book", args)
     else:
         print("   no book to open")
-    r = post("no/such/method")
+    r = post("no/such/method", unknown=True)
     if r is not None: bad.append("an unknown method was answered as if it existed")
     print("done:", "every step answered" if not bad else "%d problem(s)" % len(bad))
     for b in bad: print("  x", b)

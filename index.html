@@ -16184,6 +16184,31 @@ async function cloudRowsAssemble(s,uid,rows,localOf){
     if(row.short){row.modified=Math.max(0,(row.modified||0)-1);if(rb.modified)rb.modified=row.modified;console.warn("[shelf] a part of",row.id,"is not in the cloud; asked again on the next pull");}}
   return rows;
 }
+/* ┌─ EVERY STORY TAKES THE LIGHT SHAPE ONCE ─────────────────────────────────┐
+   │ A story the cloud holds whole takes the light shape only when it is next  │
+   │ sent, so a shelf's stories stayed whole for weeks, and anything that      │
+   │ reads the cloud by a field inside data (the door's counts and finds) had  │
+   │ to read every chapter of every story to get there: a hundred megabytes,  │
+   │ and the database gives a query eight seconds. So once, after a pull, a   │
+   │ copy queues an upload of every book of its own that has parts, a few at  │
+   │ a time: runOp finds the cloud's copy at the same stamp and sends the     │
+   │ parts the cloud lacks and the head, and nothing else changes; another    │
+   │ copy that runs the sweep after it finds every part there and sends the   │
+   │ head alone. Nothing local is written, no stamp moves: this is not the    │
+   │ tidy-up the door above warns of. The meta row partsSwept says it is done │
+   │ here; a copy closed midway keeps its queue and carries on.               │
+   └───────────────────────────────────────────────────────────────────────────┘ */
+let partsSweepDone=false;
+async function partsSweepSoon(now){
+  if(partsSweepDone||!SYNC.on||!SYNC.user)return 0;
+  const r=await dbGet("meta","partsSwept");if(r&&r.v){partsSweepDone=true;return 0;}
+  partsSweepDone=true;
+  const ids=books.filter(b=>b&&b.id!=null&&PART_FIELDS.some(f=>partFull(b[f]))).map(b=>b.id);
+  let i=0;const step=()=>{const end=Math.min(ids.length,i+25);for(;i<end;i++)enqueue({kind:"book",id:ids[i]});
+    if(i<ids.length){if(now)step();else setTimeout(step,800);}else dbPut("meta",{k:"partsSwept",v:Date.now()});};
+  if(ids.length)step();else dbPut("meta",{k:"partsSwept",v:Date.now()});
+  return ids.length;
+}
 /* one book's row from the cloud, whole: {id, data, modified, pt} or null */
 async function cloudBookRead(s,uid,id){
   const {data:row,error}=await s.from("books").select("id,data,modified").eq("user_id",uid).eq("id",id).maybeSingle();
@@ -17138,6 +17163,7 @@ async function pullAll(){
     drvWatchSoon();
     {let now="";try{now=JSON.stringify(SYNC.seen);}catch(e){}if(!now||now!==seenWas)dbPut("meta",{k:"seenMod",v:SYNC.seen});}
     setSync("synced");SYNC.pulledAt=Date.now();   /* read by tasksDiag */
+    try{partsSweepSoon();}catch(e){}   /* see EVERY STORY TAKES THE LIGHT SHAPE ONCE */
     inboxCloudPoke();   /* what the 📚 button left in the cloud goes in now — see THE BUTTON THROUGH THE CLOUD */
     metaLeanSaveSoon();   /* see THE STAMPS OUTLAST A VISIT */
     /* a new device has now heard whether a copy of its settings exists */
@@ -21958,6 +21984,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-15.13",nogo:"nowhere to open: how stories already in your cloud take their light shape",noguide:"nothing on a screen changed",lines:["<b>☁ Every story takes its light shape by itself.</b> Since the last build a story travels as a small row and a row per chapter, but one already in your cloud took that shape only when next edited, and the door's counts for the Claude app read every chapter of every story meanwhile and ran out of time. Once, after this build's first sync on a copy, it sends every story of its own in the new shape, a few at a time in the background: the pill shows them going. The door's count also reads the shelf a page at a time now, and says so plainly if the cloud is still too slow: for that, paste the function into Supabase once more (version 4)."]},
   {v:"2026-12-15.12",go:["el:care:#secFicBlb"],guide:["care|ficblurbs"],lines:["<b>📝 Fic blurbs from their files.</b> A fic brought in from your Drive folder by its file's name alone had no blurb, though the file AO3 wrote carries one, and its fandom, characters and relationships with it. 🧰 Shelf care, under 🔧 Fill in, has <b>📝 Fic blurbs from their files</b>: it says how many fics have a file and no blurb, and <b>📝 Read the N files</b> reads each file on this device (Drive signed in here) and fills in what is empty, never what you typed yourself. ⏹ Stop keeps what is done; one ↶ takes the lot back."]},
   {v:"2026-12-15.11",go:["guide:map:book|fandoms"],guide:["book|fandoms"],lines:["<b>🎭 The fandom box in ✎ Edit: typing, Enter and the list.</b> Pressing a chip or a suggestion with letters half typed kept those letters as a fandom of their own, so the list filled with the starts of names; a press never takes the typing for a fandom now. Enter puts the fic under the one fandom of yours the letters start, and adds a new one only when none does. <b>✎ Tidy the list</b> shows one fandom a line with how many stories it has, and a name that is the start of a longer fandom of yours has <b>⇢ Fold into</b> it: its stories and cast move under the longer name in one press."]},
   {v:"2026-12-15.10",go:["el:settings:#secDoorClaude"],guide:["set|door"],lines:["<b>🔌 The Claude app reads your shelf, from any chat.</b> The door for Claude speaks to the Claude app as a connector now: added once at claude.ai → Settings → Connectors, any chat there, on your phone too, can say how many books you have, find a book by a word of its title or author and open its page, with My Shelf open nowhere. It reads only. ⚙ Settings → 🔑 Keys and services → 🚪 A door for Claude → 🔌 The Claude app itself has the address to copy, shows the key from the door's address, and gives the steps and a ten-minute trial; the function must be pasted into Supabase again first (version 3; Check it says which is there)."]},
