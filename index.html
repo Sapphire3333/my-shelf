@@ -16454,7 +16454,7 @@ async function runOp(op){
     }
   }else if(op.kind==="cover"){
     const c=await dbGetOrThrow("covers",op.id);
-    if(c&&c.data){const bl=dataURLtoBlob(c.data);
+    if(c&&c.data){const bl=String(op.id).slice(0,2)==="__"?dataURLtoBlob(c.data):await covForCloud(c.data);   /* see COVERS TAKE LESS ROOM IN THE CLOUD */
       await storagePut(coverPath(op.id),bl);}   /* see A FILE GOES UP AS ITSELF */
   }else if(op.kind==="coverDel"){
     /* storage answers a failure with {error}, it does not throw — unread, a
@@ -16463,11 +16463,138 @@ async function runOp(op){
     const {error}=await s.storage.from("shelf").remove([coverPath(op.id)]);if(error)throw error;
   }else if(op.kind==="img"){
     const im=await dbGetOrThrow("images",op.key);
-    if(im&&im.data){const bl=dataURLtoBlob(im.data);
+    if(im&&im.data){const bl=covImgKey(op.key)?await covForCloud(im.data):dataURLtoBlob(im.data);
       await storagePut(imgPath(op.key),bl);}
   }else if(op.kind==="imgDel"){
     const {error}=await s.storage.from("shelf").remove([imgPath(op.key)]);if(error)throw error;
   }
+}
+/* ┌─ COVERS TAKE LESS ROOM IN THE CLOUD ─────────────────────────────────────┐
+   │ The free cloud holds 1 GB of files and sends 5 GB a month. A cover went  │
+   │ up as it is kept here, up to COVER_MAX px of JPEG, some 90 KB each, so   │
+   │ some eleven thousand covers filled it, and every new device fetched the  │
+   │ same weight back. What goes up now is a copy made for the cloud          │
+   │ (covForCloud): CLOUD_COV px on its long side, webp, about 37 KB where    │
+   │ the kept one is 96 (the mean of sixty publishers' covers), 11 thousand   │
+   │ of them in 0.4 GB. This device's own cover stays as it is; a device that │
+   │ fetches one gets the small copy, which is sharp on a book's page and a   │
+   │ little soft opened full screen. It is sent only when it saves a tenth or │
+   │ more, a GIF goes up whole (it may move), and a picture that can't be     │
+   │ opened here goes up as it is.                                            │
+   │ Only covers: a book's own (the covers folder, ids beginning "__" left    │
+   │ alone, see A COVER KEY BEGINNING __ IS NOT A BOOK) and a story's, kept   │
+   │ among the images as "<collection>|<story>" (covImgKey). Scrapbook        │
+   │ pictures, maps, photos and files to read go up as they are.              │
+   │ THE ONES ALREADY THERE are done once, by the computer, while the app is  │
+   │ open (ccsRun, one of THE JOBS KEEP GOING, so one tab, and only once this │
+   │ copy has heard from the cloud). It asks for each folder a thousand names │
+   │ at a time and puts the small copy over a file only when that file's size │
+   │ is, to the byte, that of the cover kept here: then it is surely this     │
+   │ picture. One of another size is left as it is and counted, and so is one │
+   │ this device doesn't have. Nothing is downloaded and coverV isn't         │
+   │ touched, so no other device fetches anything. It stops for a change of   │
+   │ yours waiting to go up, keeps its place (CCS.st, meta "covCloudRun") so  │
+   │ a closed page carries on where it was, and when both folders are through │
+   │ writes settings.covCloudDone, which tells every device. The line under   │
+   │ the cloud's total in Books to read here says how far it is, with a       │
+   │ pause.                                                                   │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const CLOUD_COV=600,CLOUD_COV_Q=.78,CLOUD_COV_SKIP=36*1024;
+async function covForCloud(data){
+  const bl=dataURLtoBlob(data);if(!bl.size||/gif/i.test(bl.type)||typeof createImageBitmap!=="function")return bl;
+  let bm=null;
+  try{
+    bm=await createImageBitmap(bl);const big=Math.max(bm.width,bm.height),k=Math.min(1,CLOUD_COV/(big||1));
+    if(k===1&&bl.type==="image/webp")return bl;   /* a small copy already, come down from the cloud */
+    const c=document.createElement("canvas");c.width=Math.max(1,Math.round(bm.width*k));c.height=Math.max(1,Math.round(bm.height*k));
+    const x=c.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(bm,0,0,c.width,c.height);
+    let out=await new Promise(r=>c.toBlob(r,"image/webp",CLOUD_COV_Q));
+    if(!out||out.type!=="image/webp"){x.globalCompositeOperation="destination-over";x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);out=await new Promise(r=>c.toBlob(r,"image/jpeg",.8));}
+    return out&&out.size&&out.size<bl.size*.9?out:bl;
+  }catch(e){return bl;}finally{try{if(bm&&bm.close)bm.close();}catch(e){}}
+}
+/* "<collection>|<story>" of a story that has a cover of its own: its picture, not one of a scrapbook's */
+function covStoryOf(key){const i=String(key).indexOf("|");if(i<1||String(key).slice(0,2)==="__")return null;
+  const b=books.find(x=>x&&x.id===String(key).slice(0,i)),id=String(key).slice(i+1);return (b&&(b.entries||[]).find(en=>en&&en.id===id&&en.cover))||null;}
+const covImgKey=key=>!!covStoryOf(key);
+const CCS={on:false,st:null,say:"",stop:false,bad:0,wait:0};
+const ccsOff=()=>!!settings.covCloudDone;
+async function ccsLoad(){if(CCS.st)return CCS.st;let r=null;try{r=await dbGet("meta","covCloudRun");}catch(e){}
+  return CCS.st=Object.assign({dir:"covers",off:0,seen:0,made:0,was:0,now:0,small:0,other:0,none:0,kept:0,paused:false},(r&&r.v)||{});}
+const ccsSave=()=>dbPut("meta",{k:"covCloudRun",v:CCS.st}).catch(()=>{});
+/* every cover there could be: books' own and stories' */
+const ccsAll=()=>books.reduce((n,b)=>n+(b.coverV?1:0)+(b.entries||[]).filter(en=>en&&en.cover).length,0);
+function ccsLine(){
+  const d=settings.covCloudDone,st=CCS.st,less=n=>fmtBytes(Math.max(0,n));
+  if(d&&Date.now()-d.at>30*864e5)return "";   /* said for a month */
+  if(d)return `🖼 The covers in the cloud were made smaller on ${esc(printDay(dayKeyOf(new Date(d.at))))}: ${(+d.made||0).toLocaleString()} covers, ${less(d.was-d.now)} less. Each device keeps the covers it has.`;
+  if(histDev()!=="computer")return "🖼 The covers in the cloud are being made smaller by the computer, whenever My Shelf is open there.";
+  if(!st||!(st.seen||st.paused))return "🖼 The covers in the cloud will be made smaller by this computer while My Shelf is open. It begins by itself a few minutes after the app opens.";
+  const n=ccsAll();
+  return `🖼 Making the covers in the cloud smaller${st.paused?", paused":""}: ${st.seen.toLocaleString()} of about ${Math.max(n,st.seen).toLocaleString()} looked at, ${less(st.was-st.now)} less so far.${CCS.say?" "+esc(CCS.say):""}`;
+}
+const ccsHtml=()=>!SYNC.on||!SYNC.user?"":`<div class="hint hrow2" style="margin:6px 0 0;gap:8px;align-items:center;flex-wrap:wrap"><span id="ccsLine" style="flex:1 1 220px;min-width:0">${ccsLine()}</span>${ccsOff()||histDev()!=="computer"?"":`<button class="btn smallbtn" id="ccsPause">${CCS.st&&CCS.st.paused?"▶ Go on":"⏸ Pause"}</button>`}</div>`;
+function ccsPaint(){const l=document.getElementById("ccsLine");if(l)l.innerHTML=ccsLine();const b=document.getElementById("ccsPause");if(b)b.textContent=CCS.st&&CCS.st.paused?"▶ Go on":"⏸ Pause";}
+document.addEventListener("click",async e=>{const t=e.target.closest&&e.target.closest("#ccsPause");if(!t)return;e.preventDefault();
+  const st=await ccsLoad();st.paused=!st.paused;CCS.say="";await ccsSave();ccsPaint();if(!st.paused){CCS.wait=0;ccsRun(true).catch(()=>{});}});
+/* one file the folder named: what became of it ("" when it is no cover), and for one made smaller its size before and after.
+   A change that came while it went up goes up after it. */
+async function ccsOne(dir,o,stories){
+  const base=String(o.name||"").replace(/\.jpg$/i,""),m=o.metadata||{},size=+m.size||0,key=dir==="covers"?base:base.replace("__","|");
+  if(!size||base.slice(0,2)==="__"||(dir==="images"&&!stories.has(key)))return {k:""};
+  if(size<CLOUD_COV_SKIP||(m.mimetype==="image/webp"&&size<3*CLOUD_COV_SKIP))return {k:"small"};
+  const waits=()=>SYNC.queue.some(q=>dir==="covers"?(q.kind==="cover"||q.kind==="coverDel")&&q.id===key:(q.kind==="img"||q.kind==="imgDel")&&q.key===key);
+  const stamp=()=>{const x=dir==="covers"?books.find(b=>b.id===key):covStoryOf(key);return x?+x.coverV||0:-1;},at=stamp();
+  if(at<0||waits())return {k:"kept"};
+  let r=null;try{r=await dbGet(dir==="covers"?"covers":"images",key);}catch(e){}
+  if(!r||!r.data)return {k:"none"};
+  if(covRealBytes(r.data)!==size)return {k:"other"};
+  const bl=await covForCloud(r.data);
+  if(bl.size>=size*.9||waits()||stamp()!==at)return {k:"kept"};
+  await storagePut(dir==="covers"?coverPath(key):imgPath(key),bl);
+  if(stamp()!==at&&stamp()>=0)enqueue(dir==="covers"?{kind:"cover",id:key}:{kind:"img",key});
+  return {k:"made",was:size,now:bl.size};
+}
+/* counted once: a group tried again counts its made ones as they are made, and the rest when all of it is through */
+function ccsTally(st,got,all){for(const g of got){const r=g.value;if(!r||!r.k||(!all&&r.k!=="made"))continue;
+  st[r.k]++;if(r.k==="made"){st.was+=r.was;st.now+=r.now;}}
+  if(all)st.seen+=got.filter(g=>g.value&&g.value.k).length;}
+async function ccsRun(hand){
+  if(CCS.on||ccsOff()||(TEST_RUN&&!hand)||histDev()!=="computer"||!SYNC.on||!SYNC.user||!SYNC.supa||!navigator.onLine||Date.now()<CCS.wait||!jobsHeard())return 0;
+  const st=await ccsLoad();if(st.paused)return 0;
+  CCS.on=true;const was=st.made;
+  try{
+    for(const dir of ["covers","images"]){
+      if(dir==="covers"&&st.dir==="images")continue;
+      if(st.dir!==dir){st.dir=dir;st.off=0;}
+      for(;;){
+        const {data,error}=await SYNC.supa.storage.from("shelf").list(SYNC.user.id+"/"+dir,{limit:1000,offset:st.off,sortBy:{column:"name",order:"asc"}});
+        if(error)throw error;
+        const L=(data||[]).filter(o=>o&&o.name),stories=new Set(dir==="images"?books.flatMap(b=>(b.entries||[]).filter(en=>en&&en.cover).map(en=>b.id+"|"+en.id)):[]);
+        for(let i=0;i<L.length;i+=3){
+          /* yours first, for a minute and a half at most: a change that can't go up must not hold this for good */
+          for(let w=0;w<60&&SYNC.queue.length&&navigator.onLine&&!st.paused;w++)await new Promise(r=>setTimeout(r,hand==="test"?2:1500));
+          if(st.paused||!navigator.onLine||!SYNC.on||!SYNC.user)return st.made-was;
+          const got=await Promise.allSettled(L.slice(i,i+3).map(o=>ccsOne(dir,o,stories))),bad=got.find(g=>g.status==="rejected");
+          /* one that didn't go up is tried again, three times now and then at the next run; after five runs at the same place it is left */
+          if(bad&&!(st.stuck&&st.stuck.at===dir+st.off&&st.stuck.n>=5)){
+            ccsTally(st,got,false);
+            if(++CCS.bad>=3){st.stuck={at:dir+st.off,n:st.stuck&&st.stuck.at===dir+st.off?st.stuck.n+1:1};throw bad.reason;}
+            await new Promise(r=>setTimeout(r,hand==="test"?2:3000));i-=3;continue;}
+          CCS.bad=0;ccsTally(st,got,true);
+          st.off+=Math.min(3,L.length-i);
+          if(i%60===0){await ccsSave();ccsPaint();}
+        }
+        await ccsSave();ccsPaint();
+        if(!data||data.length<1000)break;
+      }
+    }
+    settings.covCloudDone={at:Date.now(),made:st.made,was:st.was,now:st.now,other:st.other,none:st.none};saveSettings();CCS.say="";bfCloud=null;
+    if(st.made)bannerNote(`🖼 The covers in your cloud take less room now: ${fmtBytes(st.was-st.now)} less.`,9000);
+    if(q("#bfCard"))refreshBookFiles(true);
+  }catch(e){CCS.bad=0;CCS.wait=Date.now()+10*60000;CCS.say="The cloud didn't answer ("+String((e&&e.message)||e).slice(0,80)+"); it goes on by itself in ten minutes.";}
+  finally{CCS.on=false;await ccsSave();ccsPaint();}
+  return st.made-was;
 }
 /* How many book rows share one request. Books can carry long notes and
    summaries, so this stays modest rather than clever. */
@@ -17344,7 +17471,7 @@ async function loadImgData(key){
   if(r)return r.data;
   if(SYNC.on&&SYNC.user&&navigator.onLine){
     try{const {data,error}=await SYNC.supa.storage.from("shelf").download(imgPath(key));
-      if(!error&&data){const durl=await blobToDataURL(data);await dbPut("images",{key,data:durl});return durl;}}catch(e){}
+      if(!error&&data){const durl=await blobToDataURL(data),en=covStoryOf(key);await dbPut("images",en&&en.coverV?{key,data:durl,v:en.coverV}:{key,data:durl});return durl;}}catch(e){}
   }
   return null;
 }
@@ -18228,6 +18355,8 @@ function jobsPlan(t0){
     /* while you are in the window its own looks do this; out of it, every five minutes */
     ["your other device's changes",5*m,5*m,()=>{if(!SYNC.on||!SYNC.user||!navigator.onLine||(!document.hidden&&document.hasFocus())||Date.now()-lastFocusPull<4*m)return;
       lastFocusPull=Date.now();return syncRound();},1],
+    /* see COVERS TAKE LESS ROOM IN THE CLOUD: one run from here goes on until it is through */
+    ["smaller covers in the cloud",5*m,3*m,()=>ccsRun()],
     ["backups and the bin",5*m,5*m,()=>{if(Date.now()-lastMaint<=3600000)return;lastMaint=Date.now();maybeAutoBackup();maybeFolderBackup();maybeFileBackup();maybeDriveBackup();purgeTrash();},1]
   ].map(([what,every,first,run,any])=>({what,every,next:t0+first,run,any}));
 }
@@ -19005,6 +19134,7 @@ async function coverDiag(){
   const fS=covFp(screenSrc),fL=covFp(local),fC=cloud==null?null:covFp(cloud);
   const say=[];
   if(local==null&&fC)say.push("This device has NO cover stored, and the cloud has one — this device has never pulled it.");
+  else if(fC&&fL!==fC&&/^data:image\/webp/.test(cloud)&&!/^data:image\/webp/.test(local||""))say.push("The cloud holds a smaller copy, made for the cloud, so its fp differs from this device's whole one even when it is the same picture. Compare their width and height: the same shape is the same cover.");
   else if(fC&&fL!==fC)say.push("The cloud's picture is NOT the one this device holds. This device is behind — it has not pulled the newer one, or something between here and the cloud is handing back an old copy.");
   else if(fC&&fL===fC)say.push("This device and the cloud hold the SAME picture.");
   if(local!=null&&screenSrc&&fS!==fL)say.push("What is drawn on the page is not what is stored — the page is painting from something stale.");
@@ -19052,14 +19182,14 @@ async function coverPullOne(id){
 async function coverSweep(say){
   if(!(SYNC.on&&SYNC.user&&SYNC.supa))return {err:"This device is not syncing, so there is no cloud copy to compare with."};
   if(!navigator.onLine)return {err:"Offline — the cloud cannot be asked just now."};
-  const uid=SYNC.user.id,cloud=new Map();
+  const uid=SYNC.user.id,cloud=new Map(),small=new Set();   /* small: copies made for the cloud */
   say("Asking the cloud what it has…");
   for(let off=0;off<40000;off+=1000){
     const {data,error}=await SYNC.supa.storage.from("shelf").list(uid+"/covers",{limit:1000,offset:off});
     if(error)return {err:"The cloud's list could not be read: "+(error.message||error)};
     (data||[]).forEach(f=>{
       const nm=String(f.name||""),id=nm.replace(/\.jpg$/i,"");
-      if(id&&f.metadata&&f.metadata.size!=null)cloud.set(id,f.metadata.size);});
+      if(id&&f.metadata&&f.metadata.size!=null){cloud.set(id,f.metadata.size);if(f.metadata.mimetype==="image/webp")small.add(id);}});
     if(!data||data.length<1000)break;
   }
   /* a cover this device has made and not yet sent is NOT behind — it is ahead,
@@ -19071,8 +19201,11 @@ async function coverSweep(say){
   for(let i=0;i<mine.length;i++){
     if(i%25===0)say(`Checking ${i+1} of ${mine.length}…`);
     const id=mine[i];
-    let local=null;try{const r=await dbGet("covers",id);local=(r&&r.data)||null;}catch(e){}
+    let local=null,v=null;try{const r=await dbGet("covers",id);local=(r&&r.data)||null;v=r&&r.v!=null?r.v:null;}catch(e){}
     const n=covRealBytes(local);
+    /* the cloud's is a small copy and this one is whole: their sizes never agree, so only a stamp that differs
+       says it is another picture — see COVERS TAKE LESS ROOM IN THE CLOUD */
+    if(n!=null&&small.has(id)&&!/^data:image\/webp/.test(local)){const b=books.find(x=>x.id===id);if(v==null||!b||v===(+b.coverV||0))continue;}
     /* no copy here at all counts as behind, and so does a different size */
     if(n==null||n!==cloud.get(id))off.push(id);
   }
@@ -21232,6 +21365,7 @@ const GUIDE=[
        ["me","In <b>⚙ Settings → ☁ Devices and Drive</b>, under <b>☁ My copies</b>, the first row is this copy: its build, when it last sent to your cloud and took the cloud's news, and <b>✓ nothing waiting to send</b> or how many changes are waiting."],
        ["other","Each other copy (a phone's app, a second browser) has a row as it last said. One with changes that hadn't left it says so in amber: open My Shelf there and they go. One that was <b>closed before it had caught up</b> says that too: keep it open there until ☁ says ✓ Caught up."],
        ["go","When changes have waited a quarter of an hour in any copy, a line at the top of 🏠 Today says which; <b>☁ My copies</b> on it opens this card. 🔎 Jump finds it as <i>my copies</i>."],
+       [null,"Covers go up as smaller copies, so they fill less of the free cloud; each device keeps the covers it has. <b>⚙ Settings → 🛟 Backups and room → Books to read here</b> says how much of the cloud is full, and how far the computer has got with making the covers already there smaller, with <b>⏸ Pause</b>."],
        [null,"A copy not heard from for a month leaves the list."]],
      show:{open:"setCopies",ring:[["#setCopies .copyrow",1]]}},
     {id:"bkdrive",t:"☁ Backups into your Drive",sub:"a copy a day, by itself",pics:["set-bkdrive","set-bkdrv","set-bkdrvon","set-bkline"],
@@ -22119,6 +22253,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-15.29",go:["el:settings:#secBookFiles"],guide:["set|copies"],lines:["<b>🖼 Covers take much less room in your cloud.</b> A free cloud holds 1 GB, and covers filled it fastest. They go up as smaller copies now, well under half the size. The ones already there are made smaller by your computer while My Shelf is open there: it begins by itself a few minutes after opening, waits whenever something of yours has to go up first, and carries on where it was if you close it. Nothing is downloaded, and every device keeps the covers it has. <b>⚙ Settings → Backups and room → Books to read here</b> says how far it is, with a pause."]},
   {v:"2026-12-15.28",go:["arc:pi"],guide:["chal|pipes"],lines:["<b>🚰 The pipes are glass.</b> Clear tubes with bright collars, real curves at the bends, and the ink glows inside them, so you can see at a glance how far it has come. Your cover lies darker under the board and comes up in colour where the ink has run. When you win, the whole way stays lit. 🎲 Challenges → 🕹 Games → A steady hand."]},
   {v:"2026-12-15.27",go:["guide:map:rd|puzzle"],guide:["rd|puzzle"],lines:["<b>🔑 A puzzle's answer shows with one press.</b> With 🧩 on, <b>🔑 Solution</b> and the <b>💡</b> step were covered until you held your finger on them. Now one press uncovers the answer and it stays, so you can read and scroll it with your hands free. Press it again to cover it."]},
   {v:"2026-12-15.26",nogo:1,noguide:"what travels between devices, with no button of its own",lines:["<b>🖼 A changed book no longer sends its cover again.</b> When a book changed on one device, every other device downloaded its cover again, even when the cover was the same. A cover now travels only when it is new, so syncing is faster and uses much less of your cloud's monthly allowance."]},
@@ -48605,6 +48740,7 @@ async function refreshBookFiles(again){
   const box=q("#bfCard");if(!box)return;
   drvCardWire(document);   /* the Drive card stands beside this one on Settings */
   if(again||!bfCloud){try{bfCloud=await bfCloudCount();}catch(e){bfCloud={err:(e&&e.message)||"no answer"};}}
+  try{await ccsLoad();}catch(e){}
   if(!q("#bfCard"))return;
   const rows=await bfRows(),cl=bfCloud&&bfCloud.files?bfCloud.files:null,kept=await drvKeptRows();
   const here=rows.reduce((a,r)=>a+r.here,0),up=cl?rows.reduce((a,r)=>a+(cl.get(r.id)||0),0):0;
@@ -48632,7 +48768,8 @@ async function refreshBookFiles(again){
   box.innerHTML=`${rows.length?`<div class="hrow2" style="gap:8px;align-items:baseline;flex-wrap:wrap"><b>${rows.length} file${rows.length===1?"":"s"}</b><span class="none">${fmtBytes(here)} on this device${cl?` · ${fmtBytes(up)} in the cloud`:""}</span></div>
       <div style="margin-top:6px">${rows.map(line).join("")}</div>`:kept.length?"":`<div class="none">No files yet. 📖 Read it here, on a book's page, takes an EPUB, a PDF, a Word file, an FB2, a comic (.cbz), a web page or a text file of the book.</div>`}
     <div class="hint" style="margin:8px 0 0">${cloudLine}${SYNC.on?` <button class="btn smallbtn" id="bfAgain">↻ Count again</button>`:""}</div>
-    ${bfCloud&&!bfCloud.err&&bfCloud.total>BF_FREE*0.8?`<div class="hint" style="color:var(--amber-ink);margin:6px 0 0">Past four-fifths of the free plan — forgetting files you've finished frees the most room.</div>`:""}
+    ${ccsHtml()}
+    ${ccsOff()&&bfCloud&&!bfCloud.err&&bfCloud.total>BF_FREE*0.8?`<div class="hint" style="color:var(--amber-ink);margin:6px 0 0">Past four-fifths of the free plan — forgetting files you've finished frees the most room.</div>`:""}
     <div class="hint" style="margin:6px 0 0">A file given here is kept on every device and once in the cloud. Forget takes it off both at once, and ↶ brings it back. A book you delete keeps its file in Recently deleted for ${TRASH_DAYS} days, then both go.</div>
     ${keptHtml}`;
   qa("[data-bfopen]",box).forEach(b=>b.onclick=()=>openBook(b.dataset.bfopen,false));
@@ -106366,7 +106503,7 @@ async function storageHunt(){
    │ differ keep their own until one of them is changed, rather than the     │
    │ second to load quietly overruling the first.                            │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const SHARED_PREFS=["ficGoal","aiGoal","bpzCases","bpzNames","corrDrvDone","tmdbKey","lastfmKey","tmdbRegion","serInLeave","drvSortMove","blurbModel","healthLeave","drvConnNot","twinLeave","storyCopyLeave","castTwinLeave","castKeep","ownClashLeave","rdUsual","freeOff","nextLook","authorStars","savedShelves","nbModel","nbAhead","nudge","nudgeReady","shares","shareReady","quietUntil","seasonsOff","plateName","owlRecall","castStars","rdSound","fics","ficCards","drvConnLeave","claudeFandoms","claudeFandomLeave","owl","drive","drvLeave","drvPos","drvMarks","hlIn","claudeRead","claudeReadSeen","achNot","achNote","guessLv","pzGrid","pzCut","pzSrc","pzCloth","bigWay","diaDrill","drvSortGenre","sfxSet","finFx","petWear","qpPaper","accent","bandNames","inkSet","pagesGoal","langDefault","serBlurbs","serPrev","recapWords","taste","tastePrev","meUse","verdicts","claudeTidyLeave","claudeFitSeen","albumCover","devCopyPhone","devCopyComputer","setHistPhone","setHistComputer","songRules","drvNewLeft","drvSameLeave","simNot","gameHide","cardBack"];
+const SHARED_PREFS=["covCloudDone","ficGoal","aiGoal","bpzCases","bpzNames","corrDrvDone","tmdbKey","lastfmKey","tmdbRegion","serInLeave","drvSortMove","blurbModel","healthLeave","drvConnNot","twinLeave","storyCopyLeave","castTwinLeave","castKeep","ownClashLeave","rdUsual","freeOff","nextLook","authorStars","savedShelves","nbModel","nbAhead","nudge","nudgeReady","shares","shareReady","quietUntil","seasonsOff","plateName","owlRecall","castStars","rdSound","fics","ficCards","drvConnLeave","claudeFandoms","claudeFandomLeave","owl","drive","drvLeave","drvPos","drvMarks","hlIn","claudeRead","claudeReadSeen","achNot","achNote","guessLv","pzGrid","pzCut","pzSrc","pzCloth","bigWay","diaDrill","drvSortGenre","sfxSet","finFx","petWear","qpPaper","accent","bandNames","inkSet","pagesGoal","langDefault","serBlurbs","serPrev","recapWords","taste","tastePrev","meUse","verdicts","claudeTidyLeave","claudeFitSeen","albumCover","devCopyPhone","devCopyComputer","setHistPhone","setHistComputer","songRules","drvNewLeft","drvSameLeave","simNot","gameHide","cardBack"];
 /* `var` with no value on purpose: init starts at line ~9600, long before this
    line runs, and a saveSettings reaching prefsNote that early must find it
    merely unloaded — a `let` read there is a ReferenceError that stops the

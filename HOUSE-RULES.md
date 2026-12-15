@@ -12,6 +12,10 @@ and search the map before searching the file.
 
 - One file, index.html, with no build step. It works offline: IndexedDB on the
   device is the source of truth, and the cloud is a copy kept in step.
+- Covers go to the cloud as smaller copies (COVERS TAKE LESS ROOM IN THE
+  CLOUD); a device keeps its own as they are. A pull asks for a cover only
+  when its stamp, coverV, moved: whatever changes a cover stamps it, and
+  nothing else may.
 - The backup file's format stays readable by every older build.
 - config.js is public on purpose: it holds only the anonymous key.
 - Every count works in stage units: a collection's stories count one by one.

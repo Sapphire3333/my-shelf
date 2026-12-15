@@ -10521,6 +10521,52 @@ const SMOKE=`
         return "6 changed books: 5 covers asked for, the one unchanged left; a second change to all asks only for the one with no cover here";});
     }finally{syncRedrawSoon=kR;SYNC.on=keep.on;SYNC.supa=keep.supa;SYNC.user=keep.user;SYNC.seen=keep.seen;SYNC.queue=keep.q;META_LEAN=keep.lean;
       for(const n of names){await dbDel("books",id(n));await dbDel("covers",id(n));coverCache.delete(id(n));}}});
+  /* covers in the cloud: small copies go up, and the ones already there are swapped once */
+  await check("🖼 covers go up as small copies, a scrapbook picture as it is; the computer's one run swaps only files that are this very picture, carries on after a pause and a failed send, downloads nothing and leaves every stamp alone",async()=>{
+    const keep={supa:SYNC.supa,user:SYNC.user,on:SYNC.on,q:SYNC.queue.slice(),pulled:SYNC.pulledAt,done:settings.covCloudDone,st:CCS.st,url:CFG.url},kF=window.fetch,kN=bannerNote,kP=document.documentElement.dataset.phone;
+    const files=new Map();let lists=0,downs=0,puts=0,failPut=0;const said=[];
+    const pic=(w,h,n)=>{const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d");for(let i=0;i<900;i++){x.fillStyle="hsl("+((i*37+n*11)%360)+",70%,"+(20+i%60)+"%)";x.fillRect((i*53+n*7)%w,(i*91)%h,40+i%50,30+i%70);}x.fillStyle="#000";x.font="60px serif";x.fillText("Cover "+n,20,h/2);return c.toDataURL("image/jpeg",.85);};
+    const dims=async b=>{const bm=await createImageBitmap(b);return bm.width+"x"+bm.height;};
+    const ids=["fx-cc1","fx-cc2","fx-cc3","fx-cc4","fx-cc5"],imgs=["fx-cc5|s1","fx-cc5|s2","fx-cc5|p1"];
+    try{
+      window.fetch=async(u,o)=>{const a=String(u).split("/storage/v1/object/shelf/fx/");if(a.length<2)return kF.apply(window,[u,o]);puts++;if(failPut){failPut--;return new Response("{}",{status:500});}files.set(a[1],o.body);return new Response("{}",{status:200});};
+      CFG.url=CFG.url||"http://127.0.0.1:1";bannerNote=x=>{said.push(x);};delete document.documentElement.dataset.phone;
+      const F=()=>{const a={};for(const k of ["select","eq","in","not","order","range","limit","update","upsert","delete","maybeSingle"])a[k]=()=>a;a.then=(ok,no)=>Promise.resolve({data:null,error:null}).then(ok,no);return a;};
+      SYNC.supa={from:F,auth:{getSession:async()=>({data:{session:{access_token:"t"}}})},storage:{from:()=>({download:async()=>{downs++;return {data:null,error:{status:404}};},
+        list:async(dir,o)=>{lists++;const d=dir.split("/")[1]+"/";return {data:[...files].filter(([k])=>k.indexOf(d)===0).map(([k,b])=>({name:k.slice(d.length),metadata:{size:b.size,mimetype:b.type}})).sort((a,b)=>a.name<b.name?-1:1).slice(o.offset,o.offset+o.limit),error:null};}})}};
+      SYNC.user={id:"fx"};SYNC.on=false;SYNC.queue=[];SYNC.pulledAt=Date.now();delete settings.covCloudDone;CCS.st=null;CCS.wait=0;await dbDel("meta","covCloudRun");
+      const P={};for(let i=0;i<5;i++)P[ids[i]]=pic(667,1000,i+1);P[imgs[0]]=pic(533,800,11);P[imgs[1]]=pic(667,1000,12);P[imgs[2]]=pic(900,700,13);
+      const bk=ids.map((id,i)=>Object.assign(blankBook(id),{title:"Small Cover "+i,modified:100,coverV:50+i},i===4?{type:"collection",entries:[Object.assign(blankEntry(),{id:"s1",title:"One",cover:true,coverV:7}),Object.assign(blankEntry(),{id:"s2",title:"Two",cover:true,coverV:8})],images:[{id:"p1"}]}:{}));
+      return await onShelf(bk,async()=>{
+        for(const id of ids)await dbPut("covers",{id,data:P[id]});for(const k of imgs)await dbPut("images",{key:k,data:P[k]});
+        /* one going up */
+        await runOp({kind:"cover",id:ids[0]});const up=files.get("covers/fx-cc1.jpg"),full=dataURLtoBlob(P[ids[0]]).size;
+        must(up&&up.type==="image/webp"&&up.size<full*.6&&(await dims(up))==="400x600","a cover went up as "+(up?up.type+" "+up.size+" "+await dims(up):"nothing")+" of "+full);
+        await runOp({kind:"img",key:imgs[0]});await runOp({kind:"img",key:imgs[2]});
+        must((await dims(files.get("images/fx-cc5__s1.jpg")))==="400x600"&&files.get("images/fx-cc5__p1.jpg").size===dataURLtoBlob(P[imgs[2]]).size,"a story's cover or a scrapbook picture went up wrong");
+        must((await dbGet("covers",ids[0])).data===P[ids[0]],"the cover kept here was changed");
+        /* the ones already there: whole ones, one of another picture, one this device hasn't got, the avatar and one of no book here */
+        files.clear();for(const id of ids)files.set("covers/"+id+".jpg",dataURLtoBlob(P[id]));for(const k of imgs)files.set("images/"+k.replace("|","__")+".jpg",dataURLtoBlob(P[k]));
+        files.set("covers/__avatar.jpg",dataURLtoBlob(P[ids[1]]));files.set("covers/fx-stranger.jpg",dataURLtoBlob(P[ids[1]]));files.set("covers/fx-cc2.jpg",dataURLtoBlob(pic(700,1000,99)));
+        await dbDel("covers",ids[2]);const before=new Map([...files].map(([k,b])=>[k,b.size]));
+        downs=0;SYNC.on=true;
+        const st=await ccsLoad();st.paused=true;must((await ccsRun("test"))===0&&!lists,"it ran while paused");st.paused=false;
+        /* the cloud answers nothing for a while: it stops, says so, and the next run does the rest */
+        failPut=9;await ccsRun("test");must(!settings.covCloudDone&&CCS.wait>Date.now()&&/goes on by itself/.test(CCS.say),"a cloud that didn't answer: "+CCS.say);
+        must((await ccsRun("test"))===0,"it asked again at once");failPut=0;CCS.wait=0;CCS.st=null;await ccsRun("test");
+        const less=[...files].filter(([k,b])=>b.size<before.get(k)*.6).map(([k])=>k).sort().join(" ");
+        must(less==="covers/fx-cc1.jpg covers/fx-cc4.jpg covers/fx-cc5.jpg images/fx-cc5__s1.jpg images/fx-cc5__s2.jpg","made smaller: "+less);
+        must([...files].filter(([k,b])=>b.size===before.get(k)).length===5,"a file that isn't surely this cover was written over");
+        const d=settings.covCloudDone;must(d&&d.other===1&&d.none===1&&d.made===5&&d.was>d.now*1.6&&!downs,"the count at the end: "+JSON.stringify(d)+", downloads "+downs);
+        must(books.every((b,i)=>b.coverV===50+i&&b.modified===100)&&books[4].entries.map(e=>e.coverV).join()==="7,8","a stamp moved");
+        must(said.some(x=>/take less room/.test(x))&&/were made smaller/.test(ccsLine()),"the note at the end: "+said.join(" | "));
+        lists=0;must((await ccsRun("test"))===0&&!lists,"it ran again once done");
+        /* the sweep: a small copy in the cloud is not a stale cover */
+        downs=0;await coverSweep(()=>{});must(downs===2,"the sweep asked for "+downs+" covers, not the other picture's and the missing one's alone");
+        return "667x1000 up at 400x600; of 10 files 5 swapped, the other picture, the one not held, the avatar, the stranger and the scrapbook's left; nothing downloaded, no stamp moved";});
+    }finally{window.fetch=kF;bannerNote=kN;if(kP!=null)document.documentElement.dataset.phone=kP;CFG.url=keep.url;SYNC.on=false;SYNC.supa=keep.supa;SYNC.user=keep.user;SYNC.queue=keep.q;SYNC.pulledAt=keep.pulled;SYNC.on=keep.on;CCS.st=keep.st;CCS.wait=0;CCS.say="";
+      if(keep.done)settings.covCloudDone=keep.done;else delete settings.covCloudDone;await dbDel("meta","covCloudRun");
+      for(const id of ids){await dbDel("covers",id);await dbDel("books",id);coverCache.delete(id);}for(const k of imgs)await dbDel("images",k);}});
   /* fetching a newer copy before a write keeps this device's unsent lines */
   await check("🧩 a newer cloud copy taken before a write (rdFreshen) keeps the lines kept here and not yet sent, binned and merged, and sends them",async()=>{
     const rows=new Map(),J=x=>JSON.parse(JSON.stringify(x)),keep={supa:SYNC.supa,user:SYNC.user,on:SYNC.on,seen:J(SYNC.seen||{}),q:J(SYNC.queue||[])},bn=bannerNote,wait=ms=>new Promise(r=>setTimeout(r,ms));
