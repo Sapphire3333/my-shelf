@@ -1378,6 +1378,17 @@ SHOTS["set-door-give"] = { async at(dev) {
   await place(give, 20);
   return { clip: box(give, dev === "ph" ? 6 : 14), spots: { give: $('[data-drgo="give"]'), giveoff: $('[data-drgo="giveoff"]'), line: $('[data-drcopy="gsql"]') } };
 } };
+/* the Claude app's connector block on the same card, open, before a key is shown */
+SHOTS["set-door-mcp"] = { async at(dev) {
+  signedIn(); settings.doorReady = true; doorAddr = ""; doorMcpKey = "";
+  doorSay = "✓ The function answers (version 3), and its table is there.<br>The key was made 3 days ago. Claude last came through an hour ago.";
+  await setGoTo("keys", "#secDoorClaude"); await wait(600); fabOff();
+  const card = need("#secDoorClaude");
+  await until(() => !$(".golit"), 5000);
+  const mcp = need("#drMcp", card); mcp.open = true; await wait(200);
+  await place(mcp, 20);
+  return { clip: box(mcp, dev === "ph" ? 6 : 14), spots: { mcp: $('[data-drcopy="mcp"]'), mcpkey: $('[data-drgo="mcpkey"]') } };
+} };
 /* two copies of an invented shelf: this one with nothing waiting, another with changes that have not left it */
 const copiesStandIn = dev => {
   SYNC.on = true; signedIn(); SYNC.queue.length = 0; const now = Date.now();
@@ -2893,6 +2904,29 @@ SHOTS["lib-fandom"] = { async at(dev) {
   await place(h, dev === "ph" ? 90 : 60);
   const worn = need(".fdcov,.gencov", w), cards = $$(".gcard,.tile,.gitem", w).filter(vis), m = need("#main").getBoundingClientRect(), r = box(cards.length ? [h, ...cards] : w, 0);
   return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, innerHeight - r.y - 90) }, dev === "ph" ? 6 : 14), spots: { head: need("[data-gart]", h), worn } };
+} };
+
+/* ✎ Edit → the fandom box: chips, the find-or-add line with its suggestions, the cast; and ✎ Tidy the list, one a line with ⇢ Fold into */
+const fdBoxSeed = () => {
+  ficSeed(); fandoms["The Salt Court"] = ["Ren Aster", "Tam Ilves", "The Harbourmaster"]; fandoms["Glasshouse Nine"] = ["Ren Aster", "Tam Ilves"]; fandoms["Glass"] = [];
+  at_("guide-f4").fandoms = ["Glass"];   /* a half-typed name that stayed on the list: the start of Glasshouse Nine */
+};
+const fdBoxOpen = async (dev) => {
+  await bookAt("guide-f1"); need("#toEdit").click(); await wait(900); fabOff();
+  const w = need("#ffWrap"), body = w.closest(".edsecbody"); if (body && body.hidden) { body.previousElementSibling.click(); await wait(400); }   /* the section it stands in may be folded */
+  const bx = need(".ffbox", w); await place(bx, dev === "ph" ? 90 : 60); return { w, bx };
+};
+SHOTS["book-fdbox"] = { async at(dev) {
+  fdBoxSeed(); const { w, bx } = await fdBoxOpen(dev);
+  const inp = need("#fdIn", w); inp.value = "Star"; inp.dispatchEvent(new Event("input")); await wait(250);
+  const sug = need("#fdSug [data-fdsug]", w), cast = need("[data-ch]", w);
+  return { clip: box(bx, dev === "ph" ? 8 : 14, dev === "ph" ? { top: 48 } : { left: 236 }), spots: { in: inp, sug, cast, tidy: need("#fdTidy", w) } };
+} };
+SHOTS["book-fdtidy"] = { async at(dev) {
+  fdBoxSeed(); const { w } = await fdBoxOpen(dev);
+  need("#fdTidy", w).click(); await wait(400); const bx = need(".ffbox", w); await place(bx, dev === "ph" ? 90 : 60);
+  const rows = $$(".fdrow", w), fold = need("[data-fdfold]", w), r = box([need(".lbl", bx), ...rows], 0);
+  return { clip: box({ x: r.x, y: r.y, w: r.w, h: r.h }, dev === "ph" ? 8 : 14), spots: { tidy: need("#fdTidy", w), fold, ren: need("[data-fdren]", rows[0]), del: need("[data-fddel]", rows[0]) } };
 } };
 
 /* ✎ Edit → Quotes with 📥 From an e-reader…; and its window with five highlights found */
