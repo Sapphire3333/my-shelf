@@ -3262,6 +3262,16 @@ SHOTS["ch-pipes"] = { async at(dev) {
   const s = arcSlot("pi"), tile = k => need('[data-pip="' + k + '"]'), free = s.cells.findIndex((c, i) => i > s.c && c.k === "p" && !c.lock && !c.x && !c.vl && i % s.c > 0);
   return { clip: gameBox([b, go, w], dev, { top: 3 }), spots: { turn: tile(free), go, modes: need("[data-pimode]"), start: tile(s.start), end: tile(s.end) } };
 } };
+/* 🧱 Spine stack: a tower of seven, the eighth on the crane, over the sky */
+SHOTS["ch-stack"] = { async at(dev) {
+  gcSeed(); delete settings.spSky; diced(() => spDeal()); await gameAt("sp");
+  const cv = need("#spCv"), S = spSim; let y = 0; S.t = 0.42;
+  S.ids.slice(0, 7).forEach((id, i) => { const d = spBookDims(books.find(b => b.id === id)), o = spBody(d.w, d.h, d.w * d.h, id); o.p.x = [0, 0.1, -0.08, 0.05, 0.14, 0, -0.06][i]; o.p.y = y + d.h / 2; y += d.h; S.bodies.push(o); });
+  S.i = S.n = 7; S.top = y; cancelAnimationFrame(spRaf); S.cam = Math.max(-0.8, y + SP_GAP + 1.4 - cv.height / (cv.width / SP_W)); spDraw(S, cv); spLoop = () => {};
+  const row = need(".spsky"); await place(cv, 20); spDraw(S, cv);
+  const r = cv.getBoundingClientRect();
+  return { clip: gameBox([cv, row], dev, { top: 3 }), spots: { drop: { left: r.left + r.width * 0.36, top: r.top + r.height * 0.2, width: r.width * 0.28, height: r.height * 0.2 }, sky: need("[data-spsky=lib]") } };
+} };
 /* ---- end of Challenges' new pages ---- */
 
 /* the dev page reads this back to see each picture's crop and spots drawn */
