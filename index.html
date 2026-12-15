@@ -20761,7 +20761,7 @@ const GUIDE=[
      steps:[["mode","The button at the top right names what it changes to: <b>⇆ Pages</b> while the text scrolls, <b>⇅ Scroll</b> while it turns."],
        [null,"In pages: a tap on the right third turns forward, on the left third back, or swipe; on a keyboard → ← Space PageUp PageDown. A tap in the middle shows or hides the bars."],
        [null,"On a phone, <b>🔄</b> at the foot turns the page sideways, even with the phone's own rotation locked."],
-       [null,"A PDF opens as its printed pages, with − + zoom; <b>📄 Words</b> reflows it as text. A comic has <b>⇢ Left to right</b> and <b>⇠ Right to left</b> at the foot."]],
+       [null,"A PDF opens as its printed pages, with − + zoom; <b>📄 Words</b> reflows it as text. A comic has <b>⇢ Left to right</b> and <b>⇠ Right to left</b> at the foot. An EPUB that is only pictures opens as a comic too, a whole page at a time, and two fingers zoom. Comics remember <b>⇆ Pages</b> or <b>⇅ Scroll</b> apart from your other books."]],
      show:{open:"rd",ring:[["#rdMode",1]]}},
     {id:"keep",t:"🖍 A line kept",sub:"as a quote",pics:["rd-sel","rd-hl"],how:["Keep a line as a quote while you read"],
      say:"Words selected in the text become a highlight, and a highlight becomes a quote on the book's page.",
@@ -22071,6 +22071,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-15.22",nogo:"in the reader, when such a file is opened",guide:["rd|pages"],lines:["<b>🖼 An EPUB that is only pictures opens like a comic.</b> One whole page fills the screen, every page of the file at its full size: a tap turns it, two fingers zoom, and the button at the foot turns the order round for manga. It was a column of small pictures, the first eighty of them, and a file given by hand on a book's page was turned away for having hardly any text. A book with words beside its pictures opens as before. Comics remember Pages or Scroll apart from your other books now, starting in Pages. One already on this device is fetched from Drive once more the next time you open it."]},
   {v:"2026-12-15.21",go:["hist:bin"],guide:["set|bin"],lines:["<b>🧹 Older versions that hold nothing, cleared in one press.</b> When two of your copies meet, the version that lost waits in 🗑 Recently deleted for thirty days, and most of those hold nothing their book lacks. The bin counts them now and <b>🧹 Clear them</b> takes them all out at once. One that holds a quote, a chapter, a note or anything else its book is missing stays, and no book is touched. 🕘 History → 🗑 Recently deleted."]},
   {v:"2026-12-15.20",go:["el:settings:#secDoorClaude"],guide:["set|door"],lines:["<b>🔌 The line for the Claude app stays on the card.</b> The card showed it once and forgot it, so getting it back meant making a new key, and that stopped the one the Claude app was using: it then said the server asked for sign-in. The device that makes a key remembers its line now. Making a new one while another works says what it would stop and takes a second press, and Check it says whether your line still works. ⚙ Settings → 🔑 Keys and services → 🚪 A door for Claude."]},
   {v:"2026-12-15.19",go:["el:settings:#secDoorClaude"],guide:["set|door"],lines:["<b>🔌 One line for the Claude app.</b> Setting it up took an address from one box, a key out of another and a form to put them together in. It is one line now, with the key inside it, and four short steps under it: ⚙ Settings → 🔑 Keys and services → 🚪 A door for Claude → 🔑 Make the key, then 🔌 Ask the Claude app about your shelf. Already set up? Nothing to do, and don't make a new key: that stops the old line working."]},
@@ -47988,8 +47989,9 @@ function rdParseX(text){
   if(d.getElementsByTagName("parsererror").length||!d.body)d=new DOMParser().parseFromString(text,"text/html");
   return d;
 }
-async function rdFromEpub(buf,onPart){
-  const z=zipIndex(buf),low=new Map([...z.values()].map(e=>[e.name.toLowerCase(),e]));
+/* the package of an EPUB: its files by name, its manifest and its spine in reading order */
+async function epubPack(z){
+  const low=new Map([...z.values()].map(e=>[e.name.toLowerCase(),e]));
   const get=n=>z.get(n)||low.get(String(n).toLowerCase())||null;
   const enc=get("META-INF/encryption.xml");
   if(enc&&/CipherReference[^>]*URI\s*=\s*["'][^"']*\.(x?html?|xml)["']/i.test(await zipText(enc)))throw new Error("locked");
@@ -48002,6 +48004,47 @@ async function rdFromEpub(buf,onPart){
   byTag(opf,"item").forEach(it=>man.set(it.getAttribute("id"),{href:zpath(opfPath,it.getAttribute("href")),type:it.getAttribute("media-type")||"",props:it.getAttribute("properties")||""}));
   const spine=byTag(opf,"itemref").filter(r=>r.getAttribute("linear")!=="no").map(r=>man.get(r.getAttribute("idref"))).filter(x=>x&&/html|xml/i.test(x.type));
   if(!spine.length)throw new Error("not an epub");
+  return {get,opf,byTag,man,spine};
+}
+/* ┌─ AN EPUB THAT IS ONLY PICTURES IS A COMIC ───────────────────────────────┐
+   │ A comic or a scanned book sold as an EPUB is one picture to a page and no │
+   │ words. Read as text it was a column of small pictures, the first eighty   │
+   │ of them (RD_PIC_MAX) at RD_PIC_W across, and given by hand it was refused │
+   │ for having hardly any text. epubPics names its pictures in reading order, │
+   │ or null when it is a book with words: at least EPUB_PICS of them, nearly  │
+   │ every file of the spine holding one, no words beside them past a page     │
+   │ number, and under EPUB_PIC_WORDS in all (a title page, the small print:   │
+   │ the one thing left out). A caption on one page in ten keeps it a book, so │
+   │ a picture book with its story under the pictures opens as before. It      │
+   │ stops at the first chapter of an ordinary novel. rdKindOf says "comic"    │
+   │ for such a file wherever one is opened, the file is kept as it came, and  │
+   │ cbzOpen serves its pictures as pages, right to left where the spine says  │
+   │ so. Picture N of the old view is page N of this one, so a puzzle drawn on │
+   │ such a book keeps its marks (bpzOf).                                      │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const EPUB_PICS=4,EPUB_PIC_WORDS=400;
+async function epubPics(z){
+  let P=null;try{P=await epubPack(z);}catch(e){return null;}
+  const {get,opf,byTag,spine}=P,list=[];let words=0,bare=0,said=0;
+  const enc=get("META-INF/encryption.xml");
+  if(enc&&/CipherReference[^>]*URI\s*=\s*["'][^"']*\.(jpe?g|png|gif|webp|bmp)["']/i.test(await zipText(enc)))return null;
+  for(const it of spine){const e=get(it.href);if(!e)continue;
+    const d=rdParseX(await zipText(e)),root=d.body||d.documentElement,here=[];
+    for(const el of root.getElementsByTagName("*")){const n=el.localName.toLowerCase();if(n!=="img"&&n!=="image")continue;
+      const s=n==="img"?el.getAttribute("src"):(el.getAttributeNS("http://www.w3.org/1999/xlink","href")||el.getAttribute("xlink:href")||el.getAttribute("href"));if(!s)continue;
+      const f=get(zpath(it.href,s));if(!f)continue;
+      if(!RD_PIC_TYPE[(f.name.split(".").pop()||"").toLowerCase()])return null;   /* a drawing the pages can't show */
+      here.push(f);}
+    root.querySelectorAll("script,style").forEach(x=>x.remove());
+    const w=(root.textContent.match(/\S+/g)||[]).length;words+=w;if(words>EPUB_PIC_WORDS)return null;
+    if(!here.length){if(w)bare++;}else if(w>3*here.length)said++;
+    list.push(...here);}
+  if(list.length<EPUB_PICS||bare>Math.max(3,list.length*.1)||said>Math.max(1,list.length*.1))return null;
+  const sp=byTag(opf,"spine")[0];
+  return {list,rtl:!!sp&&sp.getAttribute("page-progression-direction")==="rtl"};
+}
+async function rdFromEpub(buf,onPart){
+  const {get,man,spine,byTag}=await epubPack(zipIndex(buf));
   /* the contents, by file, for a chapter with no heading of its own */
   const labels=new Map();
   try{
@@ -48093,6 +48136,11 @@ function rdFileKind(buf,name,type){
   if(/\.pdf$/i.test(nm))return "pdf";
   if(/\.fb2$/i.test(nm)||/fictionbook/i.test(type||"")||/<FictionBook[\s>]/.test(new TextDecoder("latin1").decode(new Uint8Array(buf,0,Math.min(2000,buf.byteLength)))))return "fb2";
   return "text";
+}
+/* the same, and an EPUB that is only pictures is a comic — see AN EPUB THAT IS ONLY PICTURES IS A COMIC */
+async function rdKindOf(buf,name,type){
+  const k=rdFileKind(buf,name,type);
+  return k==="epub"&&await epubPics(zipIndex(buf)).catch(()=>null)?"comic":k;
 }
 const rdAttrOf=(el,local)=>{for(const a of el?el.attributes:[])if(a.localName===local)return a.value;return null;};
 const rdKids=(el,name)=>[...el.children].filter(c=>c.localName===name);
@@ -48224,7 +48272,7 @@ async function rdImport(file){
   if(!file||!cur)return;
   const id=cur.id,name=String(file.name||"a file").slice(0,120);
   let buf=null;try{buf=await file.arrayBuffer();}catch(e){alert("That file couldn't be read.");return;}
-  let kind="";try{kind=rdFileKind(buf,name,file.type);}catch(e){alert(e.message);return;}
+  let kind="";try{kind=await rdKindOf(buf,name,file.type);}catch(e){alert(e.message);return;}
   /* see PDFS, PAGE BY PAGE AS PRINTED, and A COMIC */
   if(kind==="pdf"||kind==="comic"){
     if(buf.byteLength>RD_PDF_GIVEN_MAX){alert(`This file is ${fmtBytes(buf.byteLength)}, too big to keep in the app and its cloud (${fmtBytes(RD_PDF_GIVEN_MAX)} at most). Put it in your Google Drive folder and ☁ From Drive opens it from there.`);return;}
@@ -48411,6 +48459,7 @@ const opdsSlug=t=>String(t||"book").normalize("NFKD").replace(/\p{M}+/gu,"").rep
 function opdsFileOf(b){
   const f=rdFileOf(b);if(!f)return null;
   const comic=/\.cbz$/i.test(String(f.name||""))||(f.pdf&&/\.(cbz|zip)$/i.test(String(f.name||"")));
+  if(f.pdf&&/\.epub$/i.test(String(f.name||"")))return {mime:"application/epub+zip",ext:".epub",name:opdsSlug(b.title)+".epub"};
   const pdf=!!f.pdf&&!comic;
   return {mime:pdf?"application/pdf":comic?"application/vnd.comicbook+zip":"text/html",ext:pdf?".pdf":comic?".cbz":".html",name:opdsSlug(b.title)+(pdf?".pdf":comic?".cbz":".html")};
 }
@@ -49136,7 +49185,9 @@ async function drvHtml(rk,df,opts,keep){
     if(r&&r.pdf&&r.v===df.id){fresh();rdPdfPut(rk,r.pdf);rdCache.set(rk,RD_PDF);rdCacheDrv.set(rk,df.id);return RD_PDF;}
     if(r&&r.data&&r.v===df.id){const h=cleanHtml(rdUnB64(String(r.data).split(",")[1]||""));
       /* an EPUB made ready before its links were kept is made again, once — see A BOOK'S OWN LINKS */
-      if(!(r.lk==null&&/\.epub$/i.test(df.name||"")&&navigator.onLine)){fresh();rdCache.set(rk,h);rdCacheDrv.set(rk,df.id);return h;}
+      /* and one that was only pictures, made ready as text, is fetched again once to open as a comic */
+      const wasPics=()=>!r.pk&&(h.match(/<img/gi)||[]).length>=EPUB_PICS&&(stripHtml(h).match(/\S+/g)||[]).length<=EPUB_PIC_WORDS;
+      if(!(/\.epub$/i.test(df.name||"")&&navigator.onLine&&(r.lk==null||wasPics()))){fresh();rdCache.set(rk,h);rdCacheDrv.set(rk,df.id);return h;}
       stale=h;}}catch(e){}
   if(stale==null)return drvHtmlMake(rk,df,opts,keep);
   try{return await drvHtmlMake(rk,df,opts,keep);}
@@ -49149,7 +49200,7 @@ async function drvHtmlMake(rk,df,opts,keep){
   say(isDoc?"Asking Drive for the document…":"Starting the download…",null);
   const blob=await drvDownload(isDoc?`files/${encodeURIComponent(df.id)}/export?mimeType=text%2Fhtml`:`files/${encodeURIComponent(df.id)}?alt=media`,df.size,
     (got,total)=>say(total?`Downloading ${fmtBytes(got)} of ${fmtBytes(total)}`:`Downloading ${fmtBytes(got)}`,total?got/total*100:null),o.signal);
-  const buf=isDoc?null:await blob.arrayBuffer(),kind=isDoc?"doc":rdFileKind(buf,df.name,df.mime||blob.type);
+  const buf=isDoc?null:await blob.arrayBuffer(),kind=isDoc?"doc":await rdKindOf(buf,df.name,df.mime||blob.type);
   say("Getting it ready to read…",null);
   if(keep.onBlob)try{await keep.onBlob(blob);}catch(e){}
   /* the bytes themselves, not a data URL, and kept here only up to RD_PDF_KEEP —
@@ -49173,7 +49224,7 @@ async function drvHtmlMake(rk,df,opts,keep){
     /* a copy kept on this device by 📌 stays kept when it is made again */
     let was=null;try{was=await dbGet("images",k);}catch(e){}
     const pinned=!!(was&&was.keep&&was.v===df.id);
-    if(rd||pinned||data.length<=DRV_RECENT_MAX){await dbPut("images",Object.assign({key:k,data,v:df.id,df:drvFileOf(df),at:Date.now()},kind==="epub"?{lk:1}:null,pinned?{keep:true}:null));drvKeptIds.add(df.id);if(!rd)drvRecentPrune();}}catch(e){}
+    if(rd||pinned||data.length<=DRV_RECENT_MAX){await dbPut("images",Object.assign({key:k,data,v:df.id,df:drvFileOf(df),at:Date.now()},kind==="epub"?{lk:1,pk:1}:null,pinned?{keep:true}:null));drvKeptIds.add(df.id);if(!rd)drvRecentPrune();}}catch(e){}
   return html;
 }
 /* any part of the name, most words matched first */
@@ -56805,7 +56856,7 @@ function rdAheadUnits(){
   return out;
 }
 const rdAheadSize=r=>(r&&r.pdf?r.pdf.size:0)||String((r&&r.data)||"").length;
-const rdAheadTooBig=df=>(+df.size||0)>RD_PDF_KEEP&&/\.(pdf|cbz)$/i.test(df.name||"");
+const rdAheadTooBig=df=>(+df.size||0)>RD_PDF_KEEP&&/\.(pdf|cbz|epub)$/i.test(df.name||"");
 /* which are here already: read off the images store, never guessed */
 async function rdAheadScan(){
   const units=rdAheadUnits(),kept=new Map();
@@ -56947,9 +56998,11 @@ const cbzIsPage=n=>RD_PIC_TYPE[(String(n).split(".").pop()||"").toLowerCase()]&&
 class CbzNoText{render(){return Promise.resolve();}}
 async function cbzOpen(blob){
   const z=zipIndex(await blob.arrayBuffer());
-  const list=[...z.values()].filter(e=>cbzIsPage(e.name)).sort((a,c)=>a.name.localeCompare(c.name,undefined,{numeric:true,sensitivity:"base"}));
+  /* an EPUB's pictures stand in its own reading order, not by name */
+  const ep=[...z.keys()].some(n=>/^meta-inf\/container\.xml$/i.test(n))?await epubPics(z):null;
+  const list=ep?ep.list:[...z.values()].filter(e=>cbzIsPage(e.name)).sort((a,c)=>a.name.localeCompare(c.name,undefined,{numeric:true,sensitivity:"base"}));
   if(!list.length){const e=new Error("no pictures");e.name="NoPages";throw e;}
-  let rtl=false;
+  let rtl=!!(ep&&ep.rtl);
   {const info=[...z.values()].find(e=>/(^|\/)comicinfo\.xml$/i.test(e.name));
    if(info)try{rtl=/<Manga>\s*YesAndRightToLeft\s*<\/Manga>/i.test(await zipText(info));}catch(e){}}
   const dims=new Map();
@@ -56961,7 +57014,7 @@ async function cbzOpen(blob){
       return {getViewport:({scale})=>({width:w*scale,height:h*scale,scale,rotation:0}),
         render:({canvasContext:x})=>({promise:decode(e).then(bm=>{const c=x.canvas;x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality="high";x.drawImage(bm,0,0,c.width,c.height);if(bm.close)bm.close();})}),
         getTextContent:async()=>({items:[]}),getAnnotations:async()=>[]};}};
-  return {lib:{TextLayer:CbzNoText},doc,comic:true,rtl};
+  return {lib:{TextLayer:CbzNoText},doc,comic:true,rtl,epub:!!ep};
 }
 const pdfWhy=e=>{const n=e&&e.name;
   return n==="NoPages"?"There are no pictures in that comic."
@@ -57789,7 +57842,9 @@ function bpzOf(s){
   if(!s.bpz.recs){let src={};
     if(s.loose)src=(settings.drvBpz||{})[s.loose.id]||{};
     else{const b=books.find(x=>x.id===s.id),x=b&&rdX(s,b);src=(x&&x.bpz)||{};}
-    try{s.bpz.recs=JSON.parse(JSON.stringify(src));}catch(e){s.bpz.recs={};}}
+    try{s.bpz.recs=JSON.parse(JSON.stringify(src));}catch(e){s.bpz.recs={};}
+    /* drawn while this file was read as a column of pictures: picture N is page N now — see AN EPUB THAT IS ONLY PICTURES IS A COMIC */
+    if(s.pdf&&s.pdf.comic)for(const k of Object.keys(s.bpz.recs)){const m=/^i(\d+)$/.exec(k);if(m&&!(m[1] in s.bpz.recs))s.bpz.recs[m[1]]=s.bpz.recs[k];}}
   return s.bpz;
 }
 const bpzHas=r=>!!(r&&r.g&&r.g.length);
@@ -58995,7 +59050,8 @@ async function openReader(id,enId,loose,goMark,look){
   closeReader(true);
   /* the way you last chose, for every file; a choice made once per file, before
      there was one for all, holds until you next press */
-  const askedMode=settings.rdModeAll||(settings.rdMode&&settings.rdMode[rk]);
+  /* a comic keeps a choice of its own, or a novel last read in Scroll would open every comic as a strip */
+  const askedMode=isPdf&&pdfGot.comic?settings.rdModeComic||"pages":settings.rdModeAll||(settings.rdMode&&settings.rdMode[rk]);
   /* see A PDF READ AS ITS WORDS: a file read as its words is read in Scroll */
   const wordsAsked=isPdf&&!pdfGot.comic&&!!(settings.rdPdfWords||{})[rk];
   const mode=isPdf?(wordsAsked||askedMode==="scroll"?"scroll":"pages"):askedMode==="pages"?"pages":"scroll";
@@ -59105,7 +59161,7 @@ async function openReader(id,enId,loose,goMark,look){
   const v=q("#rdView",el);
   q("#rdBack",el).onclick=()=>closeReader();
   q("#rdMode",el).onclick=()=>{rdHold(s);s.mode=s.mode==="pages"?"scroll":"pages";el.className="rdpage "+s.mode+(s.pdf?" rdpdfon":"")+(s.pdf&&s.pdf.words?" rdwordson":"")+(el.classList.contains("rdbarsoff")?" rdbarsoff":"")+(s.bpz&&s.bpz.on?" rdbpzon":"");
-    settings.rdModeAll=s.mode;saveSettings();
+    if(s.pdf&&s.pdf.comic)settings.rdModeComic=s.mode;else settings.rdModeAll=s.mode;saveSettings();
     q("#rdMode",el).textContent=s.mode==="pages"?"⇅ Scroll":"⇆ Pages";rdLayout();};
   /* 📖 Start it starts the tale you opened, not whichever one holds the file */
   {const st=q("#rdStart",el);if(st)st.onclick=async()=>{const fn=bk=>{if(!hold)return markStatus(bk,"reading");const e=(bk.entries||[]).find(y=>y.id===asked.id);if(!e)return false;markEntStatus(bk,e,"reading");};
@@ -106181,7 +106237,7 @@ const prefSig=v=>JSON.stringify(v===undefined?null:v);
    │ backup from before them holds, once for each such event.                  │
    └──────────────────────────────────────────────────────────────────────────┘ */
 const PREFS_MASS=5,PREFS_MASS_MS=5000,DEV_COPY_MAX=4000,DEV_COPY_EVERY=6*3600*1000;
-const DEV_COPY_NOW=["fontScale","tabbarZoom","tabMain","dragon","bg","scrap","simple","theme","fit","jumpPhoneSearch","rdLook","rdLamp","rdModeAll"];
+const DEV_COPY_NOW=["fontScale","tabbarZoom","tabMain","dragon","bg","scrap","simple","theme","fit","jumpPhoneSearch","rdLook","rdLamp","rdModeAll","rdModeComic"];
 const DEV_COPY_SKIP=new Set(["devCopyWait","prefsRescueAt","devFillDone","devFillKeys"]);
 /* ---- WHAT A PHONE FORGOT, FROM THE COMPUTER ----
    A device that lost its settings before there was a copy of them has nothing of its own

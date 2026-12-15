@@ -14896,9 +14896,52 @@ const SMOKE=`
       const bt=document.querySelector("[data-binold]");must(bt&&/2 older versions/.test(document.querySelector("#binOldBox").textContent)&&/other 2 have something and stay/.test(document.querySelector("#binOldBox").textContent),"the card: "+((document.querySelector("#binOldBox")||{}).textContent||"none"));
       bt.click();for(let i=0;i<60&&(await dbAllKeys("trash")).length>3;i++)await wait(50);
       const left=(await dbAllKeys("trash")).map(String).sort().join();
-      must(left==="fx-none~sync4,fx-old1~sync3,fx-old2","left in the bin: "+left);must(canonJson(live)===before,"the book was changed");
+      must(left==="fx-none~sync4,fx-old1~sync3,fx-old2","left in the bin: "+left);{const was=JSON.parse(before),ch=[...new Set([...Object.keys(was),...Object.keys(live)])].filter(k=>canonJson(was[k])!==canonJson(live[k]));must(!ch.length,"the book was changed: "+ch.map(k=>k+" "+canonJson(was[k]).slice(0,80)+" -> "+canonJson(live[k]).slice(0,80)).join("; "));}
       return "a mark, a page, a stage, a fold of spaces: no loss; seven kinds of loss seen; 2 of 5 rows cleared, the book as it was";
     }finally{books.splice(books.indexOf(live),1);for(const id of await dbAllKeys("trash"))await dbDel("trash",id);for(const t of kt)await dbPut("trash",t);view=kv;render();}});
+  /* see AN EPUB THAT IS ONLY PICTURES IS A COMIC */
+  await check("🖼 an epub that is only pictures is a comic: every picture a page, past the eighty the text view kept, in the spine's order and at full size, right to left where it says so, a title page and page numbers allowed; a novel with pictures, a picture book with words and an ordinary epub stay books; a copy kept as a column is fetched once more; a puzzle's marks go to the same picture's page",async()=>{
+    const enc=new TextEncoder(),c=document.createElement("canvas");c.width=1200;c.height=1800;c.getContext("2d").fillRect(0,0,600,900);
+    const jpg=new Uint8Array(await (await new Promise(r=>c.toBlob(r,"image/jpeg",.4))).arrayBuffer());
+    const make=async(docs,attr)=>{const n=docs.length,files=[{name:"mimetype",data:enc.encode("application/epub+zip")},{name:"META-INF/container.xml",data:enc.encode('<?xml version="1.0"?><container><rootfiles><rootfile full-path="O/c.opf"/></rootfiles></container>')},
+      {name:"O/c.opf",data:enc.encode('<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest>'+docs.map((x,i)=>'<item id="d'+i+'" href="d'+i+'.xhtml" media-type="application/xhtml+xml"/>').join("")+'</manifest><spine'+(attr||"")+'>'+docs.map((x,i)=>'<itemref idref="d'+i+'"/>').join("")+'</spine></package>')}];
+      docs.forEach((x,i)=>{files.push({name:"O/d"+i+".xhtml",data:enc.encode('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>A long title nobody reads on the page</title></head><body>'+(x.pic?x.svg?'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="'+x.pic+'"/></svg>':'<img src="'+x.pic+'"/>':"")+(x.say?"<p>"+x.say+"</p>":"")+'</body></html>')});if(x.pic)files.push({name:"O/"+x.pic,data:jpg});});
+      return (await zipStore(files,"application/epub+zip").arrayBuffer());};
+    /* the names run backwards: only the spine has the order */
+    const pics=Array.from({length:90},(_,i)=>({pic:"p"+String(900-i)+".jpg",say:String(i+1),svg:i%2===1}));
+    const buf=await make([{say:"The Last Lamplighter. All rights kept by nobody."},...pics],' page-progression-direction="rtl"');
+    const got=await epubPics(zipIndex(buf));
+    must(got&&got.list.length===90&&got.list[0].name==="O/p900.jpg"&&got.list[89].name==="O/p811.jpg"&&got.rtl===true,"the pictures: "+(got?got.list.length+" "+got.list[0].name+" "+got.rtl:"none"));
+    must(await rdKindOf(buf,"x.epub","")==="comic","not a comic");
+    const doc=await pdfOpen(new Blob([buf]));const vp=(await doc.doc.getPage(90)).getViewport({scale:1});
+    must(doc.comic&&doc.rtl&&doc.epub&&doc.doc.numPages===90&&vp.width===1200&&vp.height===1800,"as pages: "+[doc.comic,doc.rtl,doc.doc.numPages,vp.width,vp.height]);doc.doc.destroy();
+    const words=n=>Array.from({length:n},(_,i)=>"word"+i).join(" ");
+    const books3={"a novel with pictures":[...pics.slice(0,6),{say:words(900)}],"a picture book":pics.slice(0,12).map((x,i)=>({pic:x.pic,say:"The fox went down to the water, night "+i+"."})),"a short story with its cover":[pics[0],{say:words(300)}],"mostly words":[...pics.slice(0,5),...Array.from({length:6},()=>({say:"a few words"}))]};
+    for(const k in books3)must(await rdKindOf(await make(books3[k]),"x.epub","")==="epub",k+" was taken for a comic");
+    const plain=blankBook("fx-ep");plain.readFile={name:"lamp.epub",pdf:90,at:1};const of=opdsFileOf(plain);must(of.ext===".epub"&&of.mime==="application/epub+zip","on an e-reader: "+JSON.stringify(of));
+    /* kept on the device as a column before: fetched once more, then kept as it came */
+    const dl=drvDownload,df={id:"fx-epd",name:"lamp.epub",size:buf.byteLength},rk="drv:fx-epd",k=drvKey(rk),keep={still:()=>true,reading:()=>false};let asked=0;
+    const opts={onProg(){}};
+    try{
+      drvDownload=async()=>{asked++;return new Blob([buf]);};
+      await dbPut("images",{key:k,data:"data:text/html;base64,"+rdB64("<div>"+"<img src='data:image/gif;base64,R0lGODlhAQABAAAAACw='>".repeat(6)+"</div>"),v:df.id,df,at:1,lk:1});
+      must(await drvHtml(rk,df,opts,keep)===RD_PDF&&asked===1,"the kept column was not made again: asked "+asked);
+      rdCache.delete(rk);must(await drvHtml(rk,df,opts,keep)===RD_PDF&&asked===1&&(await dbGet("images",k)).pdf,"fetched again though it is kept as it came: "+asked);
+      /* a novel last read in Scroll leaves a comic turning its pages; a comic's own choice is kept apart */
+      const mA=settings.rdModeAll,mC=settings.rdModeComic;
+      try{settings.rdModeAll="scroll";delete settings.rdModeComic;await openReader("drv:fx-epd","",df);
+        for(let i=0;i<60&&!(rdState&&rdState.pdf);i++)await wait(50);
+        must(rdState&&rdState.mode==="pages"&&rdState.pdf.comic&&rdState.pdf.n===90,"opened in "+(rdState&&rdState.mode));
+        document.querySelector("#rdMode").click();await wait(60);must(settings.rdModeComic==="scroll"&&settings.rdModeAll==="scroll","the comic's choice: "+settings.rdModeComic);
+        document.querySelector("#rdMode").click();await wait(60);must(settings.rdModeComic==="pages"&&settings.rdModeAll==="scroll","a comic's Pages reached every book");
+      }finally{closeReader(true);settings.rdModeAll=mA;if(mC===undefined)delete settings.rdModeComic;else settings.rdModeComic=mC;saveSettings();}
+      const tale=await make([pics[0],{say:words(300)}]);drvDownload=async()=>{asked++;return new Blob([tale]);};await dbDel("images",k);rdCache.delete(rk);
+      await drvHtml(rk,df,opts,keep);rdCache.delete(rk);const h=await drvHtml(rk,df,opts,keep);must(h!==RD_PDF&&asked===2,"an ordinary epub is fetched at every opening: "+asked);
+    }finally{drvDownload=dl;await dbDel("images",k);rdCache.delete(rk);rdCacheDrv.delete(rk);}
+    const b=blankBook("fx-epz");b.bpz={i3:{g:[1],m:{a:"x"}},"5":{g:[2]},i5:{g:[9]}};books.push(b);
+    try{const s={el:document.createElement("div"),pdf:{comic:true},id:b.id,loose:null},R=bpzOf(s).recs;must(R["3"]&&R["3"].m.a==="x"&&R["5"].g[0]===2&&b.bpz["3"]===undefined,"the puzzle's marks: "+JSON.stringify(R));}
+    finally{books.splice(books.indexOf(b),1);}
+    return "90 pictures, 90 pages of 1200 by 1800 in the spine's order, right to left; four books with words stay books; a kept column fetched once, an ordinary epub not again; picture 3's marks on page 3";});
   /* a note's screen — see 📸 THE SCREEN AS DRAWN, WITH A NOTE */
   await check("📸 a note's screen: the body as drawn keeps what was typed and ticked, a canvas as its picture, a blob: cover emptied, scripts out, a long list cut to the rows on screen with spacers of their height, the html element's attributes and the size; the live page untouched; the row written straight to the cloud, never wanted by a pull, the old swept",async()=>{
     const rig=document.createElement("div");rig.id="scrRig";rig.style.cssText="position:fixed;top:0;left:0;width:200px";
