@@ -14594,7 +14594,7 @@ const dbPut=(s,v)=>new Promise((res,rej)=>{
   if(s==="books")drawMemoDrop();   /* see A DRAW READS THE SHELF ONCE */
   const tx=db.transaction(s,"readwrite");let g=null;
   const fail=()=>{const e=tx.error||(g&&g.error)||new Error("write failed");storeFullNote(e);rej(e);};
-  tx.oncomplete=()=>{if(s==="covers"&&v&&v.id!=null)coverKeysTouch(v.id,true);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();}tabSay({t:"put",s,k:v&&(v.id!=null?v.id:(v.k!=null?v.k:v.key))});res(true);};
+  tx.oncomplete=()=>{if(s==="covers"&&v&&v.id!=null)coverKeysTouch(v.id,true);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();try{fmBaseSet(v);}catch(e){}}tabSay({t:"put",s,k:v&&(v.id!=null?v.id:(v.k!=null?v.k:v.key))});res(true);};
   tx.onabort=fail;
   /* put copies the value there and then: a slice, named by the store and a meta row's own key — see WHAT RAN IN A BUSY SPELL */
   const fr=sliceOpen("dbPut "+s+(s==="meta"&&v&&/^[A-Za-z]{2,24}$/.test(String(v.k))?" "+v.k:""));
@@ -14605,7 +14605,7 @@ const dbGet=(s,k)=>new Promise(res=>{const g=st(s,"readonly").get(k);g.onsuccess
    try again, where a book that is genuinely gone means the upload can be dropped. */
 const dbGetOrThrow=(s,k)=>new Promise((res,rej)=>{const g=st(s,"readonly").get(k);g.onsuccess=()=>res(g.result||null);g.onerror=()=>rej(g.error||new Error("read failed"));});
 const dbDel=(s,k)=>new Promise(res=>{if(s==="books")drawMemoDrop();const g=st(s,"readwrite").delete(k);
-  g.onsuccess=()=>{if(s==="covers")coverKeysTouch(k,false);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();}tabSay({t:"del",s,k});res();};g.onerror=()=>res();});
+  g.onsuccess=()=>{if(s==="covers")coverKeysTouch(k,false);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();try{fmBaseSet(v);}catch(e){}}tabSay({t:"del",s,k});res();};g.onerror=()=>res();});
 const dbAll=s=>new Promise(res=>{const g=st(s,"readonly").getAll();g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
 const dbAllKeys=s=>new Promise(res=>{const g=st(s,"readonly").getAllKeys();g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
 const dbAllRange=(s,range)=>new Promise(res=>{const g=st(s,"readonly").getAll(range);g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
@@ -15534,7 +15534,42 @@ const bootMod=b=>Math.max(((b&&b.modified)||0)+1,(b?seenFloor(b.id):0)+1);
    it as the last time you touched a book. Every merge stamped every book it
    reached, so one merge buried the books just filled in, under dozens that
    only lost a spelling. What changed still lists each of them. */
-const touchBook=(b,quiet)=>{if(!b)return 0;if(!quiet)b.edited=Date.now();drvWatchSoon();return b.modified=nextMod(b);};
+/* ┌─ A STALE COPY WINS ONLY THE FIELDS IT CHANGED ───────────────────────────┐
+   │ Two copies of a book meet with newest-wins by `modified`, lists merged   │
+   │ (bookMergeLists). The rehearsal on two copies (rehearsal/copies.py,      │
+   │ scene 3) showed what that still loses: a phone offline keeps a quote on  │
+   │ its stale copy while the computer sets a mark; the phone's copy carries  │
+   │ the later stamp, so it goes up whole, the quote merges, and the mark     │
+   │ falls back to what the phone had never seen changed. So every plain     │
+   │ field a copy changes is stamped: touchBook compares the book with       │
+   │ FM_BASE, a hash per field of what this device last stored for it, and   │
+   │ writes b.fm[field]=modified for each that differs. FM_BASE is refreshed │
+   │ by every write of the books store (dbPut: a local save, a pulled copy, a │
+   │ merge, a restore) and built in idle chunks after boot; an edit before it │
+   │ is built stamps nothing, which is the old rule. bookMergeFields(into,   │
+   │ from) then takes, for each field, the copy whose stamp is later, beside  │
+   │ bookMergeLists at every meeting: on the way up (runOp, runBookBatch,     │
+   │ both when the cloud is newer and when this edit is), and in rdFreshen.   │
+   │ A book with no fm on either side is merged as before: the newer copy's   │
+   │ fields stand. A field changed on both wins by its own stamp.             │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const FM_FIELDS=["title","author","rating","ratingOwn","favorite","dnf","dnfReasons","hold","holdReasons","unowned","genres","audience","keywords","pages","progress","status","dateFinished","rereads","type","series","seriesNum","seriesTotal","kind","fandoms","characters","ships","link","summary","model","canvasText","upnext"];
+const fmHash=v=>{const t=JSON.stringify(v===undefined?null:v);let h=5381;for(let i=0;i<t.length;i++)h=((h*33)^t.charCodeAt(i))|0;return h;};
+const FM_BASE=new Map();
+const fmBaseOf=b=>{const o={};for(const f of FM_FIELDS)o[f]=fmHash(b[f]);return o;};
+const fmBaseSet=b=>{if(b&&b.id!=null)FM_BASE.set(b.id,fmBaseOf(b));};
+/* the base of every book held, a thousand at a time between frames, so a boot with thousands of books feels nothing */
+function fmBaseBuildSoon(){let i=0;const step=()=>{const end=Math.min(books.length,i+1000);for(;i<end;i++){const b=books[i];if(b&&b.id!=null&&!FM_BASE.has(b.id))FM_BASE.set(b.id,fmBaseOf(b));}if(i<books.length)setTimeout(step,0);};setTimeout(step,0);}
+function fmStamp(b){const base=FM_BASE.get(b.id);const cur=fmBaseOf(b);
+  if(base){for(const f of FM_FIELDS)if(cur[f]!==base[f]){b.fm=b.fm||{};b.fm[f]=b.modified;}}
+  FM_BASE.set(b.id,cur);}
+/* the fields `from` stamped later than `into` did, each copied over with its stamp; how many */
+function bookMergeFields(into,from){if(!into||!from||into===from)return 0;const a=into.fm||{},c=from.fm||{};let n=0;
+  for(const f of FM_FIELDS){const ta=+a[f]||0,tc=+c[f]||0;if(tc<=ta)continue;
+    const vf=from[f]===undefined?null:from[f];if(JSON.stringify(vf)===JSON.stringify(into[f]===undefined?null:into[f])){into.fm=into.fm||{};into.fm[f]=tc;continue;}
+    into[f]=JSON.parse(JSON.stringify(vf));into.fm=into.fm||{};into.fm[f]=tc;n++;}
+  return n;}
+const touchBook=(b,quiet)=>{if(!b)return 0;if(!quiet)b.edited=Date.now();drvWatchSoon();b.modified=nextMod(b);try{fmStamp(b);}catch(e){}return b.modified;};
 
 /* the two values being filled in — the address and the public key. Separate
    from syncConfigured because plenty can be done with just these two: an
@@ -15968,6 +16003,8 @@ function syncHeldClear(){try{if(syncHeldNo&&syncHeldNo!==view)syncHeldNo="";if(s
    │ and the edit sent late, which is then sent merged, stamped one past the   │
    │ cloud's), in rdFreshen when it takes a newer cloud copy over edits this    │
    │ device has not sent yet, and by 🧩 Take what it had on an older version.  │
+   │ The plain fields follow their own stamps since the rehearsal on two      │
+   │ copies — see A STALE COPY WINS ONLY THE FIELDS IT CHANGED, by touchBook.  │
    └───────────────────────────────────────────────────────────────────────────┘ */
 /* the quotes `from` has and `into` lacks, each with its companions in the slots beside it; how many */
 function bookMergeQuotes(into,from){
@@ -16059,7 +16096,7 @@ async function runOp(op){
         const {data:full}=await s.from("books").select("data,modified").eq("user_id",uid).eq("id",op.id).maybeSingle();
         if(full&&full.data){
           const cb=full.data;cb.id=op.id;cb.modified=full.modified||cb.modified||0;try{sanitizeBook(cb);}catch(e){}
-          if(bookMergeLists(cb,b).length){cb.modified=(cb.modified||0)+1;if(cloudSafe(cb))await cloudSafeKeep(cb);await bookMergedHere(cb);b=cb;older=false;}
+          if(bookMergeLists(cb,b).length+bookMergeFields(cb,b)){cb.modified=(cb.modified||0)+1;if(cloudSafe(cb))await cloudSafeKeep(cb);await bookMergedHere(cb);b=cb;older=false;}
         }
       }else if(cr&&(cr.modified||0)>seen&&(cr.modified||0)!==(b.modified||0)){
         const {data:full}=await s.from("books").select("data,modified").eq("user_id",uid).eq("id",op.id).maybeSingle();
@@ -16070,7 +16107,7 @@ async function runOp(op){
           await dbPut("trash",{id:op.id+"~sync"+(full.modified||0),at:Date.now(),
             conflict:true,book:JSON.parse(JSON.stringify(cb)),cover:null,images:{}});
           /* what the cloud's copy had and this one lacks comes along — see 🧩 TWO COPIES OF A BOOK */
-          if(bookMergeLists(b,cb).length){if(cloudSafe(b))await cloudSafeKeep(b);await bookMergedHere(b);}
+          if(bookMergeLists(b,cb).length+bookMergeFields(b,cb)){if(cloudSafe(b))await cloudSafeKeep(b);await bookMergedHere(b);}
           /* said, unless the page already said it while the book stood open */
           if(!deviceClashed.has(op.id))syncBinnedNote(cb,b);
         }
@@ -16261,7 +16298,7 @@ async function runBookBatch(ops){
         let up=false;
         try{const {data:full}=await s.from("books").select("data,modified").eq("user_id",uid).eq("id",x.op.id).maybeSingle();
           if(full&&full.data){const cb=full.data;cb.id=x.op.id;cb.modified=full.modified||cb.modified||0;try{sanitizeBook(cb);}catch(e){}
-            if(bookMergeLists(cb,x.b).length){cb.modified=(cb.modified||0)+1;if(cloudSafe(cb))await cloudSafeKeep(cb);await bookMergedHere(cb);x.b=cb;cloud.set(x.op.id,cb.modified);up=true;}}}catch(e){}
+            if(bookMergeLists(cb,x.b).length+bookMergeFields(cb,x.b)){cb.modified=(cb.modified||0)+1;if(cloudSafe(cb))await cloudSafeKeep(cb);await bookMergedHere(cb);x.b=cb;cloud.set(x.op.id,cb.modified);up=true;}}}catch(e){}
         if(!up){live.splice(live.indexOf(x),1);delete SYNC.held[x.op.id];}
       }
     }
@@ -16280,7 +16317,7 @@ async function runBookBatch(ops){
           conflict:true,book:JSON.parse(JSON.stringify(cb)),cover:null,images:{}});
         /* what the cloud's copy had and this one lacks comes along — see 🧩 TWO COPIES OF A BOOK */
         const x=live.find(y=>y.op.id===full.id);
-        if(x&&bookMergeLists(x.b,cb).length){if(cloudSafe(x.b))await cloudSafeKeep(x.b);await bookMergedHere(x.b);}
+        if(x&&(bookMergeLists(x.b,cb).length+bookMergeFields(x.b,cb))){if(cloudSafe(x.b))await cloudSafeKeep(x.b);await bookMergedHere(x.b);}
       }
     }
   }catch(e){/* the safety net must never block the save itself */}
@@ -17312,7 +17349,7 @@ async function bootSweep(){
      "best-effort" IndexedDB (books, covers AND the in-browser backups) can be wiped */
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
   const drvListP=drvListBoot();   /* read beside the shelf; waited for before anything can ask for it */
-  books=await dbAll("books");bootStage("shelf");
+  books=await dbAll("books");bootStage("shelf");fmBaseBuildSoon();   /* see A STALE COPY WINS ONLY THE FIELDS IT CHANGED */
   /* ┌─ THE SYNC FLOOR IS READ BEFORE ANYTHING STAMPS AGAINST IT ───────────────┐
      │ The two repairs below write books and stamp `modified`, and the note at   │
      │ nextMod says why that stamp must clear everything the cloud has already    │
@@ -21743,6 +21780,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-15.1",nogo:"nowhere to open: it is how two copies of a book meet in the cloud",noguide:"nothing on a screen changed: how two copies of a book meet",lines:["<b>☁ A change made on one copy no longer loses a change made on another.</b> When two copies of a book met, the one saved later won every field, so a quote kept on a phone that had been offline could put back a mark the computer had just changed. Each copy now stamps the fields it changes, and when the copies meet, each field goes to the copy that changed it last: the mark from one, the quote from the other, the kept lines and chapters from both. This came out of a rehearsal that plays the scenes that lost work in December on two hidden copies before a change goes out."]},
   {v:"2026-12-13.21",go:["el:settings:#secDoorClaude"],guide:["set|wrong"],lines:["<b>🐞 A note to Claude takes the screen with it.</b> Press 🐞, write a line, Keep it: along with where you are and your last presses, the page as it is drawn at that moment goes into your cloud (the page itself, not a photo; a list longer than the window keeps the rows on screen), and Claude can open it at your size and your text size instead of asking for a picture. It needs your cloud on; without it the note is kept here as before. A screen stays in your cloud for a month, and no other copy ever downloads it."]},
   {v:"2026-12-13.20",go:["guide:map:set"],guide:["set|log"],lines:["<b>📖 The guide's last missing page: 📜 What changed in the app.</b> In the ⚙ Settings chapter, after 🐞 When something goes wrong: where 📜 Everything that's changed is (the ⚙ corner's sheet, its last row), what the list shows, and that the guide's contents and its Ask box reach the same list. With it every update since the guide began has its page."]},
   {v:"2026-12-13.19",go:["arc:hl"],guide:["chal|play"],lines:["<b>🕹 Every game that deals books can open them when it is over.</b> A game that dealt one book already ended with Open the book. The ones that deal several — Higher or lower, In order, Odd one out, Settle it, Series in order, Pairs, Word search, Crossword, Book Jeopardy, Title mash-up, Spot the fake, What's missing?, Spine stack, Sort the shelves, Cover tiles, The locked library, Connect — ended with only Another. Under their last word there is now a row, 📖 The books, one small button per book dealt, each opening its page; the casebook opens the book its case is set in. Nothing shows while a round is being played, since a title to press would be the answer."]},
@@ -26978,7 +27016,8 @@ function screenCloudPut(id,scr){
 /* screens older than SCREEN_DAYS, from the heads a pull has read: deleted straight, as inboxCloudDrop does */
 function screenCloudSweep(has){
   if(!(SYNC.on&&SYNC.supa&&SYNC.user)||!has||!has.forEach)return;
-  const old=[];has.forEach((at,k)=>{if(String(k).indexOf("screen:")===0&&(+at||0)>0&&Date.now()-(+at)>SCREEN_DAYS*864e5)old.push(k);});
+  /* the cloud's at is microseconds (1797327608527836 for a row of 15 December 2026), so it is brought to ms first */
+  const old=[];has.forEach((at,k)=>{const ms=+at>1e14?+at/1000:+at||0;if(String(k).indexOf("screen:")===0&&ms>0&&Date.now()-ms>SCREEN_DAYS*864e5)old.push(k);});
   if(!old.length)return;
   try{SYNC.supa.from("meta").delete().eq("user_id",SYNC.user.id).in("key",old).then(r=>{if(r&&r.error)console.warn("[shelf] screen sweep",r.error);},e=>console.warn("[shelf] screen sweep",e));}catch(e){}
 }
@@ -53533,7 +53572,7 @@ async function rdFreshen(id){
        vanished here when the sitting ended, with no copy anywhere. */
     const unsent=(SYNC.queue||[]).some(o=>o&&o.kind==="book"&&o.id===id);
     if(unsent){await dbPut("trash",{id:id+"~late"+(lb.modified||0),at:Date.now(),conflict:true,book:JSON.parse(JSON.stringify(lb)),cover:null,images:{}});
-      if(bookMergeLists(rb,lb).length)rb.modified=(rb.modified||0)+1;}
+      if(bookMergeLists(rb,lb).length+bookMergeFields(rb,lb))rb.modified=(rb.modified||0)+1;}
     await dbPut("books",rb);books[i]=rb;delete SYNC.held[id];
     if(unsent){enqueue({kind:"book",id});flushQueue();}
     coverCache.delete(id);SYNC.triedCover.delete(id);
