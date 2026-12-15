@@ -18034,8 +18034,21 @@ document.addEventListener("visibilitychange",()=>{
    │ Nothing can run while the browser is closed, and a phone stops a page  │
    │ it isn't showing; the jobs that skip a phone still skip it.            │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const JOBS_BEAT=15000,JOBS={on:false,lead:false,plan:[],w:null};
-const jobsMine=()=>!JOBS.on||JOBS.lead;
+const JOBS_BEAT=15000,JOBS={on:false,lead:false,plan:[],w:null,beat:0,woke:0};
+/* ---- A COPY THAT HASN'T HEARD FROM THE CLOUD LOOKS NOTHING UP BY ITSELF ----
+   A look-up writes its answer into the book and stamps it with the clock, so on a
+   copy that has not pulled, the book as it stood here days ago became the newest one
+   there is. A phone whose last pull was four days old looked up the years of eight
+   books that had moved into their collections since, and all eight came back loose,
+   each beside the story it had become. So the clock's jobs, and every look-up that
+   asks jobsMine, wait until this copy has pulled since it opened, or since it woke
+   when the page had slept ten minutes or more (JOBS.woke, off the gap between two
+   beats). The pull itself and the backups go on as before (any:1 in the plan), and a
+   job that waited runs at the first beat after. A copy signed in nowhere has no cloud
+   to wait for (authTokenHere). */
+const JOBS_SLEPT=600000;
+const jobsHeard=()=>!SYNC.on||(SYNC.pulledAt||0)>JOBS.woke||(!SYNC.user&&!authTokenHere());
+const jobsMine=()=>(!JOBS.on||JOBS.lead)&&jobsHeard();
 function jobsStart(){
   if(JOBS.on)return;JOBS.on=true;JOBS.plan=jobsPlan(Date.now());
   const lead=()=>{JOBS.lead=true;};
@@ -18060,14 +18073,15 @@ function jobsPlan(t0){
     ["the year a book came out",2*m,70000,()=>yearTick()],
     /* while you are in the window its own looks do this; out of it, every five minutes */
     ["your other device's changes",5*m,5*m,()=>{if(!SYNC.on||!SYNC.user||!navigator.onLine||(!document.hidden&&document.hasFocus())||Date.now()-lastFocusPull<4*m)return;
-      lastFocusPull=Date.now();return flushQueue().then(pullAll);}],
-    ["backups and the bin",5*m,5*m,()=>{if(Date.now()-lastMaint<=3600000)return;lastMaint=Date.now();maybeAutoBackup();maybeFolderBackup();maybeFileBackup();maybeDriveBackup();purgeTrash();}]
-  ].map(([what,every,first,run])=>({what,every,next:t0+first,run}));
+      lastFocusPull=Date.now();return flushQueue().then(pullAll);},1],
+    ["backups and the bin",5*m,5*m,()=>{if(Date.now()-lastMaint<=3600000)return;lastMaint=Date.now();maybeAutoBackup();maybeFolderBackup();maybeFileBackup();maybeDriveBackup();purgeTrash();},1]
+  ].map(([what,every,first,run,any])=>({what,every,next:t0+first,run,any}));
 }
 /* every job whose time has come, once; the number run */
 function jobsBeat(now){
-  if(!JOBS.lead)return 0;now=now||Date.now();let n=0;
-  for(const j of JOBS.plan){if(now<j.next)continue;j.next=now+j.every;n++;
+  now=now||Date.now();if(JOBS.beat&&now-JOBS.beat>JOBS_SLEPT)JOBS.woke=now;JOBS.beat=now;
+  if(!JOBS.lead)return 0;let n=0;const heard=jobsHeard();
+  for(const j of JOBS.plan){if(now<j.next||(!heard&&!j.any))continue;j.next=now+j.every;n++;
     try{const r=j.run();if(r&&typeof r.catch==="function")r.catch(()=>{});}catch(e){}}
   return n;
 }
@@ -21910,6 +21924,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-15.8",nogo:1,noguide:"a fault put right: nothing on screen changed",lines:["<b>🔁 Books that came back after they had moved.</b> A phone that hadn't taken in your shelf for some days went on looking up the year a book came out by itself, and sent its old copy of that book back up, so a book you had put into a collection on the computer could stand loose again beside its own story. Look-ups that run by themselves now wait until that copy has caught up with your cloud."]},
   {v:"2026-12-15.7",go:["arc:pz"],guide:["rd|puzzle"],lines:["<b>🧩 A frame's count set by hand stays.</b> A plan whose squares outnumber the people, set right with − ＋ Across and Down, was drawn back to the people on the next visit, and every mark stood a square off. A count set by hand is never squared again."]},
   {v:"2026-12-15.6",nogo:"nowhere to open: how a story travels between your copies",noguide:"nothing on a screen changed: a story looks and reads as before",lines:["<b>☁ Your stories travel light.</b> A story went between your copies whole: an AI story of a few megabytes was sent up when you kept one quote on it and brought down on every other copy, chapters and all, when one chapter was added. Each chapter is now a small row of its own in your cloud, and so are a story's prompts, its discussion and your notebook in it; the story's row keeps the rest and names its parts. Keeping a quote sends a few kilobytes; a new chapter sends that chapter; a copy that has a chapter already is not sent it again. Nothing on the shelf or in a backup changes. A copy still on the older build takes a story whole, as before; refresh it to take them this way."]},
   {v:"2026-12-15.4",go:["tab:today"],noguide:"nothing on a screen changed: the room Claude has for the line",lines:["<b>📝 One line for today is no longer cut off.</b> Some days the line stopped at Claude's limit of 800 tokens and the whole of it was lost; the limit is 2,000 now, and the line is still trimmed to its usual length."]},
@@ -40749,6 +40764,7 @@ async function yearTick(){
     try{const j=await ask("https://openlibrary.org/search.json?limit=5&fields=title,author_name,first_publish_year&title="+encodeURIComponent(b.title)+(b.author?"&author="+encodeURIComponent(authorParts(b.author)[0]||b.author):""));
       y=yearPick(b,j&&j.docs);}
     catch(e){return false;}   /* no answer is no verdict: asked again on a later beat */
+    if(!books.includes(b))return false;   /* it moved into a collection, or went, while the answer was on its way */
     const before=JSON.parse(JSON.stringify(b));
     b.pubYearAsked=todayStr();if(y)b.pubYear=y;touchBook(b,true);
     if(!(await putOrRestore(b,before)))return false;
