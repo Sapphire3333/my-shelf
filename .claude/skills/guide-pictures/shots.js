@@ -1378,16 +1378,16 @@ SHOTS["set-door-give"] = { async at(dev) {
   await place(give, 20);
   return { clip: box(give, dev === "ph" ? 6 : 14), spots: { give: $('[data-drgo="give"]'), giveoff: $('[data-drgo="giveoff"]'), line: $('[data-drcopy="gsql"]') } };
 } };
-/* the Claude app's connector block on the same card, open, before a key is shown */
+/* the Claude app's connector block on the same card, open, with the line a new key gives */
 SHOTS["set-door-mcp"] = { async at(dev) {
-  signedIn(); settings.doorReady = true; doorAddr = ""; doorMcpKey = "";
-  doorSay = "✓ The function answers (version 3), and its table is there.<br>The key was made 3 days ago. Claude last came through an hour ago.";
+  signedIn(); settings.doorReady = true; doorVer = DOOR_VER; doorAddr = "https://yourproject.supabase.co/functions/v1/door?k=" + "x".repeat(43);
+  doorSay = "✓ The function answers (version 5), and its table is there.<br>The key was made 3 days ago. Claude last came through an hour ago.";
   await setGoTo("keys", "#secDoorClaude"); await wait(600); fabOff();
   const card = need("#secDoorClaude");
   await until(() => !$(".golit"), 5000);
   const mcp = need("#drMcp", card); mcp.open = true; await wait(200);
   await place(mcp, 20);
-  return { clip: box(mcp, dev === "ph" ? 6 : 14), spots: { mcp: $('[data-drcopy="mcp"]'), mcpkey: $('[data-drgo="mcpkey"]') } };
+  return { clip: box(mcp, dev === "ph" ? 6 : 14), spots: { mcp: $('[data-drcopy="mcp"]') } };
 } };
 /* two copies of an invented shelf: this one with nothing waiting, another with changes that have not left it */
 const copiesStandIn = dev => {
