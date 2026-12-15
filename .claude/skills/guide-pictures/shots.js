@@ -1808,6 +1808,16 @@ SHOTS["care-blurbs"] = { async at(dev) {
   return careCard(dev, "#blbLook", { blblook: "#blbLook" });
 } };
 
+/* 📝 Fic blurbs from their files: two fics with a Drive epub and no blurb */
+SHOTS["care-ficblb"] = { async at(dev) {
+  signedIn(); ficSeed();
+  ["guide-f3", "guide-f4"].forEach((id, i) => { const b = at_(id); b.summary = ""; b.driveFile = { id: "guide-drv-" + i, mime: "application/epub+zip", name: b.title + ".epub", size: 240000 }; });
+  CFG.googleClientId = CFG.googleClientId || "guide-shots.apps.googleusercontent.com";   /* the press shows only where Drive is set up; nothing is sent */
+  await careAt();
+  const go = await until(() => $("#ficBlbGo"), 8000); if (!go) throw new Error("📝 Read the files never showed");
+  return careCard(dev, "#ficBlbGo", { go: "#ficBlbGo" });
+} };
+
 /* Pictures from your files */
 SHOTS["care-scan"] = { async at(dev) { return careCard(dev, "#scanBtn", { scan: "#scanBtn", scandir: "#scanDirBtn" }); } };
 
