@@ -16125,6 +16125,11 @@ async function runOp(op){
   }else if(op.kind==="bookDel"){
     const {error}=await s.from("books").delete().eq("user_id",uid).eq("id",op.id);
     if(error)throw error;
+  }else if(op.kind==="bin"){
+    /* one bin entry, one row: written as it stands, or taken away when the map no longer has it — see THE BIN TRAVELS A BOOK AT A TIME */
+    const e=trashCloud[op.id];
+    if(e){const v=JSON.parse(JSON.stringify(e));cloudSafe(v);const {error}=await s.from("meta").upsert({user_id:uid,key:"bin:"+op.id,value:v});if(error)throw error;}
+    else{const {error}=await s.from("meta").delete().eq("user_id",uid).eq("key","bin:"+op.id);if(error)throw error;}
   }else if(op.kind==="meta"){
     let value=op.key==="genres"?genres:op.key==="dnfReasons"?dnfCustom:op.key==="audiences"?audCustom:op.key==="deletions"?deletions:op.key==="backgrounds"?bgList:op.key==="padskins"?padList:op.key==="fandoms"?fandoms:op.key==="groupArt"?groupArt:op.key==="kwColors"?kwColors:op.key==="metaDel"?metaDel:op.key==="metaAlive"?metaAlive:op.key==="trashCloud"?trashCloud:op.key==="libArt"?libArt:op.key==="kwCats"?kwCats:op.key==="catColors"?catColors:op.key==="metaTimes"?metaTimes:op.key==="goal"?(settings.goal||""):null;
     if(value==null){const r=await dbGet("meta",op.key);value=r?r.v:{};}
@@ -16638,19 +16643,9 @@ async function pullAll(){
           else if(row.key==="kwColors"){
             if(cloudNewer("kwColors"))kwColors=takeWhole(row.value,kwColors,"kw:");
             else{const rv=row.value||{};for(const k in rv)if(!kwColors[k]&&!gone("kw:"+k))kwColors[k]=rv[k];}}
-          else if(row.key==="trashCloud"){const rv=row.value||{};
-            for(const k in rv){const r=rv[k],l=trashCloud[k];
-              /* deleted for good over there: the same here, this device's own
-                 copy included — unless it has binned the book again since.
-                 See DELETED FOR GOOD */
-              if(r&&r.gone){if(!l||(l.at||0)<=(r.at||0)){trashCloud[k]=r;goneThere.push(k);}continue;}
-              /* deleted for good here, after this entry was made */
-              if(l&&l.gone&&(l.at||0)>=((r&&r.at)||0))continue;
-              /* skip entries for books alive here and edited since that deletion —
-                 they were restored, and the bin entry is another device's leftover */
-              if((!l||l.gone)&&!(deletions[k]&&!r)
-                &&!books.some(b=>b.id===k&&(b.modified||0)>((r&&r.at)||0)))trashCloud[k]=r;
-            }}
+          /* the whole-list row an older build still writes, and the rows this one writes — see THE BIN TRAVELS A BOOK AT A TIME */
+          else if(row.key==="trashCloud"){const rv=row.value||{};for(const k in rv)if(binTakeEntry(k,rv[k])==="gone")goneThere.push(k);}
+          else if(String(row.key).indexOf("bin:")===0){const k=row.key.slice(4);if(k&&binTakeEntry(k,row.value)==="gone")goneThere.push(k);}
           /* one number, so there is nothing to merge — the newer of the two wins,
              and a goal cleared on the other device is a real answer, not a gap */
           else if(row.key==="goal"){
@@ -16947,12 +16942,12 @@ async function pullAll(){
     /* bin entries for books that are alive again are stale: restoring removes the
        entry only on the restoring device, so every other device drops its copy
        here — otherwise its 30-day purge would delete the living book's pictures */
-    {let binStale=false;
+    {const binStale=[];
      for(const k of Object.keys(trashCloud)){
        const lb=books.find(b=>b.id===k);
-       if(lb&&binLive(k)&&(lb.modified||0)>((trashCloud[k]&&trashCloud[k].at)||0)){delete trashCloud[k];binStale=true;}
+       if(lb&&binLive(k)&&(lb.modified||0)>((trashCloud[k]&&trashCloud[k].at)||0)){delete trashCloud[k];binStale.push(k);}
      }
-     if(binStale)saveTrashCloud();}
+     if(binStale.length)saveTrashCloud(binStale);}
     /* ---- GONE FROM THE CLOUD, AND NOT NEW HERE ----
        A book the cloud lacks was either made here and not sent yet, or
        deleted on another device. The second kind is told apart by its
@@ -21780,6 +21775,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-15.3",nogo:"nowhere to open: how the bin travels between your copies",noguide:"nothing on a screen changed: the bin looks and works as before",lines:["<b>☁ The bin travels a book at a time.</b> Recently deleted went between your copies as one list holding every binned book whole, ten megabytes sent up when anything in it changed and brought down on every other copy, with a redraw each time. Each binned book is now its own small row: binning, restoring or deleting for good moves only that one. Your copies see the same bin as before; the older build on a copy not yet refreshed still writes the old list, and this build reads it."]},
   {v:"2026-12-15.1",nogo:"nowhere to open: it is how two copies of a book meet in the cloud",noguide:"nothing on a screen changed: how two copies of a book meet",lines:["<b>☁ A change made on one copy no longer loses a change made on another.</b> When two copies of a book met, the one saved later won every field, so a quote kept on a phone that had been offline could put back a mark the computer had just changed. Each copy now stamps the fields it changes, and when the copies meet, each field goes to the copy that changed it last: the mark from one, the quote from the other, the kept lines and chapters from both. This came out of a rehearsal that plays the scenes that lost work in December on two hidden copies before a change goes out."]},
   {v:"2026-12-13.21",go:["el:settings:#secDoorClaude"],guide:["set|wrong"],lines:["<b>🐞 A note to Claude takes the screen with it.</b> Press 🐞, write a line, Keep it: along with where you are and your last presses, the page as it is drawn at that moment goes into your cloud (the page itself, not a photo; a list longer than the window keeps the rows on screen), and Claude can open it at your size and your text size instead of asking for a picture. It needs your cloud on; without it the note is kept here as before. A screen stays in your cloud for a month, and no other copy ever downloads it."]},
   {v:"2026-12-13.20",go:["guide:map:set"],guide:["set|log"],lines:["<b>📖 The guide's last missing page: 📜 What changed in the app.</b> In the ⚙ Settings chapter, after 🐞 When something goes wrong: where 📜 Everything that's changed is (the ⚙ corner's sheet, its last row), what the list shows, and that the guide's contents and its Ask box reach the same list. With it every update since the guide began has its page."]},
@@ -24822,7 +24818,38 @@ function saveKwColors(){dbPut("meta",{k:"kwColors",v:kwColors});enqueue({kind:"m
 /* the bin, shared: {id:{at,book}}. The cover and pictures stay in the cloud until
    the 30 days are up, so any device can put a deleted book back. */
 let trashCloud={};
-function saveTrashCloud(){dbPut("meta",{k:"trashCloud",v:trashCloud});enqueue({kind:"meta",key:"trashCloud"});}
+/* ┌─ THE BIN TRAVELS A BOOK AT A TIME ───────────────────────────────────────┐
+   │ trashCloud is still the one map every reader uses (binLive, the bin's   │
+   │ list, purge, restore), kept whole in this device's meta row. What       │
+   │ changed is its road: it went to the cloud as ONE meta row, trashCloud,  │
+   │ holding every binned book whole, so a book binned on a phone sent ten   │
+   │ megabytes up and brought them down on every other copy, and a pull of  │
+   │ the bin redrew the screen. Now each entry is its own meta row, bin:<id>,│
+   │ its value the entry (at, book, gone, foldedInto, fileBack):             │
+   │ saveTrashCloud(ids) queues a bin op per entry touched, runOp writes the │
+   │ row for an entry that exists and deletes the row for one that is gone  │
+   │ from the map (a restore, an undo, a two-month-old gone mark), and the   │
+   │ pull takes bin:* rows one by one, only those whose stamp moved, with    │
+   │ the rule the whole-list branch kept (binTakeEntry): a gone mark is the  │
+   │ end of the entry here too, and an entry for a book alive and edited    │
+   │ here since is another copy's leftover. The old whole-list row is still │
+   │ read, never written: a copy on an older build goes on writing it, and  │
+   │ this build takes what it says. No tombstone mark (markMetaDel) is       │
+   │ needed for a row taken away: the living book's newer stamp is what      │
+   │ sweeps the entry from every copy, as it always was (the stale sweep in  │
+   │ pullAll), and a gone mark travels as the row's own value.               │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+function saveTrashCloud(ids){dbPut("meta",{k:"trashCloud",v:trashCloud});
+  for(const id of (ids==null?[]:[].concat(ids)))if(id!=null&&String(id)!==""&&!String(id).includes("~"))enqueue({kind:"bin",id:String(id)});}
+/* one entry the cloud holds (r) against this device's (l): taken, ended, or left alone; "gone" when its book is deleted for good over there */
+function binTakeEntry(k,r){const l=trashCloud[k];
+  /* deleted for good over there: the same here, this device's own copy included — unless it has binned the book again since. See DELETED FOR GOOD */
+  if(r&&r.gone){if(!l||(l.at||0)<=(r.at||0)){trashCloud[k]=r;return "gone";}return "";}
+  /* deleted for good here, after this entry was made */
+  if(l&&l.gone&&(l.at||0)>=((r&&r.at)||0))return "";
+  /* skip entries for books alive here and edited since that deletion — they were restored, and the bin entry is another device's leftover */
+  if((!l||l.gone)&&!(deletions[k]&&!r)&&!books.some(b=>b.id===k&&(b.modified||0)>((r&&r.at)||0))){trashCloud[k]=r;return "took";}
+  return "";}
 /* characters you may pick, given the fandoms this entry is tagged with */
 const charsFor=list=>[...new Set((list||[]).flatMap(f=>fandoms[f]||[]))].sort((a,b)=>a.localeCompare(b));
 async function preloadPads(){
@@ -27302,13 +27329,13 @@ async function applyOp(op,inv,quiet){
         try{const tr=await dbGet("trash",id);
           if(tr&&tr.images)for(const[k,d]of Object.entries(tr.images))if(!(await dbGet("images",k)))await dbPut("images",{key:k,data:d});}catch(e){}
         try{await dbDel("trash",id);}catch(e){}
-        if(trashCloud[id]){delete trashCloud[id];saveTrashCloud();}
+        if(trashCloud[id]){delete trashCloud[id];saveTrashCloud(id);}
         countTrash();
       }
       /* ↷ on a creation: a bin copy an older build left behind goes */
       if(op.t==="book"&&!op.before){
         try{if(await dbGet("trash",id)){await dbDel("trash",id);countTrash();}}catch(e){}
-        if(trashCloud[id]){delete trashCloud[id];saveTrashCloud();}
+        if(trashCloud[id]){delete trashCloud[id];saveTrashCloud(id);}
       }
       /* ---- ↶ SENDS WHAT IT CHANGED ----
          Every undo re-sent the cover and every file the book owns — a mark
@@ -27342,7 +27369,7 @@ async function applyOp(op,inv,quiet){
         /* redoing a delete used to destroy the cloud cover and pictures on the
            spot — this delete now banks them in the shared bin for its 30 days,
            exactly like the delete it is redoing */
-        if(gone&&!unmade){trashCloud[id]={at:Date.now(),book:JSON.parse(JSON.stringify(gone))};saveTrashCloud();}
+        if(gone&&!unmade){trashCloud[id]={at:Date.now(),book:JSON.parse(JSON.stringify(gone))};saveTrashCloud(id);}
       }
     }
     if(view==="book"&&cur&&cur.id===id&&!quiet){
@@ -27386,8 +27413,8 @@ async function applyOp(op,inv,quiet){
         await dbDel("books",it.id);
         books=books.filter(x=>x.id!==it.id);
         if(SYNC.on){deletions[it.id]=delStamp(it.id,it.before);saveDeletions();enqueue({kind:"bookDel",id:it.id});
-          if(it.before&&it.after===null){trashCloud[it.id]={at:Date.now(),book:JSON.parse(JSON.stringify(it.before))};saveTrashCloud();}
-          else if(it.binned&&it.after){trashCloud[it.id]={at:Date.now(),book:JSON.parse(JSON.stringify(it.after)),...(it.fold?{foldedInto:it.fold}:{})};saveTrashCloud();}
+          if(it.before&&it.after===null){trashCloud[it.id]={at:Date.now(),book:JSON.parse(JSON.stringify(it.before))};saveTrashCloud(it.id);}
+          else if(it.binned&&it.after){trashCloud[it.id]={at:Date.now(),book:JSON.parse(JSON.stringify(it.after)),...(it.fold?{foldedInto:it.fold}:{})};saveTrashCloud(it.id);}
           /* the picture went up with the book, so it comes down with it. Only the
              cloud's copy: this device keeps its own, so redoing gets it back */
           enqueue({kind:"coverDel",id:it.id});
@@ -27404,7 +27431,7 @@ async function applyOp(op,inv,quiet){
          an undo is — the bin has no further claim on it. Harmless where
          nothing was ever binned, which is every older caller. */
       try{await dbDel("trash",it.id);}catch(e){}
-      if(trashCloud[it.id]){delete trashCloud[it.id];saveTrashCloud();}
+      if(trashCloud[it.id]){delete trashCloud[it.id];saveTrashCloud(it.id);}
       const i=books.findIndex(x=>x.id===it.id);
       if(i>=0)books[i]=clone;else books.unshift(clone);
       if(SYNC.on){
@@ -31254,7 +31281,7 @@ async function retireBook(b){
     /* like any other delete: the cover and pictures wait out the bin's 30 days
        in the cloud instead of being destroyed on the spot, so a phone can still
        put the folded-away page back from its own Recently deleted */
-    trashCloud[b.id]={at:Date.now(),book:JSON.parse(JSON.stringify(b))};saveTrashCloud();}
+    trashCloud[b.id]={at:Date.now(),book:JSON.parse(JSON.stringify(b))};saveTrashCloud(b.id);}
 }
 /* ---- WHAT A FOLDED BOOK BRINGS WITH IT, AND WHAT IT CANNOT ----
    bookToEntry makes the story; the book's quotes and what you liked and
@@ -36506,15 +36533,15 @@ async function purgeTrash(){
   const cutoff=Date.now()-TRASH_DAYS*864e5;
   try{for(const t of await dbAll("trash"))if((t.at||0)<cutoff)await dbDel("trash",t.id);}catch(e){}
   /* the 30 days are up: now the cloud copies of its pictures can go too */
-  let changed=false;
+  const changed=[];
   for(const id of Object.keys(trashCloud)){
     const e=trashCloud[id];
     /* a null or half-written entry can never satisfy the test below, so it was
        skipped by every purge there will ever be — drop it instead */
-    if(!e){delete trashCloud[id];changed=true;continue;}
+    if(!e){delete trashCloud[id];changed.push(id);continue;}
     /* a note that it was deleted for good has done its work once both devices
        have had two months to hear it */
-    if(e.gone){if((e.at||0)<Date.now()-60*864e5){delete trashCloud[id];changed=true;}continue;}
+    if(e.gone){if((e.at||0)<Date.now()-60*864e5){delete trashCloud[id];changed.push(id);}continue;}
     if((e.at||0)>=cutoff)continue;
     /* restored on another device? This device still carries the stale bin entry —
        deleting the cloud pictures now would strip them off the living book */
@@ -36524,9 +36551,9 @@ async function purgeTrash(){
       fileKeysOf(e.book).forEach(key=>enqueue({kind:"imgDel",key}));
     }
     if(SYNC.on&&!own)trashCloud[id]={at:Date.now(),gone:true};else delete trashCloud[id];
-    changed=true;
+    changed.push(id);
   }
-  if(changed)saveTrashCloud();
+  if(changed.length)saveTrashCloud(changed);
   /* so the History tab can say how many are in there without opening it */
   countTrash();
 }
@@ -36543,7 +36570,7 @@ async function noteFold(b,collId,en){
   if(!b||!en)return;
   const note={coll:collId,en:JSON.parse(JSON.stringify(en))};
   try{const t=await dbGet("trash",b.id);if(t){t.foldedInto=note;await dbPut("trash",t);}}catch(e){}
-  if(binLive(b.id)){trashCloud[b.id].foldedInto=note;saveTrashCloud();}
+  if(binLive(b.id)){trashCloud[b.id].foldedInto=note;saveTrashCloud(b.id);}
 }
 /* ┌─ A FILE THAT STAYED BEHIND WHEN ITS BOOK BECAME A STORY ─────────────────┐
    │ bookToEntry never carried a book's Drive file, its place in it, its      │
@@ -36602,11 +36629,11 @@ async function foldFileMend(){
         try{await rebaseOpenBook(t.c.id);}catch(e){}
       }
     }finally{histSrc=was;}
-    let cloud=false;
+    const cloud=[];
     for(const r of recs){if(!r.c||!(touched.get(r.c)||{}).ok)continue;
       if(r.local){r.local.fileBack=true;try{await dbPut("trash",r.local);}catch(e){}}
-      const e=trashCloud[r.id];if(e&&!e.fileBack){e.fileBack=true;cloud=true;}}
-    if(cloud)saveTrashCloud();
+      const e=trashCloud[r.id];if(e&&!e.fileBack){e.fileBack=true;cloud.push(r.id);}}
+    if(cloud.length)saveTrashCloud(cloud);
     if(n){if(SYNC.on)flushQueue();ownAutoSoon(8000);}
     return n;
 }
@@ -36696,7 +36723,7 @@ async function restoreTrash(tid){
     enqueue({kind:"book",id:b.id});
   }
   await dbDel("trash",tid);
-  if(trashCloud[tid]){delete trashCloud[tid];saveTrashCloud();}
+  if(trashCloud[tid]){delete trashCloud[tid];saveTrashCloud(tid);}
   /* ONE STEP OF UNDO for the whole put-back — it had none. `binned` tells the
      undo that this book came out of the bin, so undoing puts it back there
      rather than deleting it outright; `fold` is carried so it still knows its
@@ -36742,7 +36769,7 @@ async function removeBook(b){
     enqueue({kind:"bookDel",id});
     /* the cover and pictures are left where they are — they're what makes putting
        it back possible from another device. purgeTrash clears them at 30 days. */
-    trashCloud[id]={at:Date.now(),book:JSON.parse(JSON.stringify(b))};saveTrashCloud();
+    trashCloud[id]={at:Date.now(),book:JSON.parse(JSON.stringify(b))};saveTrashCloud(id);
   }
   return true;
 }
@@ -89984,7 +90011,7 @@ async function emptyBin(){
   if(!confirm(`Delete ${ids.length} book${ids.length===1?"":"s"} for good?\n\nThis empties Recently deleted. Their covers and pictures go with them${SYNC.on?", on every one of your devices":""}, and this cannot be undone.`))return;
   const msg=q("#busyMsg");if(msg)msg.textContent="Emptying the bin…";
   for(const id of ids)await purgeOneTrash(id);
-  saveTrashCloud();
+  saveTrashCloud(ids);
   if(SYNC.on)flushQueue();
   if(q("#busyMsg"))q("#busyMsg").textContent="";
   await countTrash();
@@ -90040,7 +90067,7 @@ async function refreshTrash(){
     if(!t)return;
     if(!confirm(`Delete “${(t.book&&t.book.title)||"Untitled"}” for good? This can't be undone.`))return;
     await purgeOneTrash(id);
-    saveTrashCloud();
+    saveTrashCloud(id);
     if(SYNC.on)flushQueue();
     refreshTrash();refreshStorage();
   });
