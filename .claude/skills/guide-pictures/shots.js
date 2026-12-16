@@ -3262,6 +3262,16 @@ SHOTS["ch-pipes"] = { async at(dev) {
   const s = arcSlot("pi"), tile = k => need('[data-pip="' + k + '"]'), free = s.cells.findIndex((c, i) => i > s.c && c.k === "p" && !c.lock && !c.x && !c.vl && i % s.c > 0);
   return { clip: gameBox([b, go, w], dev, { top: 3 }), spots: { turn: tile(free), go, modes: need("[data-pimode]"), start: tile(s.start), end: tile(s.end) } };
 } };
+/* 🔐 Shelf heist: the cipher's room, the lower alphabet on its way */
+SHOTS["ch-heist"] = { async at(dev) {
+  const ids = gcSeed(), a = books.find(b => b.id === ids[0]); hxFind = "";
+  quests.arc = quests.arc || {};
+  quests.arc.hx = { wk: hxWeek(), at: Date.now(), solved: [true, false, false, false], hints: [0, 0, 0, 0], tries: 0, open: false, digits: "0000",
+    st: [{ id: ids[3], text: "", hint: "", six: ids.slice(0, 6) }, { id: ids[0], text: hxShift(a.title, 7), k: 7, hint: "" }, { id: ids[2], text: "", hint: "", six: ids.slice(0, 6), cy: "2025" }, { n: 3, about: ids[2], hint: "", ids: ids.slice(0, 12) }] };
+  HXC = { wk: hxWeek(), n: 5 }; await gameAt("hx");
+  const rooms = need(".hxrooms"), body = need(".hxbody"), notes = need(".hxnotes"); await place(rooms, 20);
+  return { clip: gameBox([rooms, body, notes], dev, { top: 3 }), spots: { rooms, code: need(".hxcode"), strip: need(".hxab"), notes } };
+} };
 /* 🧱 Spine stack: a tower of seven, the eighth on the crane, over the sky */
 SHOTS["ch-stack"] = { async at(dev) {
   gcSeed(); delete settings.spSky; diced(() => spDeal()); await gameAt("sp");
