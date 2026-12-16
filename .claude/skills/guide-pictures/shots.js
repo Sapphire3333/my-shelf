@@ -2682,6 +2682,19 @@ const ficSeed = () => {
     ...(v ? { ficAns: { v, d: todayStr() }, favorite: v === "love" } : {}), dateFinished: status === "finished" ? dayBackOf(30 + i * 40) : "",
     readings: status === "finished" ? [{ id: "grf" + i, start: dayBackOf(34 + i * 40), end: dayBackOf(30 + i * 40) }] : [], created: Date.now() - (30 + i) * 864e5, modified: Date.now() - (30 + i) * 864e5 })));
 };
+/* 🕵 Solve it yourself: Today's card, and the list of likely ones */
+const solveSeed = (on) => books.unshift(...[["Ninety Curious Puzzles", "Edith Marl", "want"], ["Ten-Minute Mysteries for a Rainy Evening", "Lio Marchetti", "reading"], ["The Second Box of Number Puzzles", "Edith Marl", "want"], ["Solve It Yourself: The Harbour Cases", "Corin Sallow", "finished"], ["Mini-Mysteries by Lamplight", "Pell Ashby", "finished"]]
+  .map(([title, author, status], i) => Object.assign(blankBook("guide-sv" + i), { title, author, status, pages: 180, genres: ["Mystery"], ...(on ? { solve: true } : {}), created: Date.now() - (60 + i) * 864e5, modified: Date.now() - (60 + i) * 864e5 })));
+SHOTS["today-solve"] = { async at(dev) {
+  solveSeed(true); await goTab("overview"); await wait(600); todayTabSet("corner"); await wait(700); fabOff();
+  const s = need("#secSolve"); await place(s, dev === "ph" ? 70 : 20);
+  return { clip: box([s], dev === "ph" ? 6 : 14), spots: { card: $(".solvebk", s), lib: $("[data-solvelib]", s), more: $("[data-solvelist]", s) } };
+} };
+SHOTS["today-solvelist"] = { async at(dev) {
+  solveSeed(false); await goTab("overview"); await wait(600); fabOff(); solveOpen(); await wait(400);
+  const d = need("#solvePanel"); $$("[data-sot]", d).slice(0, 3).forEach(c => c.click()); await wait(200);
+  return { clip: box([d], 8), spots: { tick: $("[data-sot]", d), put: $("[data-soput]", d) } };
+} };
 /* a fic has just come in, and its note asks when it was read */
 SHOTS["fic-when"] = { async at(dev) {
   ficSeed(); books.push(Object.assign(blankBook("guide-fw"), { title: "The Ninth Lantern", author: "paperferry", kind: "fanfic", status: "finished", fandoms: ["Glasshouse Nine"], pages: 64, ficCh: "8/8" }));
