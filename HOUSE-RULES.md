@@ -15,7 +15,9 @@ and search the map before searching the file.
 - Covers go to the cloud as smaller copies (COVERS TAKE LESS ROOM IN THE
   CLOUD); a device keeps its own as they are. A pull asks for a cover only
   when its stamp, coverV, moved: whatever changes a cover stamps it, and
-  nothing else may.
+  nothing else may. A cover whose book carries covAt stays at the shop it came
+  from and has no copy in the cloud: fetch covers through covDown, never by
+  asking the storage itself (A COVER STAYS AT ITS SHOP).
 - The backup file's format stays readable by every older build.
 - config.js is public on purpose: it holds only the anonymous key.
 - Every count works in stage units: a collection's stories count one by one.

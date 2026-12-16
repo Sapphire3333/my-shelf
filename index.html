@@ -16676,6 +16676,8 @@ async function runOp(op){
       if(error)throw error;
     }
   }else if(op.kind==="cover"){
+    /* one that stays at its shop needs no copy here, and what stood here was another picture — see A COVER STAYS AT ITS SHOP */
+    if(covAtOf(books.find(x=>x&&x.id===op.id))){const {error}=await s.storage.from("shelf").remove([coverPath(op.id)]);if(error&&!storeNotFound(error))throw error;return;}
     const c=await dbGetOrThrow("covers",op.id);
     if(c&&c.data){const bl=String(op.id).slice(0,2)==="__"?dataURLtoBlob(c.data):await covForCloud(c.data);   /* see COVERS TAKE LESS ROOM IN THE CLOUD */
       await storagePut(coverPath(op.id),bl);}   /* see A FILE GOES UP AS ITSELF */
@@ -16685,6 +16687,7 @@ async function runOp(op){
        to be fetched back by the other device and by the cover sweep */
     const {error}=await s.storage.from("shelf").remove([coverPath(op.id)]);if(error)throw error;
   }else if(op.kind==="img"){
+    if(covAtOf(covStoryOf(op.key))){const {error}=await s.storage.from("shelf").remove([imgPath(op.key)]);if(error&&!storeNotFound(error))throw error;return;}
     const im=await dbGetOrThrow("images",op.key);
     if(im&&im.data){const bl=covImgKey(op.key)?await covForCloud(im.data):dataURLtoBlob(im.data);
       await storagePut(imgPath(op.key),bl);}
@@ -16819,6 +16822,226 @@ async function ccsRun(hand){
   finally{CCS.on=false;await ccsSave();ccsPaint();}
   return st.made-was;
 }
+/* ┌─ A COVER STAYS AT ITS SHOP ──────────────────────────────────────────────┐
+   │ Covers are nearly all a free cloud's gigabyte holds, and most of them    │
+   │ came off a public address that answers any page: Apple's pictures,       │
+   │ Amazon's, Open Library's (CAT_HOSTS; each sends Access-Control-Allow-    │
+   │ Origin). Such a cover needs no copy in the cloud. Its book or story      │
+   │ carries covAt {u: the address, h: a print of the right picture, v: the   │
+   │ coverV it is of}, and a device that lacks it fetches it there, once, and │
+   │ keeps it as it keeps any other (covDown, asked wherever a cover was      │
+   │ downloaded: syncBookAssets, loadImgData, hydrateCovers, coverPullOne,    │
+   │ corrCovMine). covAtOf gives the address only while v is the cover's own  │
+   │ stamp, so whatever changes a cover makes the address void by itself, and │
+   │ the new one goes up to the cloud as before (runOp, which sends none that │
+   │ has an address and takes down what stood there).                         │
+   │ THE PICTURE MUST BE THE RIGHT ONE. A shop may put another edition at the │
+   │ same address. covPrint shrinks a picture to 9 by 8 greys and keeps which │
+   │ of each two neighbours is lighter, 64 answers; two prints are one        │
+   │ picture while CAT_NEAR or fewer differ, whatever their size or file. A   │
+   │ picture that isn't is refused, as one the shop no longer has: the cloud  │
+   │ is asked, and if it has none covAt says `lost`, which travels with the   │
+   │ book, and the computer puts its own copy up and drops the address        │
+   │ (covAtBack). No answer at all is no verdict: nothing is marked, what is  │
+   │ kept here stays, and it is asked again another time.                     │
+   │ THE ONES ALREADY IN THE CLOUD. A corrections file of kind "coverat"      │
+   │ hands the computer a list of covers and the addresses they came from     │
+   │ (covAtTake). It writes covAt only where the shop's picture has the print │
+   │ of the one kept here (covAtPut, a book at a time), and takes nothing     │
+   │ down. Then covAtDown lists the cloud's two folders: a cover with an      │
+   │ address may leave, but only once a picture backup newer than the list    │
+   │ is in Drive (bkDrvPicsDue asks for one), the first CAT_FIRST alone and   │
+   │ each fetched again from its shop as a new device would, and the rest     │
+   │ only after ▶ Go on. The same listing finds a cover that is in neither    │
+   │ place and is kept here: it goes up (once a week, CAT_PASS). A device's   │
+   │ own pictures and coverV are never touched by any of it.                  │
+   │ Covers put there by hand (covYours) are left in the cloud.               │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const CAT_HOSTS=/^https:\/\/(?:is\d+-ssl\.mzstatic\.com\/image\/|m\.media-amazon\.com\/images\/|covers\.openlibrary\.org\/b\/)/;
+const CAT_NEAR=8,CAT_FIRST=50,CAT_PASS=7*864e5;
+/* the address of the cover a book or story wears now, or null */
+const covAtOf=x=>{const a=x&&x.covAt;return a&&a.u&&a.h&&!a.lost&&(+a.v||0)===(+x.coverV||0)&&CAT_HOSTS.test(a.u)?a:null;};
+/* Apple makes a picture any size asked for: the size the cloud's copies have */
+const covAtSmall=u=>String(u||"").replace(/\/\d+x\d+bb(?:-\d+)?\.(?:jpg|jpeg|png|webp)$/i,`/${CLOUD_COV}x${CLOUD_COV}bb.jpg`);
+async function covPrint(bl){
+  let bm=null;
+  try{
+    bm=await createImageBitmap(bl);const W=72,H=64,c=document.createElement("canvas");c.width=W;c.height=H;
+    const x=c.getContext("2d",{willReadFrequently:true});x.fillStyle="#fff";x.fillRect(0,0,W,H);x.imageSmoothingQuality="high";x.drawImage(bm,0,0,W,H);
+    const d=x.getImageData(0,0,W,H).data,g=new Array(72).fill(0);
+    for(let y=0;y<H;y++)for(let i=0;i<W;i++){const p=(y*W+i)*4;g[(y>>3)*9+(i>>3)]+=d[p]*.299+d[p+1]*.587+d[p+2]*.114;}
+    let out="";
+    for(let y=0;y<8;y++){let n=0;for(let i=0;i<8;i++)n=n*2+(g[y*9+i+1]>g[y*9+i]+96?1:0);out+=n.toString(16).padStart(2,"0");}
+    return out;
+  }catch(e){return "";}finally{try{if(bm&&bm.close)bm.close();}catch(e){}}
+}
+function covNear(a,b){
+  if(!a||!b||a.length!==b.length)return false;let n=0;
+  for(let i=0;i<a.length;i+=2){let v=parseInt(a.substr(i,2),16)^parseInt(b.substr(i,2),16);while(v){n+=v&1;v>>=1;}}
+  return n<=CAT_NEAR;
+}
+/* the shop's picture: {bl} the right one, {gone} none there or another's, {later} no answer */
+async function covAtGet(a){
+  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),12000);
+  try{
+    const r=await fetch(covAtSmall(a.u),{signal:ac.signal,referrerPolicy:"no-referrer",credentials:"omit"});
+    if(r.status===404||r.status===410)return {gone:true};
+    if(!r.ok)return {later:true};
+    const bl=await r.blob();if(!/^image\//.test(bl.type)||bl.size<1200)return {gone:true};   /* Amazon's blank for none */
+    const h=await covPrint(bl);if(!h)return {later:true};
+    return covNear(h,a.h)?{bl}:{gone:true};
+  }catch(e){return {later:true};}finally{clearTimeout(t);}
+}
+const covAtRec=key=>String(key).includes("|")?dbGet("images",key):dbGet("covers",key);
+const covAtPath=key=>String(key).includes("|")?imgPath(key):coverPath(key);
+const covAtSend=key=>enqueue(String(key).includes("|")?{kind:"img",key}:{kind:"cover",id:key});
+const covAtQueued=key=>SYNC.queue.some(o=>o.id===key||o.key===key);
+function covAtFind(key){const [id,sid]=String(key).split("|"),b=books.find(y=>y&&y.id===id),x=b&&(sid?(b.entries||[]).find(e=>e&&e.id===sid&&e.cover):b);return x?{b,x}:null;}
+/* a cover from its shop or the cloud, answered as the cloud's download answers ({data, error}) */
+async function covDown(path,x,key){
+  const a=covAtOf(x),cloud=()=>SYNC.supa.storage.from("shelf").download(path);
+  if(!a)return cloud();
+  const g=await covAtGet(a);
+  if(g.bl)return {data:await covForCloud(await blobToDataURL(g.bl)),error:null};
+  let r=null;try{r=await cloud();}catch(e){}   /* not taken down yet, or put back */
+  if(r&&!r.error&&r.data)return r;
+  if(g.gone&&r&&storeNotFound(r.error))await covAtLost(key);
+  return {data:null,error:{message:"its shop gave no cover just now"}};   /* never "not there": a cover kept here stays */
+}
+async function covAtSave(b,before){
+  touchBook(b,true);if(!(await putOrRestore(b,before)))return false;
+  if(SYNC.on)enqueue({kind:"book",id:b.id});
+  try{await rebaseOpenBook(b.id);}catch(e){}
+  return true;
+}
+async function covAtLost(key){
+  const f=covAtFind(key);if(!f||!covAtOf(f.x))return false;
+  const before=JSON.parse(JSON.stringify(f.b));f.x.covAt=Object.assign({},f.x.covAt,{lost:1});
+  return covAtSave(f.b,before);
+}
+const CAT={on:false,st:null,say:"",wait:0};
+async function covAtLoad(){if(CAT.st)return CAT.st;let r=null;try{r=await dbGet("meta","covAtRun");}catch(e){}
+  return CAT.st=Object.assign({list:[],of:0,put:0,other:0,skip:0,putAt:0,passAt:0,hold:0,first:null,down:0,freed:0,up:0,paused:false},(r&&r.v)||{});}
+const covAtKeep=()=>dbPut("meta",{k:"covAtRun",v:CAT.st}).catch(()=>{});
+/* what every device and the door may know of it */
+function covAtTell(){const s=CAT.st;settings.covAtRun={at:Date.now(),of:s.of,left:s.list.length,put:s.put,other:s.other,skip:s.skip,hold:s.hold,first:s.first,down:s.down,freed:s.freed,up:s.up};saveSettings();}
+const covAtBacked=()=>!!(lastDrvBk&&lastDrvBk.pics&&lastDrvBk.pics.at>((CAT.st&&CAT.st.putAt)||0));
+/* covers wait for a picture backup before they leave the cloud (bkDrvPicsDue asks for one) */
+const covAtWantsBk=()=>!!(CAT.st&&CAT.st.hold&&!covAtBacked());
+/* the rows of a corrections file: [{c:{u}, t}] */
+async function covAtTake(rows){
+  const st=await covAtLoad(),have=new Set(st.list.map(l=>l[0]));
+  for(const r of rows){const key=corrCovKey(r.t),u=String(r.c.u||"");if(!CAT_HOSTS.test(u)||have.has(key))continue;have.add(key);st.list.push([key,u]);st.of++;}
+  st.list.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);CAT.wait=0;await covAtKeep();covAtPaint();
+}
+/* a device that couldn't have one: this computer sends its own copy, and the address goes */
+async function covAtBack(){
+  let n=0;
+  for(const b of books.slice()){
+    if(!b)continue;const L=[];
+    if(b.covAt&&b.covAt.lost)L.push([b.id,b]);
+    for(const en of b.entries||[])if(en&&en.covAt&&en.covAt.lost)L.push([b.id+"|"+en.id,en]);
+    if(!L.length)continue;
+    const before=JSON.parse(JSON.stringify(b)),up=[];
+    for(const [key,x] of L){const r=await covAtRec(key);if((+x.covAt.v||0)===(+x.coverV||0)&&!(r&&r.data))continue;delete x.covAt;up.push(key);}
+    if(!up.length)continue;
+    up.forEach(covAtSend);if(await covAtSave(b,before))n+=up.length;
+  }
+  return n;
+}
+const covAtRest=(st,hand,most)=>(async()=>{for(let w=0;w<60&&SYNC.queue.length>(most||0)&&navigator.onLine&&!st.paused;w++)await new Promise(r=>setTimeout(r,hand==="test"?2:1500));
+  return !st.paused&&navigator.onLine&&SYNC.on&&!!SYNC.user;})();
+/* the addresses, a book at a time: written only where the shop's picture is the one kept here */
+async function covAtPut(st,hand){
+  let n=0,dumb=0,turn=0;
+  while(st.list.length){
+    if(!(await covAtRest(st,hand,20)))break;
+    const id=st.list[0][0].split("|")[0];let k=0;while(k<st.list.length&&st.list[k][0].split("|")[0]===id)k++;
+    const grp=st.list.slice(0,k),got=[],later=[];let other=0,skip=0;
+    for(let i=0;i<grp.length;i+=4)await Promise.all(grp.slice(i,i+4).map(async([key,u,tries])=>{
+      const f=covAtFind(key);if(!f||covAtOf(f.x)||covYours(f.x)){skip++;return;}
+      const v=+f.x.coverV||0,r=await covAtRec(key);if(!r||!r.data){skip++;return;}
+      const h=await covPrint(dataURLtoBlob(r.data));if(!h){other++;return;}
+      const g=await covAtGet({u,h});
+      if(g.later){if((tries||0)<3)later.push([key,u,(tries||0)+1]);else other++;return;}
+      if(g.bl)got.push([key,{u,h,v}]);else other++;}));
+    dumb=later.length&&!got.length&&!other?dumb+later.length:0;
+    if(dumb>=12)throw new Error("the shops don't answer");
+    const b=books.find(y=>y&&y.id===id);let m=0;
+    if(b&&got.length){const before=JSON.parse(JSON.stringify(b));
+      for(const [key,a] of got){const f=covAtFind(key);if(f&&f.b===b&&(+f.x.coverV||0)===a.v&&!covAtQueued(key)){f.x.covAt=a;m++;}}
+      if(m&&!(await covAtSave(b,before)))throw new Error("this device has no room left");}
+    n+=m;st.put+=m;st.other+=other;st.skip+=skip;st.list=st.list.slice(k).concat(later);if(m)st.putAt=Date.now();
+    if(++turn%10===0){await covAtKeep();covAtPaint();}
+  }
+  return n;
+}
+/* the cloud's two folders: "<book>" or "<collection>|<story>" → bytes */
+async function covAtListed(){
+  const m=new Map();
+  for(const dir of ["covers","images"])for(let off=0;;off+=1000){
+    const {data,error}=await SYNC.supa.storage.from("shelf").list(SYNC.user.id+"/"+dir,{limit:1000,offset:off,sortBy:{column:"name",order:"asc"}});
+    if(error)throw error;
+    (data||[]).forEach(o=>{const base=String((o&&o.name)||"").replace(/\.jpg$/i,"");if(!base||base.slice(0,2)==="__")return;
+      m.set(dir==="covers"?base:base.replace("__","|"),+((o.metadata||{}).size)||0);});
+    if(!data||data.length<1000)break;}
+  return m;
+}
+async function covAtDown(st,hand){
+  const now=Date.now();
+  if(st.hold?!covAtBacked():!(st.putAt>st.passAt||now-st.passAt>CAT_PASS))return 0;
+  const cloud=await covAtListed(),go=[];st.up=0;
+  for(const b of books){if(!b)continue;
+    for(const [key,x] of [...(b.coverV?[[b.id,b]]:[]),...(b.entries||[]).filter(e=>e&&e.cover).map(e=>[b.id+"|"+e.id,e])]){
+      if(covAtOf(x)){if(cloud.has(key))go.push(key);continue;}
+      /* in neither place: it goes up from here */
+      if(cloud.has(key)||covAtQueued(key)||now-(+x.coverV||0)<3600000)continue;
+      const r=await covAtRec(key);if(r&&r.data){covAtSend(key);st.up++;}}}
+  if(go.length&&!covAtBacked()){st.hold=go.length;covAtTell();return 0;}
+  const off=async part=>{const L=part.filter(key=>{const f=covAtFind(key);return f&&covAtOf(f.x)&&!covAtQueued(key);});if(!L.length)return L;
+    const {error}=await SYNC.supa.storage.from("shelf").remove(L.map(covAtPath));if(error)throw error;
+    st.down+=L.length;st.freed+=L.reduce((a,key)=>a+(cloud.get(key)||0),0);return L;};
+  let n=0;
+  if(go.length&&!st.first){
+    const L=await off(go.slice(0,CAT_FIRST));let ok=0;n=L.length;
+    for(const key of L){const f=covAtFind(key),a=f&&covAtOf(f.x),g=a?await covAtGet(a):{gone:true};if(g.bl){ok++;continue;}
+      if(f){const before=JSON.parse(JSON.stringify(f.b));delete f.x.covAt;covAtSend(key);await covAtSave(f.b,before);}}
+    st.first={n:L.length,ok,at:Date.now()};st.hold=go.length-L.length;st.paused=st.hold>0;
+    if(st.paused){covAtTell();return n;}
+  }else for(let i=0;i<go.length;i+=100){
+    if(!(await covAtRest(st,hand))){st.hold=go.length-i;return n;}
+    n+=(await off(go.slice(i,i+100))).length;covAtPaint();if(i%1000===0)await covAtKeep();}
+  st.hold=0;st.passAt=Date.now();bfCloud=null;covAtTell();
+  return n;
+}
+async function covAtRun(hand){
+  if(CAT.on||(TEST_RUN&&!hand)||histDev()!=="computer"||!SYNC.on||!SYNC.user||!SYNC.supa||!navigator.onLine||Date.now()<CAT.wait||!jobsHeard())return 0;
+  CAT.on=true;const st=await covAtLoad();let n=0;
+  try{
+    n+=await covAtBack();
+    if(!st.paused){
+      if(st.list.length){n+=await covAtPut(st,hand);if(!st.list.length)covAtTell();}
+      if(!st.list.length&&!st.paused)n+=await covAtDown(st,hand);
+    }
+    CAT.say="";
+  }catch(e){CAT.wait=Date.now()+10*60000;CAT.say="No answer ("+String((e&&e.message)||e).slice(0,80)+"); it goes on by itself in ten minutes.";}
+  finally{CAT.on=false;await covAtKeep();covAtPaint();}
+  return n;
+}
+function covAtLine(){
+  const st=CAT.st,N=n=>(+n||0).toLocaleString(),D=settings.covAtRun;
+  if(histDev()!=="computer"||!st||!(st.of||st.down))return D&&D.down?`🖼 ${N(D.down)} covers stay at the shop they came from, ${fmtBytes(D.freed||0)} less in the cloud. A device that needs one fetches it there once and keeps it.`:"";
+  const say=CAT.say?" "+esc(CAT.say):"";
+  if(st.list.length)return `🖼 Looking up the covers at the shops they came from${st.paused?", paused":""}: ${N(st.of-st.list.length)} of ${N(st.of)}, ${N(st.put)} are there still. Nothing leaves the cloud yet.${say}`;
+  if(st.first&&st.paused)return `🖼 The first ${N(st.first.n)} covers left the cloud, and ${st.first.ok===st.first.n?"all of them":N(st.first.ok)+" of them"} came back right from their shop${st.first.ok<st.first.n?"; the others were put back":""}. <b>▶ Go on</b> takes out the other ${N(st.hold)}.${say}`;
+  if(st.hold&&!covAtBacked())return `🖼 ${N(st.hold)} covers can stay at the shop they came from. Before any leaves the cloud, a fresh copy of every picture goes into your Drive: press <b>☁ Put it in Drive</b> when it asks.${say}`;
+  if(st.hold)return `🖼 Taking covers that stay at their shop out of the cloud: ${N(st.down)} so far, ${fmtBytes(st.freed)} less.${say}`;
+  return `🖼 ${N(st.down)} covers stay at the shop they came from, ${fmtBytes(st.freed)} less in the cloud. A device that needs one fetches it there once and keeps it.${say}`;
+}
+const covAtHtml=()=>{const l=SYNC.on&&SYNC.user?covAtLine():"",st=CAT.st;return !l?"":`<div class="hint hrow2" style="margin:6px 0 0;gap:8px;align-items:center;flex-wrap:wrap"><span id="covAtLine" style="flex:1 1 220px;min-width:0">${l}</span>${histDev()==="computer"&&st&&(st.list.length||st.hold)?`<button class="btn smallbtn" id="covAtPause">${st.paused?"▶ Go on":"⏸ Pause"}</button>`:""}</div>`;};
+function covAtPaint(){const l=document.getElementById("covAtLine");if(l)l.innerHTML=covAtLine();const b=document.getElementById("covAtPause");if(b)b.textContent=CAT.st&&CAT.st.paused?"▶ Go on":"⏸ Pause";}
+document.addEventListener("click",async e=>{const t=e.target.closest&&e.target.closest("#covAtPause");if(!t)return;e.preventDefault();
+  const st=await covAtLoad();st.paused=!st.paused;CAT.say="";await covAtKeep();covAtPaint();if(!st.paused){CAT.wait=0;covAtRun(true).catch(()=>{});}});
 /* How many book rows share one request. Books can carry long notes and
    summaries, so this stays modest rather than clever. */
 const SYNC_BATCH=25;
@@ -17665,7 +17888,7 @@ async function syncBookAssets(b,was){
   try{
     const here=await dbGet("covers",b.id),held=here&&here.data?(here.v!=null?here.v:was):undefined;
     if(held!==cv){
-      const {data,error}=await s.storage.from("shelf").download(coverPath(b.id));
+      const {data,error}=await covDown(coverPath(b.id),b,b.id);
       if(!error&&data){const durl=await blobToDataURL(data);await dbPut("covers",{id:b.id,data:durl,v:cv});coverCache.set(b.id,durl);}
       else if(storeNotFound(error)){await dbDel("covers",b.id);coverCache.set(b.id,null);}
     }
@@ -17674,7 +17897,7 @@ async function syncBookAssets(b,was){
      to an already-downloaded picture still reach other devices */
   const wants=[...((b.images)||[]).map(im=>({key:b.id+"|"+im.id,v:im.cut||0})),
     ...(b.bmPhoto&&b.bmPhoto.at?[{key:bmKey(b.id),v:b.bmPhoto.v||0}]:[]),
-    ...((b.entries)||[]).filter(en=>en.cover).map(en=>({key:b.id+"|"+en.id,v:en.coverV||0})),
+    ...((b.entries)||[]).filter(en=>en.cover).map(en=>({key:b.id+"|"+en.id,v:en.coverV||0,en})),
     ...((b.kept)||[]).map(k=>({key:b.id+"|"+k.id,v:0}))];
   /* ---- A FILE GIVEN AGAIN ON THE OTHER DEVICE ----
      The reader's file and a map of your own keep one key per book, so a new
@@ -17688,11 +17911,11 @@ async function syncBookAssets(b,was){
   const lazy=[];
   if(b.readFile&&b.readFile.at)lazy.push({key:"__read|"+b.id,v:b.readFile.at});
   if(b.ownMap&&b.ownMap.pic&&b.ownMap.at)lazy.push({key:b.ownMap.pic,v:b.ownMap.at});
-  for(const {key,v} of [...wants,...lazy]){
+  for(const {key,v,en} of [...wants,...lazy]){
     const rec=await dbGet("images",key);
     if(rec&&(rec.v||0)>=v)continue;
     if(!rec&&lazy.some(x=>x.key===key))continue;
-    try{const {data,error}=await s.storage.from("shelf").download(imgPath(key));
+    try{const {data,error}=await covDown(imgPath(key),en,key);
       if(!error&&data){await dbPut("images",{key,data:await blobToDataURL(data),v});
         coverCache.delete(key);if(key.startsWith("__read|"))rdCache.delete(b.id);}}catch(e){}
   }
@@ -17702,8 +17925,8 @@ async function loadImgData(key){
   const r=await dbGet("images",key);
   if(r)return r.data;
   if(SYNC.on&&SYNC.user&&navigator.onLine){
-    try{const {data,error}=await SYNC.supa.storage.from("shelf").download(imgPath(key));
-      if(!error&&data){const durl=await blobToDataURL(data),en=covStoryOf(key);await dbPut("images",en&&en.coverV?{key,data:durl,v:en.coverV}:{key,data:durl});return durl;}}catch(e){}
+    try{const en=covStoryOf(key),{data,error}=await covDown(imgPath(key),en,key);
+      if(!error&&data){const durl=await blobToDataURL(data);await dbPut("images",en&&en.coverV?{key,data:durl,v:en.coverV}:{key,data:durl});return durl;}}catch(e){}
   }
   return null;
 }
@@ -18589,6 +18812,8 @@ function jobsPlan(t0){
       lastFocusPull=Date.now();return syncRound();},1],
     /* see COVERS TAKE LESS ROOM IN THE CLOUD: one run from here goes on until it is through */
     ["smaller covers in the cloud",5*m,3*m,()=>ccsRun()],
+    /* see A COVER STAYS AT ITS SHOP: the same, and a cover that is nowhere goes up */
+    ["covers that stay at their shop",3*m,4*m,()=>covAtRun()],
     ["backups and the bin",5*m,5*m,()=>{if(Date.now()-lastMaint<=3600000)return;lastMaint=Date.now();maybeAutoBackup();maybeFolderBackup();maybeFileBackup();maybeDriveBackup();purgeTrash();},1]
   ].map(([what,every,first,run,any])=>({what,every,next:t0+first,run,any}));
 }
@@ -19344,6 +19569,7 @@ async function coverDiag(){
       L.push("cloud's file         "+(f?((f.metadata&&f.metadata.size!=null?Math.round(f.metadata.size/102.4)/10+" KB":"?")
         +"  written "+(f.updated_at||f.created_at||"?")+(f.metadata&&f.metadata.eTag?"  eTag "+String(f.metadata.eTag).replace(/"/g,""):"")):"no file there at all"));
     }catch(e){L.push("cloud's file         could not be listed: "+e);}
+    L.push("stays at its shop    "+(covAtOf(b)?"yes: "+covAtSmall(b.covAt.u):b.covAt?"not any more"+(b.covAt.lost?": a device couldn't have it there":": the cover has changed since"):"no"));
     try{
       const {data,error}=await SYNC.supa.storage.from("shelf").download(coverPath(b.id));
       if(error)cloudNote="the download failed: "+(error.message||error);
@@ -19397,7 +19623,7 @@ const covRealBytes=s=>{
    not sent is still sitting in the queue — checked, and skipped, below. */
 async function coverPullOne(id){
   if(!(SYNC.on&&SYNC.user&&SYNC.supa&&navigator.onLine))return false;
-  const {data,error}=await SYNC.supa.storage.from("shelf").download(coverPath(id));
+  const {data,error}=await covDown(coverPath(id),books.find(x=>x&&x.id===id),id);
   if(error||!data)return false;
   const durl=await blobToDataURL(data);
   await dbPut("covers",{id,data:durl});
@@ -21662,6 +21888,7 @@ const GUIDE=[
        ["other","Each other copy (a phone's app, a second browser) has a row as it last said. One with changes that hadn't left it says so in amber: open My Shelf there and they go. One that was <b>closed before it had caught up</b> says that too: keep it open there until ☁ says ✓ Caught up."],
        ["go","When changes have waited a quarter of an hour in any copy, a line at the top of 🏠 Today says which; <b>☁ My copies</b> on it opens this card. 🔎 Jump finds it as <i>my copies</i>."],
        [null,"Covers go up as smaller copies, so they fill less of the free cloud; each device keeps the covers it has. <b>⚙ Settings → 🛟 Backups and room → Books to read here</b> says how much of the cloud is full, and how far the computer has got with making the covers already there smaller, with <b>⏸ Pause</b>."],
+       [null,"A cover that came off Apple's, Amazon's or Open Library's pages can stay there: its book keeps the address, each device fetches it once and keeps it, and the cloud needs no copy. The computer checks each is the very same picture, and waits for a fresh copy of your pictures in Drive before any leaves the cloud. If a shop loses one, the computer puts its own copy up again."],
        [null,"A copy not heard from for a month leaves the list."]],
      show:{open:"setCopies",ring:[["#setCopies .copyrow",1]]}},
     {id:"bkdrive",t:"☁ Backups into your Drive",sub:"a copy a day, by itself",pics:["set-bkdrive","set-bkdrv","set-bkdrvon","set-bkline"],
@@ -22549,6 +22776,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-16.18",go:["el:settings:#secBookFiles"],guide:["set|copies"],lines:["<b>🖼 Covers can stay where they came from.</b> A cover off Apple's, Amazon's or Open Library's pages no longer needs a copy in your cloud: its book remembers the address, and each device fetches it there once and keeps it, so nothing looks different and offline works as before. Should a shop lose a picture or change it, the computer puts its own copy in the cloud instead. Covers you put there yourself stay as they are. How far the computer has got, with <b>⏸ Pause</b>, stands in ⚙ Settings → 🛟 Backups and room → <b>Books to read here</b>."]},
   {v:"2026-12-16.17",go:["shop:uproom"],guide:["today|uproom","today|upnext","today|order","chal|tryon"],lines:["<b>⏭ More places on Up next.</b> In 🎲 Challenges → 🛍 Shop, under ⏭ Up next. 15 places are 500 🪙, then 20 are 1,500 🪙. 30, 40 and 50 can't be bought: they open by themselves when you have finished 5, 15 and 30 books or stories that stood on Up next.","It counts from today on: what you start or finish while it's on Up next. One you take off with ✕ doesn't count. Under the queue on 🏠 Today you can see how far along you are, or the way to the shop when it's full.","<b>⤒ First</b>, from the sixth place down, puts a book straight at the head of the queue."]},
   {v:"2026-12-16.16",nogo:1,noguide:"nothing new to press: three names in the list lead where they say",lines:["<b>✎ Who it's for, Genres and Tags go where they say.</b> On a book's Edit page, those three names in the list down the left, and in 🔎 Where is…? on a phone, did nothing when pressed. They open Filing and bring you to the line now. And ✎ Edit, pressed while you are reading a book's genres or tags, keeps your place there when Filing is open."]},
   {v:"2026-12-16.15",go:["el:challenges:.qtasks"],guide:["chal|tasks"],lines:["<b>✅ Today's three name three books each.</b> Under a task stand three of your own books or stories that still lack it. Press one and its page opens at the right box: the mark, the blurb, the notes. Any other book counts just the same. They stand in 🎲 Challenges, on 🌅 Your day and on the Advent door.","<b>Seven new tasks</b> may be drawn from 18 December: write yourself a question, say where a book is set, guess the mark you'll give it, give a book a song, put something on Up next, read for 20 minutes, and win a game you haven't won this month.","<b>The ones you took out are folded away.</b> ⚙ Settings → Today's three shows what can come up and how often; the rest wait behind one line. A task with nearly nothing left to do on your shelf rests there by itself, and comes back when there is more."]},
@@ -31182,7 +31410,7 @@ async function hydrateCovers(root){
     if(SYNC.triedCover.has(id)){coverStats[where]++;return;}
     SYNC.triedCover.add(id);
     let src=null;
-    try{const {data,error}=await SYNC.supa.storage.from("shelf").download(coverPath(id));
+    try{const {data,error}=await covDown(coverPath(id),books.find(x=>x&&x.id===id),id);
       if(!error&&data){src=await blobToDataURL(data);await dbPut("covers",{id,data:src});coverCache.set(id,src);where="cloud";}}catch(e){}
     coverStats[where]++;
     if(src)paint(el,id);else await wearFirst(el,id);
@@ -31673,6 +31901,7 @@ async function bookToEntry(b,collId,collStatus,collAuthor,collDnf,collKeywords){
     /* yours stays yours through the new date — see A COVER YOU PUT THERE YOURSELF */
     en.covMine=covYours(b);
     en.cover=true;en.coverV=Date.now();coverData=cov.data;
+    if(covAtOf(b))en.covAt=Object.assign({},b.covAt,{v:en.coverV});
     try{await dbPut("images",{key:collId+"|"+en.id,data:cov.data,v:en.coverV});
       if(SYNC.on)enqueue({kind:"img",key:collId+"|"+en.id});}catch(e){en.cover=false;coverData=null;}
   }
@@ -32135,6 +32364,7 @@ async function entryToBook(coll,en){
         await dbPut("covers",{id:nb.id,data:im.data});
         coverCache.set(nb.id,im.data);
         nb.coverV=Date.now();
+        if(en.cover&&covAtOf(en))nb.covAt=Object.assign({},en.covAt,{v:nb.coverV});
       }
     }catch(e){}
   }
@@ -49181,7 +49411,7 @@ async function opdsMake(){
   const list=books.filter(b=>b&&!b._story&&opdsFileOf(b)).slice(0,OPDS_MAX),entries=[];
   for(const b of list){const f=opdsFileOf(b);let href="";
     try{href=await sign(imgPath(rdKey(b.id)),f.name);}catch(e){continue;}   /* a file not yet in the cloud is left out */
-    let cover="";if(b.coverV||coverCache.get(b.id))try{cover=await sign(coverPath(b.id));}catch(e){}
+    let cover="";if(covAtOf(b))cover=covAtSmall(b.covAt.u);else if(b.coverV||coverCache.get(b.id))try{cover=await sign(coverPath(b.id));}catch(e){}
     entries.push({id:b.id,title:b.title,author:b.author,series:seriesShown(b)||"",summary:stripHtml(String(b.summary||"")).trim().slice(0,600),cover,mime:f.mime,name:f.name,href});}
   if(!entries.length)throw new Error("none of the files is in the cloud yet — Save and check other devices, then try again");
   const xml=opdsXml(entries,Date.now()),path=uid+"/opds/catalog.xml";
@@ -49194,7 +49424,7 @@ async function refreshBookFiles(again){
   const box=q("#bfCard");if(!box)return;
   drvCardWire(document);   /* the Drive card stands beside this one on Settings */
   if(again||!bfCloud){try{bfCloud=await bfCloudCount();}catch(e){bfCloud={err:(e&&e.message)||"no answer"};}}
-  try{await ccsLoad();}catch(e){}
+  try{await ccsLoad();await covAtLoad();}catch(e){}
   if(!q("#bfCard"))return;
   const rows=await bfRows(),cl=bfCloud&&bfCloud.files?bfCloud.files:null,kept=await drvKeptRows();
   const here=rows.reduce((a,r)=>a+r.here,0),up=cl?rows.reduce((a,r)=>a+(cl.get(r.id)||0),0):0;
@@ -49222,7 +49452,7 @@ async function refreshBookFiles(again){
   box.innerHTML=`${rows.length?`<div class="hrow2" style="gap:8px;align-items:baseline;flex-wrap:wrap"><b>${rows.length} file${rows.length===1?"":"s"}</b><span class="none">${fmtBytes(here)} on this device${cl?` · ${fmtBytes(up)} in the cloud`:""}</span></div>
       <div style="margin-top:6px">${rows.map(line).join("")}</div>`:kept.length?"":`<div class="none">No files yet. 📖 Read it here, on a book's page, takes an EPUB, a PDF, a Word file, an FB2, a comic (.cbz), a web page or a text file of the book.</div>`}
     <div class="hint" style="margin:8px 0 0">${cloudLine}${SYNC.on?` <button class="btn smallbtn" id="bfAgain">↻ Count again</button>`:""}</div>
-    ${ccsHtml()}
+    ${ccsHtml()}${covAtHtml()}
     ${ccsOff()&&bfCloud&&!bfCloud.err&&bfCloud.total>BF_FREE*0.8?`<div class="hint" style="color:var(--amber-ink);margin:6px 0 0">Past four-fifths of the free plan — forgetting files you've finished frees the most room.</div>`:""}
     <div class="hint" style="margin:6px 0 0">A file given here is kept on every device and once in the cloud. Forget takes it off both at once, and ↶ brings it back. A book you delete keeps its file in Recently deleted for ${TRASH_DAYS} days, then both go.</div>
     ${keptHtml}`;
@@ -108053,7 +108283,7 @@ async function storageHunt(){
    │ differ keep their own until one of them is changed, rather than the     │
    │ second to load quietly overruling the first.                            │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const SHARED_PREFS=["covCloudDone","ficGoal","aiGoal","bpzCases","bpzNames","corrDrvDone","tmdbKey","lastfmKey","tmdbRegion","serInLeave","drvSortMove","blurbModel","healthLeave","drvConnNot","twinLeave","storyCopyLeave","castTwinLeave","castKeep","ownClashLeave","rdUsual","freeOff","nextLook","authorStars","savedShelves","nbModel","nbAhead","nudge","nudgeReady","shares","shareReady","quietUntil","seasonsOff","plateName","owlRecall","castStars","rdSound","fics","ficCards","drvConnLeave","claudeFandoms","claudeFandomLeave","owl","drive","drvLeave","drvPos","drvMarks","hlIn","claudeRead","claudeReadSeen","achNot","achNote","guessLv","pzGrid","pzCut","pzSrc","pzCloth","bigWay","diaDrill","drvSortGenre","sfxSet","finFx","petWear","qpPaper","accent","bandNames","inkSet","pagesGoal","langDefault","serBlurbs","serPrev","recapWords","taste","tastePrev","meUse","verdicts","claudeTidyLeave","claudeFitSeen","albumCover","devCopyPhone","devCopyComputer","setHistPhone","setHistComputer","songRules","drvNewLeft","drvSameLeave","simNot","gameHide","cardBack","spSky"];
+const SHARED_PREFS=["covCloudDone","covAtRun","ficGoal","aiGoal","bpzCases","bpzNames","corrDrvDone","tmdbKey","lastfmKey","tmdbRegion","serInLeave","drvSortMove","blurbModel","healthLeave","drvConnNot","twinLeave","storyCopyLeave","castTwinLeave","castKeep","ownClashLeave","rdUsual","freeOff","nextLook","authorStars","savedShelves","nbModel","nbAhead","nudge","nudgeReady","shares","shareReady","quietUntil","seasonsOff","plateName","owlRecall","castStars","rdSound","fics","ficCards","drvConnLeave","claudeFandoms","claudeFandomLeave","owl","drive","drvLeave","drvPos","drvMarks","hlIn","claudeRead","claudeReadSeen","achNot","achNote","guessLv","pzGrid","pzCut","pzSrc","pzCloth","bigWay","diaDrill","drvSortGenre","sfxSet","finFx","petWear","qpPaper","accent","bandNames","inkSet","pagesGoal","langDefault","serBlurbs","serPrev","recapWords","taste","tastePrev","meUse","verdicts","claudeTidyLeave","claudeFitSeen","albumCover","devCopyPhone","devCopyComputer","setHistPhone","setHistComputer","songRules","drvNewLeft","drvSameLeave","simNot","gameHide","cardBack","spSky"];
 /* `var` with no value on purpose: init starts at line ~9600, long before this
    line runs, and a saveSettings reaching prefsNote that early must find it
    merely unloaded — a `let` read there is a ReferenceError that stops the
@@ -117187,7 +117417,9 @@ const CORR_DO={
   screen:{now:()=>"",to:()=>"",was:()=>"",use:(t,c)=>{const x=corrX(t);screenJoin(x,(Array.isArray(c.to)?c.to:[]).map(corrScreenFix).filter(f=>f.title));if(!t.en)x.screenAsked=todayStr();}},
   /* a cover: corrCoverRow lines it up, corrUse downloads it and corrCovPut keeps the picture
      before this stamps its book or story as a finder's cover (see COVERS, BY FILE) */
-  cover:{now:()=>"",to:()=>"",was:()=>"",use:(t,c,r)=>{const x=corrX(t);x.coverV=r.va||Date.now();x.covMine=false;if(t.en)t.en.cover=true;}},
+  cover:{now:()=>"",to:()=>"",was:()=>"",use:(t,c,r)=>{const x=corrX(t);x.coverV=r.va||Date.now();x.covMine=false;if(t.en)t.en.cover=true;if(r.at)x.covAt=r.at;else delete x.covAt;}},
+  /* where a cover came from: handed to the computer's list, nothing changes until it has looked — see A COVER STAYS AT ITS SHOP */
+  coverat:{now:t=>covAtOf(corrX(t))?"stays at the shop it came from":"",to:()=>"stays at the shop it came from",was:()=>"",use:()=>{}},
   /* a book still to come: corrUpcomingRow lines it up, corrUpcomingUse files it (see COMING NEXT, BY FILE) */
   upcoming:{now:()=>"",to:()=>"",was:()=>""},
   /* a Drive file that is a book the shelf doesn't have: corrBringRow lines it up, corrBringUse adds it (see A BOOK FROM YOUR DRIVE, BY FILE) */
@@ -117905,7 +118137,7 @@ async function corrCovMine(t){
   try{const r=await dbGet("covers",key);if(r&&r.data)return r.data;}catch(e){}
   if(away()===undefined)return undefined;
   if(SYNC.on&&SYNC.user&&navigator.onLine&&!SYNC.triedCover.has(key)){SYNC.triedCover.add(key);
-    try{const {data,error}=await SYNC.supa.storage.from("shelf").download(coverPath(key));
+    try{const {data,error}=await covDown(coverPath(key),books.find(x=>x&&x.id===key),key);
       if(!error&&data){const s=await blobToDataURL(data);await dbPut("covers",{id:key,data:s});coverCache.set(key,s);return s;}}catch(e){}}
   return null;
 }
@@ -118003,6 +118235,8 @@ async function corrCovPut(b,en,r,put){
   const key=en?b.id+"|"+en.id:b.id,x=en||b,vb=x.coverV||0,va=Date.now();
   try{if(en)await dbPut("images",{key,data:r.data,v:va});else await dbPut("covers",{id:key,data:r.data});}catch(e){return false;}
   coverCache.set(key,r.data);if(!en&&SYNC.triedCover)SYNC.triedCover.delete(key);
+  /* off a public address: it can stay there — see A COVER STAYS AT ITS SHOP */
+  r.at=null;{const u=String((r.k==="cover"?!r.coll&&(r.cands||[])[0]:r.c.cover)?.url||"");if(CAT_HOSTS.test(u)){const h=await covPrint(dataURLtoBlob(r.data));if(h)r.at={u,h,v:va};}}
   r.va=va;put.push(en?{store:"images",key,before:r.was||null,after:r.data,vb,va}:{store:"covers",key,before:r.was||null,after:r.data});
   CORR_COV.delete(key);return true;
 }
@@ -118164,7 +118398,7 @@ async function corrBringUse(rows,items,put){
     const file=drvFileOf(f),pages=String(c.pages||"").replace(/\D/g,""),blurb=String(c.blurb||"").trim(),year=String(c.year||"").replace(/\D/g,"").slice(0,4);
     try{
       if(r.fic){const id=uid(),cv=await pic({id},null,r);
-        await own(Object.assign({},c.row,{id:uid(),driveFile:file}),Object.assign({id},cv?{coverV:r.va,covMine:false}:{}));done.push(r.i);continue;}
+        await own(Object.assign({},c.row,{id:uid(),driveFile:file}),Object.assign({id},cv?{coverV:r.va,covMine:false,...(r.at?{covAt:r.at}:{})}:{}));done.push(r.i);continue;}
       let into=r.t.b?books.find(b=>b.id===r.t.b.id):series?serInColl(series,author):null,fresh=null;
       if(!into&&r.make){const k=serFindName(series)+"|"+softFold(authorParts(author)[0]||author);
         fresh=made.get(k)||made.set(k,{c:Object.assign(blankBook(uid()),{type:"collection",title:series,series,author,status:"want",entries:[],modified:Date.now(),
@@ -118176,12 +118410,12 @@ async function corrBringUse(rows,items,put){
         if(author&&into.author&&!authorsSameHand(author,into.author))en.author=author;
         if(r.pos)en.seriesNum=r.pos;
         serInPlace(into,en,parseFloat(r.pos));haveItNow(into,en);
-        if(await pic(into,en,r)){en.coverV=r.va;en.covMine=false;en.cover=true;}
+        if(await pic(into,en,r)){en.coverV=r.va;en.covMine=false;en.cover=true;if(r.at)en.covAt=r.at;}
         t.rows.push(r.i);continue;}
       const id=uid(),cv=await pic({id},null,r);
       await own({id:uid(),title:r.title,author,isbn:String(c.isbn||"").replace(/[^\dXx]/g,""),status:"want",dnf:false,rating:null,pages,progress:"",dateFinished:"",readings:[],rereads:0,
         summary:blurb,notes:"",tags:words(c.tags),...(words(c.genres).length?{genres:words(c.genres)}:{}),...(/^\d{4}$/.test(year)?{pubYear:year}:{}),
-        ...(series?{series,...(r.pos?{seriesNum:r.pos}:{})}:{}),driveFile:file},Object.assign({id},cv?{coverV:r.va,covMine:false}:{}));
+        ...(series?{series,...(r.pos?{seriesNum:r.pos}:{})}:{}),driveFile:file},Object.assign({id},cv?{coverV:r.va,covMine:false,...(r.at?{covAt:r.at}:{})}:{}));
       done.push(r.i);
     }catch(e){return {done,nocov,full:true};}
   }
@@ -118346,7 +118580,7 @@ const corrAutoSave=()=>dbPut("meta",{k:"corrAuto",v:CORR_AUTO||{list:[]}}).catch
 /* does this row only fill an empty box, or only add to a list? */
 function corrFillOnly(r){
   const k=r.k,c=r.c||{};
-  if(k==="blurb"||k==="pages"||k==="year"||k==="prizes"||k==="stands")return r.now==="";
+  if(k==="blurb"||k==="pages"||k==="year"||k==="prizes"||k==="stands"||k==="coverat")return r.now==="";
   if(k==="cover")return !r.coll&&!!r.m&&r.m.st==="none"&&!!(r.cands&&r.cands.length);
   if(k==="drive")return !!(c.file&&c.file.id)&&r.now==="";
   /* r.takes: a word taken off, Set in replaced, or a story's first genres of its own (see corrWordsRow) */
@@ -118365,7 +118599,7 @@ function corrAutoWhy(rows){
   return "";
 }
 const CORR_AUTO_WORD={blurb:["blurb","blurbs"],pages:["page count","page counts"],year:["year it came out","years they came out"],prizes:["book's prizes","books' prizes"],
-  cover:["cover","covers"],drive:["Drive file","Drive files"],words:["book's genres, tags or Set in","books' genres, tags or Set in"],screen:["film or series","films or series"]};
+  cover:["cover","covers"],drive:["Drive file","Drive files"],coverat:["cover's address","covers' addresses"],words:["book's genres, tags or Set in","books' genres, tags or Set in"],screen:["film or series","films or series"]};
 const corrAutoN=(k,n)=>{const w=CORR_AUTO_WORD[k]||["change","changes"];return n+" "+(n===1?w[0]:w[1]);};
 async function corrDrvAuto(force){
   /* force: a test, which still goes in on the computer only */
@@ -118635,7 +118869,7 @@ async function corrUseRun(){
     await Promise.all([worker(),worker(),worker(),worker()]);}
   let brNoCov=0;
   const done=[],byBook=new Map(),items=[],made=[],covs=[],was=histSrc;let full=false;
-  rows.filter(r=>r.k!=="series"&&r.k!=="whole"&&r.k!=="off"&&r.k!=="fic"&&r.k!=="rename"&&r.k!=="author"&&r.k!=="upcoming"&&r.k!=="bring"&&r.k!=="similar"&&r.k!=="drvgenre"&&!(r.k==="drive"&&!(r.c.file&&r.c.file.id))&&(r.k!=="cover"||r.data)).forEach(r=>{const id=r.t.b.id;(byBook.get(id)||byBook.set(id,[]).get(id)).push(r);});
+  rows.filter(r=>r.k!=="series"&&r.k!=="whole"&&r.k!=="off"&&r.k!=="fic"&&r.k!=="rename"&&r.k!=="author"&&r.k!=="upcoming"&&r.k!=="bring"&&r.k!=="similar"&&r.k!=="drvgenre"&&r.k!=="coverat"&&!(r.k==="drive"&&!(r.c.file&&r.c.file.id))&&(r.k!=="cover"||r.data)).forEach(r=>{const id=r.t.b.id;(byBook.get(id)||byBook.set(id,[]).get(id)).push(r);});
   histSrc="📥 a corrections file";
   try{
     for(const [id,list] of byBook){
@@ -118693,14 +118927,18 @@ async function corrUseRun(){
   /* files that are none of them: Connect's ✕ None of these, a setting that follows you, so no ↶ (see A DRIVE FILE, BY FILE) */
   const dn=full?[]:rows.filter(r=>r.k==="drive"&&!(r.c.file&&r.c.file.id));
   if(dn.length){corrDrvNotPut(dn);done.push(...dn.map(r=>r.i));}
+  /* where covers came from: the computer's own list, so no ↶ (see A COVER STAYS AT ITS SHOP) */
+  const ca=full?[]:rows.filter(r=>r.k==="coverat");
+  if(ca.length){await covAtTake(ca);done.push(...ca.map(r=>r.i));}
   ser.forEach(r=>{corrSerPut(r);done.push(r.i);});
   if(ser.length){serFindFreeFill();serFindSave();serFindFresh();}
   /* fics on the import list: the list changes, the shelf doesn't (see A ROW OF THE IMPORT LIST THAT IS A FIC) */
   fic.forEach(r=>{corrFicPut(r);done.push(r.i);});
   if(fic.length)saveImportQueue();
   CORR.used=[...new Set([...(CORR.used||[]),...done])];await corrSave();
-  const nb=done.length-ser.length-fic.length-au.length-sf.length-dg.length-dn.length;
+  const nb=done.length-ser.length-fic.length-au.length-sf.length-dg.length-dn.length-ca.length;
   CORR_UI.say=[nb?`${nb} change${nb===1?"":"s"} written: one ↶ takes ${nb===1?"it":"them"} back.`:"",
+    ca.length?`${ca.length.toLocaleString()} cover${ca.length===1?"'s address is":"s' addresses are"} on the computer's list: how far it has got stands in ⚙ Settings → Backups and room → Books to read here.`:"",
     dn.length?`${dn.length} book${dn.length===1?"":"s"} left out of 🔗 Connect your Drive files' list to check: the files it offered aren't ${dn.length===1?"it":"them"}. A new file that fits still comes up there.`:"",
     au.length?`${au.length} author${au.length===1?"'s":"s'"} lines are in ${au.length===1?"their panel":"their panels"}: press an author's name on one of their books.`:"",
     dg.length?`${dg.length} series ha${dg.length===1?"s its":"ve their"} genre folder picked: see ▸ Your series by genre in ☁ Drive → 🗂 Sort your Drive, where nothing moves until you press 🗂 Sort them.`:"",
@@ -122387,7 +122625,7 @@ let DRV_BK=null;   /* the one going now: {say,pct} */
 const bkDrvOn=()=>driveReady()&&!!(settings.bkDrive&&settings.bkDrive.on);
 const drvEditAlive=()=>!!drvEditTok&&Date.now()<drvEditExp-60000;
 const bkDrvWordsDue=()=>{const L=lastDrvBk||{};return !L.words||Date.now()-L.words.at>=20*3600*1000;};
-const bkDrvPicsDue=()=>{const L=lastDrvBk||{};return !L.pics||Date.now()-L.pics.at>=BK_PICS_EVERY;};
+const bkDrvPicsDue=()=>{const L=lastDrvBk||{};return !L.pics||Date.now()-L.pics.at>=BK_PICS_EVERY||covAtWantsBk();};   /* covers waiting to leave the cloud want a fresh one */
 /* ┌─ A DAY MISSED IS ASKED ABOUT ANYWHERE ─────────────────────────────────┐
    │ Only Today asked for the press: on a computer used for Shelf care and   │
    │ the Library, measured on a real one, one Drive copy went in and none    │
