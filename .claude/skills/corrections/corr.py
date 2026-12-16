@@ -515,7 +515,7 @@ class File:
         return self._book("cover", book, story, {"urls": keep[:4 if coll else 3], "why": why})
 
     def coverat(self, book, u, story=None):
-        """Where a cover came from (kind "coverat"): an address on Apple's, Amazon's or Open Library's
+        """Where a cover came from (kind "coverat"): an address on Apple's or Amazon's
         picture servers. Nothing changes at the press: the computer's own list takes it, looks whether the
         picture there is the one kept here, and only then may the cover stay at its shop instead of in
         the cloud (A COVER STAYS AT ITS SHOP). Fills only; under 2,000 rows a file."""

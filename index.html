@@ -16855,9 +16855,9 @@ async function ccsRun(hand){
 }
 /* ┌─ A COVER STAYS AT ITS SHOP ──────────────────────────────────────────────┐
    │ Covers are nearly all a free cloud's gigabyte holds, and most of them    │
-   │ came off a public address that answers any page: Apple's pictures,       │
-   │ Amazon's, Open Library's (CAT_HOSTS; each sends Access-Control-Allow-    │
-   │ Origin). Such a cover needs no copy in the cloud. Its book or story      │
+   │ came off a public address that answers any page: Apple's pictures and    │
+   │ Amazon's (CAT_HOSTS; each sends Access-Control-Allow-Origin).            │
+   │ Such a cover needs no copy in the cloud. Its book or story               │
    │ carries covAt {u: the address, h: a print of the right picture, v: the   │
    │ coverV it is of}, and a device that lacks it fetches it there, once, and │
    │ keeps it as it keeps any other (covDown, asked wherever a cover was      │
@@ -16887,11 +16887,17 @@ async function ccsRun(hand){
    │ place and is kept here: it goes up (once a week, CAT_PASS). A device's   │
    │ own pictures and coverV are never touched by any of it.                  │
    │ Covers put there by hand (covYours) are left in the cloud.               │
+   │ OPEN LIBRARY IS NOT SUCH A SHOP. It sends a page on to archive.org,      │
+   │ which takes 2 to 4 seconds a cover and some minutes gives none: of 15    │
+   │ covers asked for in a row one came, where Amazon and Apple gave 35 of    │
+   │ 35. An address there (CAT_ASK) is only asked when a cover is in none of  │
+   │ the other places; its cover stays in the cloud, and one that had left is │
+   │ in neither place, so it goes up again by itself.                         │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const CAT_HOSTS=/^https:\/\/(?:is\d+-ssl\.mzstatic\.com\/image\/|m\.media-amazon\.com\/images\/|covers\.openlibrary\.org\/b\/)/;
+const CAT_HOSTS=/^https:\/\/(?:is\d+-ssl\.mzstatic\.com\/image\/|m\.media-amazon\.com\/images\/)/,CAT_ASK=/^https:\/\/covers\.openlibrary\.org\/b\//;
 const CAT_NEAR=8,CAT_FIRST=50,CAT_PASS=7*864e5;
 /* the address of the cover a book or story wears now, or null */
-const covAtOf=x=>{const a=x&&x.covAt;return a&&a.u&&a.h&&!a.lost&&(+a.v||0)===(+x.coverV||0)&&CAT_HOSTS.test(a.u)?a:null;};
+const covAtOf=(x,hosts)=>{const a=x&&x.covAt;return a&&a.u&&a.h&&!a.lost&&(+a.v||0)===(+x.coverV||0)&&(hosts||CAT_HOSTS).test(a.u)?a:null;};
 /* Apple makes a picture any size asked for: the size the cloud's copies have */
 const covAtSmall=u=>String(u||"").replace(/\/\d+x\d+bb(?:-\d+)?\.(?:jpg|jpeg|png|webp)$/i,`/${CLOUD_COV}x${CLOUD_COV}bb.jpg`);
 async function covPrint(bl){
@@ -16932,7 +16938,7 @@ function covAtFind(key){const [id,sid]=String(key).split("|"),b=books.find(y=>y&
 async function covDown(path,x,key){
   const a=covAtOf(x),cloud=()=>SYNC.supa.storage.from("shelf").download(path);
   /* see THE COVERS KEPT IN YOUR DRIVE: one that has left the cloud is asked for there first. "Away" is never "not there" */
-  const inDrive={data:null,error:{message:"it is in your Drive, which wants a sign-in"}};
+  const inDrive={data:null,error:{message:"it is in your Drive, which wants a sign-in"}},noShop={data:null,error:{message:"its shop gave no cover just now"}};   /* never "not there": a cover kept here stays */
   if(!a){
     let D=cdrLeft(x)?await cdrGet(key,x):null;
     if(D&&D.bl)return {data:D.bl,error:null};
@@ -16940,14 +16946,16 @@ async function covDown(path,x,key){
     const r=await cloud();if(!r.error||!x||!storeNotFound(r.error))return r;
     D=D||await cdrGet(key,x);
     if(D.bl)return {data:D.bl,error:null};
+    const o=covAtOf(x,CAT_ASK),g=o?await covAtGet(o):null;
+    if(g&&g.bl)return {data:await covForCloud(await blobToDataURL(g.bl)),error:null};
     if(D.away){cdrWait(key);return inDrive;}
-    return r;}
+    return g&&g.later?noShop:r;}
   const g=await covAtGet(a);
   if(g.bl)return {data:await covForCloud(await blobToDataURL(g.bl)),error:null};
   let r=null;try{r=await cloud();}catch(e){}   /* not taken down yet, or put back */
   if(r&&!r.error&&r.data)return r;
   if(g.gone&&r&&storeNotFound(r.error)){const D=await cdrGet(key,x);await covAtLost(key);if(D.bl)return {data:D.bl,error:null};}
-  return {data:null,error:{message:"its shop gave no cover just now"}};   /* never "not there": a cover kept here stays */
+  return noShop;
 }
 async function covAtSave(b,before){
   touchBook(b,true);if(!(await putOrRestore(b,before)))return false;
@@ -17038,14 +17046,16 @@ async function covAtDown(st,hand){
       /* in none of the places: it goes up from here */
       if(cloud.has(key)||covAtQueued(key)||now-(+x.coverV||0)<3600000||cdrRow(drvI,key,x)||(cdrLeft(x)&&!drvI.packs.length))continue;
       const r=await covAtRec(key);if(r&&r.data){covAtSend(key);st.up++;}}}
-  if(go.length&&!covAtBacked()){st.hold=go.length;covAtTell();return 0;}
+  if(go.length&&!covAtBacked()){st.hold=go.length;covAtTell();try{bkDrvPaint();}catch(e){}return 0;}   /* asked for now, not at the next hourly look */
   const off=async part=>{const L=part.filter(key=>{const f=covAtFind(key);return f&&covAtOf(f.x)&&!covAtQueued(key);});if(!L.length)return L;
     const {error}=await SYNC.supa.storage.from("shelf").remove(L.map(covAtPath));if(error)throw error;
     st.down+=L.length;st.freed+=L.reduce((a,key)=>a+(cloud.get(key)||0),0);return L;};
   let n=0;
   if(go.length&&!st.first){
     const L=await off(go.slice(0,CAT_FIRST));let ok=0;n=L.length;
-    for(const key of L){const f=covAtFind(key),a=f&&covAtOf(f.x),g=a?await covAtGet(a):{gone:true};if(g.bl){ok++;continue;}
+    for(const key of L){const f=covAtFind(key),a=f&&covAtOf(f.x);let g={gone:true};
+      for(let t=0;a&&t<3;t++){if(t)await new Promise(r=>setTimeout(r,hand==="test"?2:4000));g=await covAtGet(a);if(!g.later)break;}   /* no answer is asked again */
+      if(g.bl){ok++;continue;}
       if(f){const before=JSON.parse(JSON.stringify(f.b));delete f.x.covAt;covAtSend(key);await covAtSave(f.b,before);}}
     st.first={n:L.length,ok,at:Date.now()};st.hold=go.length-L.length;st.paused=st.hold>0;
     if(st.paused){covAtTell();return n;}
@@ -22162,7 +22172,7 @@ const GUIDE=[
        ["other","Each other copy (a phone's app, a second browser) has a row as it last said. One with changes that hadn't left it says so in amber: open My Shelf there and they go. One that was <b>closed before it had caught up</b> says that too: keep it open there until ☁ says ✓ Caught up."],
        ["go","When changes have waited a quarter of an hour in any copy, a line at the top of 🏠 Today says which; <b>☁ My copies</b> on it opens this card. 🔎 Jump finds it as <i>my copies</i>."],
        [null,"Covers go up as smaller copies, so they fill less of the free cloud; each device keeps the covers it has. <b>⚙ Settings → 🛟 Backups and room → Books to read here</b> says how much of the cloud is full, and how far the computer has got with making the covers already there smaller, with <b>⏸ Pause</b>."],
-       [null,"A cover that came off Apple's, Amazon's or Open Library's pages can stay there: its book keeps the address, each device fetches it once and keeps it, and the cloud needs no copy. The computer checks each is the very same picture, and waits for a fresh copy of your pictures in Drive before any leaves the cloud. If a shop loses one, the computer puts its own copy up again."],
+       [null,"A cover that came off Apple's or Amazon's pages can stay there: its book keeps the address, each device fetches it once and keeps it, and the cloud needs no copy. The computer checks each is the very same picture, and waits for a fresh copy of your pictures in Drive before any leaves the cloud. If a shop loses one, the computer puts its own copy up again."],
        [null,"With the backups going into your Drive, the covers go there too: see <b>☁ Backups into your Drive</b>. A new cover stands in the cloud for 30 days, so every device can fetch it, and then leaves it."],
        [null,"A copy not heard from for a month leaves the list."]],
      show:{open:"setCopies",ring:[["#setCopies .copyrow",1]]}},
@@ -23053,6 +23063,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-16.26",go:["el:settings:#secBookFiles"],guide:["set|copies"],lines:["<b>🖼 Only Apple's and Amazon's covers stay at their shop.</b> Open Library is slow and some minutes gives no cover at all, so covers from there keep their copy in your cloud, and then in your Drive. The computer puts back any that had left, by itself. And when covers wait for a fresh backup, <b>☁ Put it in Drive</b> asks straight away, not up to an hour later."]},
   {v:"2026-12-16.25",go:["arc:spd"],guide:["chal|covers"],lines:["<b>👀 Spot the difference, made better.</b> Real things change now, not boxes: a hat turns blue, a moon is gone, a letter shrinks. Choose 5, 7 or 10 of them for 25, 40 or 60 XP. Signed in, ✨ Claude looks at the cover first, picks what is fun to change and names it, for about a cent and a half; <b>The app, free</b> picks by itself, and does so offline too.","<b>🔍 It has a magnifying glass.</b> Point at a picture with the mouse, or hold a finger on it, and both pictures show that spot large. Find one and its ring and a ✓ stand in the glass at once; a wrong tap shows ✕ there and takes 1 XP. On a phone the glass stays when you let go: tap in it to pick, drag it to move it, tap beside it to put it away.","<b>💡 says a riddle first</b>, and rings it if you press again. Your time counts quietly, your best is kept for each size on all your devices, and a list at the end says everything that changed."]},
   {v:"2026-12-16.24",go:["el:challenges:.gshelf"],noguide:"nothing to press: the labels on the game pictures are whole again",lines:["<b>🎮 The labels on the game pictures are whole.</b> <i>✓ Won today</i> came out as <i>Won tod…</i> on a computer. It fits now, two wins say <i>✓ Won ×2</i>, and ✎ stands above the label where the picture is too narrow for both."]},
   {v:"2026-12-16.23",go:["arc:nono"],guide:["chal|covers"],lines:["<b>💡 Next step in Picture-logic cover.</b> Stuck on a board, press it: it marks one square you can work out, shades the row or column that settles it, and says why. Each one takes a sixth off the XP. If a square on the board is wrong, it points at that instead, and costs nothing."]},
