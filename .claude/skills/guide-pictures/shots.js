@@ -3299,7 +3299,7 @@ SHOTS["ch-nono"] = { async at(dev) {
   const giv = nonoGivens(m.sol, c, r) || [], cells = [...m.sol].map((v, i) => i < c * 9 ? (v === "1" ? 1 : i % 3 ? 2 : 0) : 0); giv.forEach(i => { cells[i] = nonoGive(m, i); });
   arcPut("nono", { c, r, id, sol: m.sol, px: m.cols, giv, cells: cells.join(""), wait: false, err: "", over: false, moves: 0, at: 5 }); await gameAt("nono");
   const b = await boardOf("nono", "#nonoBoard", dev), say = need(".nonofoot"), rc = $$(".nonorc")[10], cc = $$(".nonocc")[0];
-  return { clip: gameBox([b, say], dev), spots: { nums: rc, cells: $$("[data-nono]")[104], check: need("[data-nonocheck]") } };
+  return { clip: gameBox([b, say], dev), spots: { nums: rc, cells: $$("[data-nono]")[104], check: need("[data-nonocheck]"), next: need("[data-nonohint]") } };
 } };
 SHOTS["ch-cvt"] = { async at(dev) {
   gcSeed(); settings.cvtSize = "small"; diced(() => cvtDeal()); const s = arcSlot("cvt"); for (let i = 0; i < 2; i++) { const p = cvtFreePairs(s)[0]; cvtTake(s, p[0], p[1]); }
