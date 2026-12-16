@@ -794,6 +794,17 @@ SHOTS["ch-rooms"] = { async at(dev) {
     spots: { reading: r("reading"), games: r("games"), shop: r("shop"), cards: r("cards"), medals: r("ach"), bands: b0, week: $('[data-chband="1"]'), month: $('[data-chband="2"]'), year: $('[data-chband="3"]'), any: $('[data-chband="4"]') } };
 } };
 
+/* 🛍 Shop → ⏭ Up next: the five steps, the first with its price, two finished toward the third */
+SHOTS["ch-uproom"] = { async at(dev) {
+  books.filter(b => statusOf(b) === "finished" && !isColl(b)).slice(0, 2).forEach(b => { b.upWas = todayStr(); });
+  await goTo("shop:uproom"); window.scrollTo(0, 0); await wait(3200); fabOff();
+  const tabs = need(".shoptabs"), grid = need(".shopgrid"), m = need(".qshop").getBoundingClientRect();
+  await place(tabs, dev === "ph" ? 70 : 14);
+  const a = tabs.getBoundingClientRect(), b = grid.getBoundingClientRect();
+  return { clip: box({ x: m.left, y: a.top, w: m.width, h: Math.min(b.bottom - a.top, innerHeight - a.top - 4) }, dev === "ph" ? 6 : 14),
+    spots: { aisle: $('[data-shoptab="uproom"]'), buy: $('[data-shopbuy^="up:"]'), earn: $(".upstepb") } };
+} };
+
 /* 🎲 Challenges → 🛍 Shop: gold bought with XP, the aisles, 👁 try it on, a price */
 SHOTS["ch-shop"] = { async at(dev) {
   chRoomSet("shop"); await goTab("challenges"); window.scrollTo(0, 0); await wait(1000);
