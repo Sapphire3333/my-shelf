@@ -2682,6 +2682,14 @@ const ficSeed = () => {
     ...(v ? { ficAns: { v, d: todayStr() }, favorite: v === "love" } : {}), dateFinished: status === "finished" ? dayBackOf(30 + i * 40) : "",
     readings: status === "finished" ? [{ id: "grf" + i, start: dayBackOf(34 + i * 40), end: dayBackOf(30 + i * 40) }] : [], created: Date.now() - (30 + i) * 864e5, modified: Date.now() - (30 + i) * 864e5 })));
 };
+/* a fic has just come in, and its note asks when it was read */
+SHOTS["fic-when"] = { async at(dev) {
+  ficSeed(); books.push(Object.assign(blankBook("guide-fw"), { title: "The Ninth Lantern", author: "paperferry", kind: "fanfic", status: "finished", fandoms: ["Glasshouse Nine"], pages: 64, ficCh: "8/8" }));
+  await goTab("library"); await wait(300); setKindTab("fanfic"); await wait(500); window.scrollTo(0, 0); fabOff();
+  ficWhAsk(["guide-fw"]); await wait(400);
+  const w = need("#ficWhNote");
+  return { clip: box([w], 10), spots: { when: $('[data-ficwh="today"]', w), open: $("[data-ficwgo]", w) } };
+} };
 SHOTS["lib-fics"] = { async at(dev) {
   ficSeed(); await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "none"; libKindOpen = true; renderLibrary(); await wait(800); window.scrollTo(0, 0); fabOff();
   const tab = need('.kindtabs [data-kt="fanfic"]'), deck = $("[data-fdkopen]"), rows = $$(".row").filter(r => $(".ficans", r)).slice(0, dev === "ph" ? 1 : 2), a = need(".ficans", rows[0]);
