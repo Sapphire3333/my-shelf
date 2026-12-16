@@ -3307,9 +3307,13 @@ SHOTS["ch-cvt"] = { async at(dev) {
   return { clip: gameBox([b, need(".cvtfoot")], dev), spots: { free: need(".cvtt.sel"), pair: need('[data-cvt="' + f[1] + '"]'), hint: need("[data-cvthint]") } };
 } };
 SHOTS["ch-spd"] = { async at(dev) {
-  gcSeed(); const id = idOf("Night Trains to Nowhere"), g = await spdCover(id); let plan = null; diced(() => { for (let i = 1; i < 40 && !plan; i++) plan = spdPlan(g, i); }); if (!plan) throw new Error("no five changes");
-  arcPut("spd", { id, plan, wait: false, err: "", found: [0, 2], hints: 0, miss: 0, over: false, won: false, at: 5 }); await gameAt("spd", 1200); const b = await boardOf("spd", "#spdPair", dev);
-  return { clip: gameBox([b, need(".spdfoot")], dev), spots: { ring: $$(".spdring")[0], show: need("[data-spdhint]") } };
+  gcSeed(); const id = idOf("Night Trains to Nowhere"), g = await spdCover(id), src = g.getImageData(0, 0, SPD_W, SPD_H).data; const r = await spdPlan(src, 11, 5); if (r.plan.length < 5) throw new Error("no five changes");
+  /* the glass over one that is found, and one more found further down */
+  const at = r.plan.map((c, i) => [c.r[1] + c.r[3] / 2, i]).sort((x, y) => x[0] - y[0]).map(x => x[1]), i = at[0], c = r.plan[i].r;
+  const s = arcPut("spd", { v: 2, n: 5, id, plan: r.plan, wait: false, err: "", found: [i, at[3]], hints: 0, miss: 1, ms: 47000, moves: 3, over: false, won: false, at: 5 }); quests.spdBest = { 5: 72000 };
+  SPD_SAY = '<div class="hint spdtellin">✓ ' + esc(spdTold(r.plan[i])) + "</div>"; await gameAt("spd", 1200); const b = await boardOf("spd", "#spdPair", dev);
+  const x = c[0] + c[2] / 2, y = c[1] + c[3] / 2; Object.assign(SPD_GLASS, { on: true, at: 5, x, y, cx: Math.max(.3, Math.min(.7, x)), cy: Math.max(.2, Math.min(.8, y)), stay: dev === "ph", finger: dev === "ph", no: 0 }); spdGlassDraw($("#main"), s);
+  return { clip: gameBox([need("#spdLine"), b, need(".spdfoot")], dev), spots: { ring: $$('[data-spdpic="b"] > .spdrings .spdring').slice(-1)[0], glass: $$(".spdlens")[1], show: need("[data-spdhint]") } };
 } };
 SHOTS["ch-cm"] = { async at(dev) {
   gcSeed(); arcPut("cm", { id: idOf("Night Trains to Nowhere"), picks: ["#1e3a8a", "#facc15"], over: false, won: false, at: 5 }); await gameAt("cm");
