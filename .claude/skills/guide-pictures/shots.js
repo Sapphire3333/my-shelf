@@ -1342,6 +1342,19 @@ SHOTS["rd-pznum"] = { async at(dev) {
   return { clip, spots: { num: need("[data-bpznum]", bar), sol: need('[data-bpzdo="sol"]', bar), page: need('[data-bpzdo="solgo"]', bar), self: need('[data-bpzdo="self"]', bar), ans: bx } };
 } };
 
+/* an EPUB of the same: the puzzle's name over its answer too */
+SHOTS["rd-pzname"] = { async at(dev) {
+  const b = books.find(x => x.id === "guide-b3"); b.readFile = { name: "twenty-evening-puzzles.epub", size: 640000 };
+  const q = ["Two travellers set out from one inn, each with a lantern that burns for a whole number of hours.", "One is lit an hour before the other, and both go out at the stroke of nine.", "For how long did each of them burn?"].map(t => "<p>" + t + "</p>").join("");
+  const html = NUM_T.map(t => '<div class="rdch"><h2>' + t + "</h2>" + q + q + "</div>").join("") + '<div class="rdch"><h2>Solutions</h2>' + NUM_T.map((t, i) => "<h3>" + (10 + i * 2) + "–" + (11 + i * 2) + ": " + t + "</h3><p>Four hours and three hours. The first was lit at five and the second at six, and no other pair of whole hours will do.</p>").join("") + "</div>";
+  try { rdLoad = async () => html; } catch (e) {}
+  await openReader("guide-b3"); await until(() => rdState && $("#rdText h2"), 8000); await wait(600);
+  const s = rdState; if (s.mode !== "scroll") { need("#rdMode").click(); await wait(500); }
+  bpzToggle(s); await wait(400); bpzTxGo(s, bpzTx(s)[6].q); await wait(600); await bpzDo(s, "ans"); await bpzDo(s, "sol"); await wait(400);
+  const bar = need("#rdBpzBar"), bx = need(".bpzsolbox"), v = rdView().getBoundingClientRect(), b1 = bar.getBoundingClientRect();
+  return { clip: box({ x: b1.left, y: v.top, w: b1.width, h: b1.bottom - v.top }, 0), spots: { name: need("[data-bpztx]", bar), sol: need('[data-bpzdo="sol"]', bar), page: need('[data-bpzdo="solgo"]', bar), ans: bx } };
+} };
+
 /* ---- ❝ a quote to its page, 💬 Ask the book, the Contents' foot: on the stand-in text ---- */
 const QUOTE_LINES = ["Nobody asked what the numbers were for.", "By the third week the harbour had learned her habits"];
 /* 📖 beside a quote on the book's page opens the reader at it */
