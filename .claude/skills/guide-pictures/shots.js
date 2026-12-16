@@ -3262,6 +3262,18 @@ SHOTS["ch-pipes"] = { async at(dev) {
   const s = arcSlot("pi"), tile = k => need('[data-pip="' + k + '"]'), free = s.cells.findIndex((c, i) => i > s.c && c.k === "p" && !c.lock && !c.x && !c.vl && i % s.c > 0);
   return { clip: gameBox([b, go, w], dev, { top: 3 }), spots: { turn: tile(free), go, modes: need("[data-pimode]"), start: tile(s.start), end: tile(s.end) } };
 } };
+/* 🧺 The catching basket: the tree full, two falling, the fox with seven in the basket */
+SHOTS["ch-basket"] = { async at(dev) {
+  const ids = gcSeed(), gs = ["Fantasy", "Mystery", "Adventure", "Horror"]; ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.genres = [gs[i % 4]]; b.status = "finished"; });
+  diced(() => bskDeal()); await gameAt("kb"); await bskFetch(arcSlot("kb").bk); await wait(300);
+  const cv = need("#bskCv"), G = BSKG, all = ids.map(id => G.bk.find(b => b.id === id)).filter(Boolean); CVG.now = null; cancelAnimationFrame(CVG.raf);
+  G.on = true; G.rule = { k: "g", v: "Fantasy" }; G.turn = 0; G.t = 2.2; G.x = -.35; G.v = 1.3; G.got = 7; G.bad = 1; G.said = ""; bskSaid(G); G.inb = ["#2563eb", "#dc2626", "#0d9488", "#ca8a04", "#7c3aed", "#059669", "#db2777"]; G.sky = 0; G.skyT = 1;
+  bskDraw(G, cv); G.tree.forEach((o, i) => { o.b = i === 2 ? null : all[(i * 3 + 1) % all.length]; o.t = 1; });
+  G.fall = [{ b: all[0], x: -.4, y: 2.3, r: .12, w: 0, v: 1 }, { b: all[5 % all.length], x: 1.5, y: 1.7, r: -.15, w: 0, v: 1 }];
+  const sign = need("#bskRule"); await place(sign, 20); bskDraw(G, cv);
+  const r = cv.getBoundingClientRect(), u = r.width / CVG_W, X = v => r.left + r.width / 2 + v * u, Y = v => r.bottom - .28 * u - v * u;
+  return { clip: gameBox([sign, cv], dev, { top: 3 }), spots: { sign, book: { left: X(-.75), top: Y(2.8), width: .7 * u, height: 1.2 * u }, fox: { left: X(G.x - .65), top: Y(1.45), width: 1.3 * u, height: 1.4 * u } } };
+} };
 /* 🍽 The swaying tray: six up, a seventh on its way */
 SHOTS["ch-tray"] = { async at(dev) {
   gcSeed(); diced(() => trayDeal()); await gameAt("ty");
