@@ -3255,16 +3255,16 @@ SHOTS["ch-lc"] = { async at(dev) {
   const wrong = (cat, si) => [...Array(s.n).keys()].filter(e => s.sol[cat][si] !== e);
   lcStrike(s, "R", 2, wrong("R", 2)[0]); lcStrike(s, "R", 1, wrong("R", 1)[0]); wrong("B", 0).forEach(e => lcStrike(s, "B", 0, e));
   s.mb = ["R|1|" + s.sol.R[1]]; s.dn = [0]; await gameAt("lc");
-  const views = need(".lcviews"), foot = need(".lcfoot"), clue = need("[data-lcclue]"), bar = need(".lcbar"), cards = need("#lcCards"), word = $$(".lcc.x", cards).find(e => dev !== "ph" || !$$(".lccard")[0].contains(e));
+  const views = need(".lcviews"), foot = need(".lcfoot"), clue = need("[data-lcclue]"), bar = need(".lcbar"), cards = need("#lcCards"), word = $$(".lcc.x", cards).find(e => dev !== "ph" || $$(".lccard")[2].contains(e));
   if (dev === "ph") { LC_FOLD = true; need("#lcClues").classList.add("fold"); await wait(200); }
-  if (dev === "ph") { const c1 = $$(".lccard")[1]; await place(c1, 20); window.scrollBy(0, c1.getBoundingClientRect().top - need("#lcClues").getBoundingClientRect().bottom - 12); await wait(300); } else await place(views, 20);
+  if (dev === "ph") { const c1 = $$(".lccard")[2]; await place(c1, 20); window.scrollBy(0, c1.getBoundingClientRect().top - need("#lcClues").getBoundingClientRect().bottom - 12); await wait(300); } else await place(views, 20);
   const p = need(".gpanel").getBoundingClientRect(), t = (dev === "ph" ? need("#lcClues") : views).getBoundingClientRect(), z = (dev === "ph" ? need("[data-lcnext]") : foot).getBoundingClientRect();
-  return { clip: gameBox({ x: p.left, y: t.top, w: p.width, h: Math.min(z.bottom, innerHeight - (dev === "ph" ? 76 : 4)) - t.top }, dev), spots: { quick: need('[data-lcview="quick"]'), clues: dev === "ph" ? need("[data-lcfold]") : clue, word, maybe: need("[data-lcpen]"), acc: $$("[data-lcacc]")[dev === "ph" ? 1 : 0], next: need("[data-lcnext]") } };
+  return { clip: gameBox({ x: p.left, y: t.top, w: p.width, h: Math.min(z.bottom, innerHeight - (dev === "ph" ? 76 : 4)) - t.top }, dev), spots: { quick: need('[data-lcview="quick"]'), clues: dev === "ph" ? need("[data-lcfold]") : clue, word, maybe: need("[data-lcpen]"), acc: $$("[data-lcacc]")[dev === "ph" ? 2 : 0], next: need("[data-lcnext]") } };
 } };
 SHOTS["ch-quick"] = { async at(dev) {
   gcSeed(); peopleSeed(); LC_VIEW = "quick"; diced(() => lcqDeal()); await gameAt("lc");
   need(".lcqs").style.gridTemplateColumns = "repeat(auto-fit,minmax(min(280px,100%),1fr))"; await wait(100); const v = need(".lcviews"), q0 = need(".lcq"); await place(v, 20);
-  return { clip: gameBox([v, q0], dev), spots: { quick: need('[data-lcview="quick"]'), liar: need("[data-lcq]"), found: need(".lcqfound") } };
+  return { clip: gameBox([v, q0], dev), spots: { plain: need("[data-caseplain]"), quick: need('[data-lcview="quick"]'), liar: need("[data-lcq]"), found: need(".lcqfound") } };
 } };
 const CASE = { title: "The Clock on the Landing", victim: "Sir Edmund Vale", cul: "C", torn: 3, open: "Sir Edmund Vale was found at the foot of the lighthouse stair at ten past nine. Four people were in the house.",
   sus: [{ k: "A", nm: "Wren Tolliver", role: "the keeper's niece", claim: "I was trimming the lamp from eight until the alarm.", motive: "He meant to sell the light." }, { k: "B", nm: "Pascal Orme", role: "a surveyor", claim: "I was out on the rocks, measuring the tide.", motive: "He had found a mistake in the survey." },
