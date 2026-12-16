@@ -3262,6 +3262,17 @@ SHOTS["ch-pipes"] = { async at(dev) {
   const s = arcSlot("pi"), tile = k => need('[data-pip="' + k + '"]'), free = s.cells.findIndex((c, i) => i > s.c && c.k === "p" && !c.lock && !c.x && !c.vl && i % s.c > 0);
   return { clip: gameBox([b, go, w], dev, { top: 3 }), spots: { turn: tile(free), go, modes: need("[data-pimode]"), start: tile(s.start), end: tile(s.end) } };
 } };
+/* 🍽 The swaying tray: six up, a seventh on its way */
+SHOTS["ch-tray"] = { async at(dev) {
+  gcSeed(); diced(() => trayDeal()); await gameAt("ty");
+  const cv = need("#trayCv"), G = TYG, tr = G.bodies[0]; let y = 0.08; G.on = true; G.next = 99; G.miss = 1; tr.p.x = 0.35; G.tx = 0.6;
+  [["plate", 1.05, .15], ["book", 1.4, .28], ["cup", .5, .42], ["book", 1.25, .24], ["pot", .76, .5]].forEach(([k, w, h], i) => { const b = spBody(w, h, w * h, "g" + i); b.kind = k; b.hue = i; b.on = b.landed = true; if (k === "book") b.bk = G.bk[i]; const side = k === "cup" ? -.4 : k === "pot" ? .05 : 0; b.p.x = tr.p.x + side + [0, .05, 0, -.05, 0][i]; b.p.y = y + h / 2; if (k !== "cup") y += h; else { const c = spBody(.5, .42, .2, "g9"); c.kind = "cup"; c.hue = 1; c.on = c.landed = true; c.p.x = tr.p.x + .4; c.p.y = y + .21; G.bodies.push(c); y += h; } G.bodies.push(b); });
+  const fall = spBody(1.25, .24, .3, "gf"); fall.kind = "book"; fall.bk = G.bk[7]; fall.p.x = -.5; fall.p.y = y + 1.1; fall.r = .12; G.bodies.push(fall);
+  G.got = 6; G.top = y; CVG.now = null; cancelAnimationFrame(CVG.raf); await place(cv, 20); G.cam = Math.max(0, y - 2.2); trayDraw(G, cv);
+  const r = cv.getBoundingClientRect(), s = r.width / CVG_W;
+  return { clip: gameBox([cv], dev, { top: 3 }), spots: { count: { left: r.left + s * .1, top: r.top + s * .1, width: s * .95, height: s * .5 }, miss: { left: r.right - s * 1.35, top: r.top + s * .1, width: s * 1.25, height: s * .5 },
+    tray: { left: r.left + r.width / 2 + s * (tr.p.x - 1.25), top: r.top + trayY0(r.height, s) + G.cam * s - s * .12, width: s * 2.5, height: s * .3 } } };
+} };
 /* 🔐 Shelf heist: the cipher's room, the lower alphabet on its way */
 SHOTS["ch-heist"] = { async at(dev) {
   const ids = gcSeed(), a = books.find(b => b.id === ids[0]); hxFind = "";
