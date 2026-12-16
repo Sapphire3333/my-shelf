@@ -3296,7 +3296,7 @@ SHOTS["ch-cbk"] = { async at(dev) {
 const boardOf = async (k, sel, dev, top) => { const b = need(sel), t = top ? need(top) : b; await place(t, 20); return b; };
 SHOTS["ch-nono"] = { async at(dev) {
   gcSeed(); settings.nonoSize = 10; const [c, r] = [10, 15]; let m = null, id = idOf("A Harbour of Small Lights"); m = await nonoMake(id, c, r); if (!m) throw new Error("that cover makes no board");
-  const giv = nonoGivens(m.sol, c, r) || [], cells = [...m.sol].map((v, i) => i < c * 9 ? (v === "1" ? 1 : i % 3 ? 2 : 0) : 0); giv.forEach(i => { cells[i] = 1; });
+  const giv = nonoGivens(m.sol, c, r) || [], cells = [...m.sol].map((v, i) => i < c * 9 ? (v === "1" ? 1 : i % 3 ? 2 : 0) : 0); giv.forEach(i => { cells[i] = nonoGive(m, i); });
   arcPut("nono", { c, r, id, sol: m.sol, px: m.cols, giv, cells: cells.join(""), wait: false, err: "", over: false, moves: 0, at: 5 }); await gameAt("nono");
   const b = await boardOf("nono", "#nonoBoard", dev), say = need(".nonofoot"), rc = $$(".nonorc")[10], cc = $$(".nonocc")[0];
   return { clip: gameBox([b, say], dev), spots: { nums: rc, cells: $$("[data-nono]")[104], check: need("[data-nonocheck]") } };
