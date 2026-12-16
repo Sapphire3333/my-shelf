@@ -825,16 +825,18 @@ SHOTS["ach-jump"] = { async at(dev) {
   return { clip: box({ x: m.left, y: r.y, w: m.width, h: r.h }, dev === "ph" ? 6 : 12), spots: { jump: jumps[0] } };
 } };
 
-/* a medal pressed: its story under it, 📖 How to earn it and ➡ Take me there */
+/* a medal opened: large, its steps with their days, ‹ ›, 📖 How it counts and ➡ Take me there */
 SHOTS["ach-medal"] = { async at(dev) {
   await goTab("ach"); await wait(1200); fabOff();
-  need("button.achb[data-ach]").click(); await wait(800);
-  const medal = need("button.achb[data-ach]"), how = need("[data-achhow]"), go = need("[data-achgo]");
-  await place(medal, 30);
-  const wall = medal.closest(".achwall") || medal.parentElement, w = wall.getBoundingClientRect(), z = how.getBoundingClientRect(), t = need("button.achb[data-ach]").getBoundingClientRect();
-  const m = need("#main").getBoundingClientRect();
-  return { clip: box({ x: m.left, y: t.top, w: m.width, h: Math.min(Math.max(z.bottom, go.getBoundingClientRect().bottom) - t.top, innerHeight - t.top - 4) }, dev === "ph" ? 6 : 14),
-    spots: { medal: need("button.achb[data-ach]"), how, go } };
+  /* a medal part-way up, each step won on a day of its own */
+  const r = Object.assign({}, achRows().find(x => x.k === "pagesRead")); r.val = 61250; r.tier = r.tiers.filter(t => r.val >= t).length; r.next = r.tiers.find(t => r.val < t);
+  const y = new Date().getFullYear(); achSeen = achSeen || {}; [[0, 3], [0, 21], [2, 9], [6, 14]].forEach(([m, d], i) => { achSeen["pagesRead|" + (i + 1)] = +new Date(y, m, d, 12); });
+  achDrawn.set("pagesRead", r); medalOpen("pagesRead", ["pagesRead", "pages"]);
+  /* the whole of it in one picture on a phone: the medal a little smaller */
+  if (dev === "ph") { need("#medalSheet .mscoin").style.width = "44%"; need("#medalSheet .mspay").remove(); }
+  await wait(700); const d = need("#medalSheet"), b = d.getBoundingClientRect();
+  return { clip: { x: b.left, y: b.top, w: b.width, h: Math.min(b.height, innerHeight - b.top - 2) },
+    spots: { at: need("#medalSheet .msat"), steps: need("#medalSheet .mssteps"), next: $$("#medalSheet [data-msgo]").filter(e => e.getClientRects().length)[1], how: need('#medalSheet [data-msfold="how"]'), go: need("#medalSheet [data-achgo]") } };
 } };
 
 /* 🏅 Medals: Nearly there, and a medal on its wall */
