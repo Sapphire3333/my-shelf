@@ -16900,12 +16900,22 @@ function covAtFind(key){const [id,sid]=String(key).split("|"),b=books.find(y=>y&
 /* a cover from its shop or the cloud, answered as the cloud's download answers ({data, error}) */
 async function covDown(path,x,key){
   const a=covAtOf(x),cloud=()=>SYNC.supa.storage.from("shelf").download(path);
-  if(!a)return cloud();
+  /* see THE COVERS KEPT IN YOUR DRIVE: one that has left the cloud is asked for there first. "Away" is never "not there" */
+  const inDrive={data:null,error:{message:"it is in your Drive, which wants a sign-in"}};
+  if(!a){
+    let D=cdrLeft(x)?await cdrGet(key,x):null;
+    if(D&&D.bl)return {data:D.bl,error:null};
+    if(D&&D.away&&CDR.asks++>=CDR_ASKS){cdrWait(key);return inDrive;}
+    const r=await cloud();if(!r.error||!x||!storeNotFound(r.error))return r;
+    D=D||await cdrGet(key,x);
+    if(D.bl)return {data:D.bl,error:null};
+    if(D.away){cdrWait(key);return inDrive;}
+    return r;}
   const g=await covAtGet(a);
   if(g.bl)return {data:await covForCloud(await blobToDataURL(g.bl)),error:null};
   let r=null;try{r=await cloud();}catch(e){}   /* not taken down yet, or put back */
   if(r&&!r.error&&r.data)return r;
-  if(g.gone&&r&&storeNotFound(r.error))await covAtLost(key);
+  if(g.gone&&r&&storeNotFound(r.error)){const D=await cdrGet(key,x);await covAtLost(key);if(D.bl)return {data:D.bl,error:null};}
   return {data:null,error:{message:"its shop gave no cover just now"}};   /* never "not there": a cover kept here stays */
 }
 async function covAtSave(b,before){
@@ -16990,12 +17000,12 @@ async function covAtListed(){
 async function covAtDown(st,hand){
   const now=Date.now();
   if(st.hold?!covAtBacked():!(st.putAt>st.passAt||now-st.passAt>CAT_PASS))return 0;
-  const cloud=await covAtListed(),go=[];st.up=0;
+  const cloud=await covAtListed(),go=[],drvI=await cdrIdx();st.up=0;
   for(const b of books){if(!b)continue;
     for(const [key,x] of [...(b.coverV?[[b.id,b]]:[]),...(b.entries||[]).filter(e=>e&&e.cover).map(e=>[b.id+"|"+e.id,e])]){
       if(covAtOf(x)){if(cloud.has(key))go.push(key);continue;}
-      /* in neither place: it goes up from here */
-      if(cloud.has(key)||covAtQueued(key)||now-(+x.coverV||0)<3600000)continue;
+      /* in none of the places: it goes up from here */
+      if(cloud.has(key)||covAtQueued(key)||now-(+x.coverV||0)<3600000||cdrRow(drvI,key,x)||(cdrLeft(x)&&!drvI.packs.length))continue;
       const r=await covAtRec(key);if(r&&r.data){covAtSend(key);st.up++;}}}
   if(go.length&&!covAtBacked()){st.hold=go.length;covAtTell();return 0;}
   const off=async part=>{const L=part.filter(key=>{const f=covAtFind(key);return f&&covAtOf(f.x)&&!covAtQueued(key);});if(!L.length)return L;
@@ -17042,6 +17052,233 @@ const covAtHtml=()=>{const l=SYNC.on&&SYNC.user?covAtLine():"",st=CAT.st;return 
 function covAtPaint(){const l=document.getElementById("covAtLine");if(l)l.innerHTML=covAtLine();const b=document.getElementById("covAtPause");if(b)b.textContent=CAT.st&&CAT.st.paused?"▶ Go on":"⏸ Pause";}
 document.addEventListener("click",async e=>{const t=e.target.closest&&e.target.closest("#covAtPause");if(!t)return;e.preventDefault();
   const st=await covAtLoad();st.paused=!st.paused;CAT.say="";await covAtKeep();covAtPaint();if(!st.paused){CAT.wait=0;covAtRun(true).catch(()=>{});}});
+/* ┌─ THE COVERS KEPT IN YOUR DRIVE ──────────────────────────────────────────┐
+   │ A cover with no shop to stay at (see A COVER STAYS AT ITS SHOP) still    │
+   │ filled the free cloud. The computer now puts every cover into the Drive  │
+   │ folder CDR_NAME as well, and the cloud becomes the post: a new cover     │
+   │ stands there for CDR_POST, while every device fetches it, and then       │
+   │ leaves it.                                                               │
+   │ PACKS. Drive takes about three new files a second, so a file a cover     │
+   │ would be hours for a big shelf. A pack is a plain zip of up to CDR_N     │
+   │ covers, each in the size the cloud's copies have (covForCloud), stored   │
+   │ and not squeezed, so one cover is one range of the file and is fetched   │
+   │ alone (cdrBytes); opened in Drive or on a computer it is pictures with   │
+   │ their books' names. A pack is never changed: a cover replaced goes into  │
+   │ a later one and its old place is left.                                   │
+   │ THE LIST of which cover lies where is {at, packs:[file ids], c:{key:     │
+   │ [pack, from, bytes, coverV]}}: index.json beside the packs, with a copy  │
+   │ on each device (meta covDrvIdx). It is not on the books, where it would  │
+   │ send every row to every device again. settings.covDrv, shared, says only │
+   │ where that file is and when it was written, so a device with an older    │
+   │ copy knows to read it again. cdrRow trusts an entry only while its stamp │
+   │ is the cover's own.                                                      │
+   │ WRITING is the computer's, in the hour after a press of ☁ Put it in      │
+   │ Drive (drvEditAlive) and only while the backups go there: cdrRun, the    │
+   │ ones with no shop first. A pack counts once Drive's sha256 of it is the  │
+   │ one made here (cdrWhole). Each run looks first whether the packs still   │
+   │ stand; covers of one that is gone go in again, and, being in neither     │
+   │ place, up to the cloud (covAtDown). A few new covers wait until there    │
+   │ are CDR_FEW or one is CDR_SOON old.                                      │
+   │ LEAVING THE CLOUD: cdrDown, once the list stands in Drive and the shop   │
+   │ covers are through: those older than CDR_POST, after CDR_TRY of them     │
+   │ have been read back from Drive and are the picture kept here.            │
+   │ settings.covDrv.before is that age: cdrLeft says of a cover that it has  │
+   │ left, so covDown asks Drive first.                                       │
+   │ READING takes a sign-in of the hour, which a browser gives only to a     │
+   │ press. Without one the cover is "away", never "not there" (syncBookAssets│
+   │ would drop the one kept here): it joins CDR.wait, and #cdrAsk offers     │
+   │ ☁ Fetch them once a day. Any other press that opens Drive does it too    │
+   │ (cdrTick). Drive is also the net under the shops: covDown looks here     │
+   │ before it calls a cover lost.                                            │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const CDR_NAME="Shelf covers",CDR_N=400,CDR_PACK=12<<20,CDR_FEW=150,CDR_SOON=14*864e5,CDR_POST=30*864e5,CDR_TRY=5,CDR_ASKS=60;
+const CDR={on:false,say:"",nap:0,idx:null,got:null,none:new Set(),wait:new Set(),asks:0,pt:0,fetching:false};
+/* every cover on the shelf: [its key, the book or story, its collection] */
+function covAll(){const L=[];for(const b of books){if(!b)continue;if(b.coverV)L.push([b.id,b,null]);for(const en of b.entries||[])if(en&&en.cover)L.push([b.id+"|"+en.id,en,b]);}return L;}
+const cdrSum=()=>settings.covDrv||null;
+/* one that has stood its month in the cloud and left it */
+const cdrLeft=x=>{const d=cdrSum();return !!(d&&d.before&&x&&!covAtOf(x)&&(+x.coverV||0)<d.before);};
+const cdrRow=(I,key,x)=>{const r=I&&I.c&&I.c[key];return r&&x&&r[3]===(+x.coverV||0)&&I.packs[r[0]]?r:null;};
+/* this hour's leave to read, if there is one: never a Google window from here */
+const cdrTok=()=>drvTok&&Date.now()<drvExp-60000?drvTok:drvEditAlive()?drvEditTok:"";
+async function cdrBytes(id,from,to){
+  for(let tries=0;;tries++){
+    const t=cdrTok();if(!t)return null;
+    const r=await fetch(DRV_API+"files/"+encodeURIComponent(id)+"?alt=media&supportsAllDrives=true",{headers:Object.assign({Authorization:"Bearer "+t},to==null?{}:{Range:`bytes=${from}-${to}`})});
+    if(r.status===401){if(t===drvTok){drvTok="";drvTokKeep();}else drvEditTok="";continue;}
+    if(!r.ok){if(tries<2&&(r.status===429||r.status===403||r.status>=500)){await new Promise(res=>setTimeout(res,1000*(tries+1)));continue;}throw Object.assign(new Error("Drive answered "+r.status),{status:r.status});}
+    const u8=new Uint8Array(await r.arrayBuffer());
+    return to==null||r.status===206?u8:u8.slice(from,to+1);
+  }
+}
+/* the list, this device's copy or, when Drive's is newer and can be read, that one */
+async function cdrIdx(){
+  if(!CDR.idx){let r=null;try{r=await dbGet("meta","covDrvIdx");}catch(e){}if(!CDR.idx)CDR.idx=(r&&r.v&&r.v.c&&r.v.packs)?r.v:{at:0,packs:[],c:{}};}
+  const d=cdrSum();
+  if(d&&d.i&&(+d.at||0)>(+CDR.idx.at||0)&&cdrTok()){
+    if(!CDR.got)CDR.got=(async()=>{try{const u8=await cdrBytes(d.i);if(!u8)return;const j=JSON.parse(new TextDecoder().decode(u8));
+      if(j&&j.c&&Array.isArray(j.packs)){CDR.idx={at:+j.at||0,packs:j.packs,c:j.c};await dbPut("meta",{k:"covDrvIdx",v:CDR.idx}).catch(()=>{});}}finally{CDR.got=null;}})();
+    await CDR.got;}
+  return CDR.idx;
+}
+/* which covers this device has a picture of */
+async function cdrHere(){const a=new Set((await dbAllKeys("covers")).map(String)),b=new Set((await dbAllKeys("images")).map(String));return key=>(key.includes("|")?b:a).has(key);}
+const cdrType=u=>u[0]===0x52&&u[1]===0x49&&u[8]===0x57?"image/webp":u[0]===0xFF&&u[1]===0xD8?"image/jpeg":u[0]===0x89&&u[1]===0x50?"image/png":"";
+/* a cover out of Drive: {bl} it, {none} not in the list, {away} can't be asked now */
+async function cdrGet(key,x){
+  const d=cdrSum();if(!d||!d.n||!x)return {none:true};
+  try{
+    const I=await cdrIdx(),r=cdrRow(I,key,x);
+    if(!r)return (+d.at||0)>(+I.at||0)?{away:true}:{none:true};
+    const u8=await cdrBytes(I.packs[r[0]],r[1],r[1]+r[2]-1);if(!u8)return {away:true};
+    const type=u8.length===r[2]?cdrType(u8):"";return type?{bl:new Blob([u8],{type})}:{none:true};
+  }catch(e){return e&&e.status===404?{none:true}:{away:true};}
+}
+function cdrWait(key){CDR.wait.add(key);clearTimeout(CDR.pt);CDR.pt=setTimeout(cdrAskPaint,3000);}
+/* ---- the writing ---- */
+const cdrFile=(key,x,c,type)=>((c?(c.title||"")+" - "+(x.seriesNum?"#"+x.seriesNum+" ":""):"")+(x.title||"Untitled")).replace(/[\\/:*?"<>|\u0000-\u001f]+/g," ").replace(/\s+/g," ").trim().slice(0,110)
+  +" ["+key.replace("|","__")+"]."+({"image/webp":"webp","image/png":"png"}[type]||"jpg");
+async function cdrWhole(f,blob){
+  const hex=[...new Uint8Array(await crypto.subtle.digest("SHA-256",await blob.arrayBuffer()))].map(n=>n.toString(16).padStart(2,"0")).join("");
+  for(let i=0;i<4;i++){
+    if(f&&f.sha256Checksum)return f.sha256Checksum===hex;
+    await new Promise(r=>setTimeout(r,i*1000));
+    f=await (await drvEditCall(DRV_API+"files/"+encodeURIComponent(f.id)+"?supportsAllDrives=true&fields=id,size,sha256Checksum")).json();}
+  return false;
+}
+/* the folder, and which of the list's packs still stand in it */
+async function cdrFolder(I){
+  const d=cdrSum(),fo=await drvOwnFolder(d&&d.f?{id:d.f}:null,CDR_NAME),here=new Set(),loose=[];let tok="";
+  do{const j=await (await drvEditCall(DRV_API+"files?pageSize=1000&q="+encodeURIComponent(`'${drvQ(fo.id)}' in parents and trashed=false`)+"&fields="+encodeURIComponent("nextPageToken,files(id,name,createdTime,appProperties)")+(tok?"&pageToken="+encodeURIComponent(tok):""))).json();
+    (j.files||[]).forEach(f=>{here.add(f.id);if(f.appProperties&&f.appProperties.shelfCov==="pack"&&!I.packs.includes(f.id))loose.push(f);});tok=j.nextPageToken||"";}while(tok);
+  let n=0;for(const k in I.c)if(!here.has(I.packs[I.c[k][0]])){delete I.c[k];n++;}
+  if(n)I.dirty=1;
+  /* packs a stopped run left that no list names: their covers go in again */
+  if((+I.at||0)>=(+(d&&d.at)||0))for(const f of loose)if(Date.now()-Date.parse(f.createdTime||0)>864e5)try{await drvSetTrashed(f.id,true);}catch(e){}
+  return fo;
+}
+/* one pack off the front of the covers still to go in; the number that went */
+async function cdrPack(I,fo,L){
+  const G=[],enc=new TextEncoder();let size=0;
+  while(L.length&&G.length<CDR_N&&size<CDR_PACK){
+    for(const g of await Promise.all(L.splice(0,6).map(async([key,x,c])=>{const v=+x.coverV||0,r=await covAtRec(key);
+      if(!r||!r.data||(r.v!=null&&r.v!==v)){CDR.none.add(key);return null;}
+      const bl=await covForCloud(r.data);return {key,v,name:cdrFile(key,x,c,bl.type),data:new Uint8Array(await bl.arrayBuffer())};})))
+      if(g&&cdrType(g.data)){G.push(g);size+=g.data.length;}else if(g)CDR.none.add(g.key);
+    await new Promise(r=>setTimeout(r,0));}
+  if(!G.length)return 0;
+  let off=0;for(const g of G){g.from=off+30+enc.encode(g.name).length;off=g.from+g.data.length;}
+  const blob=zipStore(G),f=await drvUpload(blob,`${CDR_NAME} ${todayStr()} ${I.packs.length+1}.zip`,fo.id,"",null,0,{mime:"application/zip",props:{shelfCov:"pack"},fields:"id,name,size,sha256Checksum"});
+  if(!(await cdrWhole(f,blob)))throw new Error("a pack didn't arrive whole");
+  /* one replaced while the pack was made keeps its new stamp, and goes into the next */
+  const p=I.packs.push(f.id)-1,now=new Map(covAll().map(t=>[t[0],+t[1].coverV||0]));let n=0;
+  for(const g of G)if(now.get(g.key)===g.v){I.c[g.key]=[p,g.from,g.data.length,g.v];n++;}
+  I.dirty=1;await dbPut("meta",{k:"covDrvIdx",v:I});return n;
+}
+async function cdrList(I,fo){
+  const d=cdrSum()||{},at=Math.max(Date.now(),(+I.at||0)+1),blob=new Blob([JSON.stringify({at,packs:I.packs,c:I.c})],{type:"application/json"});
+  const put=id=>drvUpload(blob,"index.json",fo.id,"",null,0,{mime:"application/json",props:{shelfCov:"index"},fields:"id,name,size",id});
+  let f=null;if(d.i)try{f=await put(d.i);}catch(e){if(!/not found|404/i.test(String(e&&e.message)))throw e;}
+  if(!f)f=await put();
+  I.at=at;delete I.dirty;await dbPut("meta",{k:"covDrvIdx",v:I});
+  const R=Object.values(I.c);settings.covDrv=Object.assign({},d,{f:fo.id,i:f.id,at,n:R.length,size:R.reduce((a,r)=>a+r[2],0)});saveSettings();
+}
+/* out of the cloud: what has stood its month there and is in Drive */
+async function cdrDown(I,hand){
+  const d=cdrSum(),now=Date.now(),st=await covAtLoad();
+  if(!d||!d.n||I.dirty||(+d.at||0)!==(+I.at||0)||!SYNC.on||!SYNC.user||!SYNC.supa||CAT.on||st.hold||st.list.length||SYNC.queue.length>20)return 0;
+  if(d.passAt&&now-d.passAt<CAT_PASS&&d.at<d.passAt)return 0;
+  const cloud=await covAtListed(),before=now-CDR_POST,go=[];
+  /* a book on your e-reader's catalogue keeps its cover there: that page can't reach Drive */
+  for(const [key,x,c] of covAll())if(!covAtOf(x)&&(+x.coverV||0)<before&&cloud.has(key)&&cdrRow(I,key,x)&&!covAtQueued(key)&&!(!c&&opdsFileOf(x)))go.push([key,x]);
+  for(let i=0;i<Math.min(CDR_TRY,go.length);i++){const [key,x]=go[Math.floor(i*go.length/Math.min(CDR_TRY,go.length))],g=await cdrGet(key,x),r=await covAtRec(key);
+    if(g.away)return 0;
+    if(!g.bl||!r||!covNear(await covPrint(g.bl),await covPrint(dataURLtoBlob(r.data))))throw new Error("a cover read back from Drive isn't the one kept here");}
+  let n=0,freed=0;
+  for(let i=0;i<go.length;i+=100){
+    if(!(await covAtRest({},hand)))break;
+    const part=go.slice(i,i+100).map(t=>t[0]).filter(key=>!covAtQueued(key)),{error}=await SYNC.supa.storage.from("shelf").remove(part.map(covAtPath));if(error)throw error;
+    n+=part.length;freed+=part.reduce((a,key)=>a+(cloud.get(key)||0),0);}
+  settings.covDrv=Object.assign({},cdrSum(),{before,passAt:now,down:(d.down||0)+n,freed:(d.freed||0)+freed});saveSettings();bfCloud=null;
+  return n;
+}
+async function cdrRun(hand){
+  if(CDR.on||DRV_BK||(TEST_RUN&&!hand)||!bkDrvOn()||histDev()!=="computer"||!drvEditAlive()||!navigator.onLine||Date.now()<CDR.nap||!jobsHeard())return 0;
+  CDR.on=true;let n=0;
+  try{
+    const I=await cdrIdx(),here=await cdrHere(),now=Date.now();   /* only what this computer has a picture of: one it lacks would call for a run every day */
+    const left=()=>covAll().filter(([key,x])=>!cdrRow(I,key,x)&&here(key)&&!CDR.none.has(key)&&!covAtQueued(key));
+    let L=left();
+    if(I.dirty||L.length>=CDR_FEW||L.some(t=>now-(+t[1].coverV||0)>CDR_SOON)){
+      const fo=await cdrFolder(I);L=left().sort((a,b)=>(covAtOf(a[1])?1:0)-(covAtOf(b[1])?1:0)||(+a[1].coverV||0)-(+b[1].coverV||0));
+      const of=L.length;let packs=0;
+      while(L.length&&drvEditAlive()&&navigator.onLine&&!DRV_BK){
+        CDR.say=`Putting covers into your Drive: ${(of-L.length).toLocaleString()} of ${of.toLocaleString()}.`;cdrPaint();
+        const k=await cdrPack(I,fo,L);n+=k;if(k&&++packs%8===0)await cdrList(I,fo);}
+      if(I.dirty&&drvEditAlive())await cdrList(I,fo);}
+    CDR.say="";
+    if(!left().length||n===0)await cdrDown(I,hand);
+  }catch(e){CDR.nap=Date.now()+10*60000;CDR.say="Drive didn't take the covers ("+String((e&&e.message)||e).slice(0,80)+"); it goes on by itself in ten minutes.";}
+  finally{CDR.on=false;cdrPaint();}
+  return n;
+}
+/* ---- the reading, for a device that lacks some ---- */
+async function cdrFetch(say){
+  if(CDR.fetching)return 0;CDR.fetching=true;let n=0;
+  try{
+    const I=await cdrIdx(),here=await cdrHere(),by=new Map();
+    for(const [key,x] of covAll()){const r=(CDR.wait.has(key)||(cdrLeft(x)&&!here(key)))&&cdrRow(I,key,x);if(r)(by.get(r[0])||by.set(r[0],[]).get(r[0])).push({key,r});}
+    /* neighbours in a pack come in one ask of up to 4 MB */
+    const asks=[];
+    for(const [p,R] of by){R.sort((a,b)=>a.r[1]-b.r[1]);let a=null;
+      for(const t of R){const end=t.r[1]+t.r[2];if(a&&t.r[1]-a.to<65536&&end-a.from<4<<20){a.L.push(t);a.to=end;}else asks.push(a={p,from:t.r[1],to:end,L:[t]});}}
+    const of=asks.reduce((a,k)=>a+k.L.length,0);let i=0;
+    await Promise.all([0,1,2].map(async()=>{while(i<asks.length){const a=asks[i++],u8=await cdrBytes(I.packs[a.p],a.from,a.to-1);if(!u8)return;
+      for(const {key,r} of a.L){const c=u8.slice(r[1]-a.from,r[1]-a.from+r[2]),type=cdrType(c);if(!type)continue;
+        const data=await blobToDataURL(new Blob([c],{type}));await (key.includes("|")?dbPut("images",{key,data,v:r[3]}):dbPut("covers",{id:key,data,v:r[3]}));
+        coverCache.set(key,data);CDR.wait.delete(key);n++;}
+      if(say)say(n,of);}}));
+    /* not in the list: the cloud may still have it, asked as before */
+    if((+I.at||0)>=(+(cdrSum()||{}).at||0))for(const key of [...CDR.wait]){const f=covAtFind(key);if(!f||!cdrRow(I,key,f.x)){CDR.wait.delete(key);SYNC.triedCover.delete(key);}}
+  }finally{CDR.fetching=false;}
+  if(n){bumpCovers();try{hydrateCovers(document.body);}catch(e){}}
+  return n;
+}
+/* by itself: a device that waits for some, while Drive is open; the computer's own run */
+async function cdrTick(){
+  if(CDR.wait.size&&cdrTok()&&navigator.onLine&&!TEST_RUN){await cdrFetch().catch(()=>0);cdrAskPaint();}
+  return cdrRun();
+}
+const CDR_ASK="myShelf.cdrAsk";
+function cdrAskPaint(){
+  let el=document.getElementById("cdrAsk"),put="";try{put=localStorage.getItem(CDR_ASK)||"";}catch(e){}
+  const n=CDR.wait.size,want=driveReady()&&n&&(CDR.fetching||(put!==todayStr()&&!cdrTok()&&!document.getElementById("bkDrvAsk")));
+  cdrPaint();
+  if(!want){if(el)el.remove();return;}
+  if(CDR.fetching&&el)return;
+  if(!el){el=document.createElement("div");el.id="cdrAsk";el.setAttribute("role","status");document.body.appendChild(el);}
+  const foot=document.documentElement.dataset.phone==="1"?"var(--tabbarh,58px) + 14px":"14px";
+  el.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc("+foot+" + env(safe-area-inset-bottom,0px));z-index:499;background:var(--card);color:var(--ink);border:1px solid var(--line);padding:8px 12px;border-radius:12px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.25);width:max-content;max-width:calc(92vw/var(--uiz,1));zoom:var(--uiz,1);display:flex;gap:8px;align-items:center;flex-wrap:wrap";
+  drvLoadGis().catch(()=>{});   /* fetched ahead, so the press opens Google's window at once */
+  el.innerHTML=`<span style="flex:1 1 180px;min-width:0">🖼 <b>${n.toLocaleString()} cover${n===1?" isn't":"s aren't"}</b> on this device yet. ${n===1?"It is":"They are"} in your Drive.</span>
+    <button class="btn smallbtn pri" data-cdrgo>☁ Fetch ${n===1?"it":"them"}</button><button class="btn smallbtn" data-cdrnot>Not today</button>`;
+}
+function cdrLine(){
+  const d=cdrSum(),N=n=>(+n||0).toLocaleString(),out=d&&d.down?`, and ${N(d.down)} of them have left the cloud, ${fmtBytes(d.freed||0)} less`:"";
+  if(CDR.say)return "🖼 "+esc(CDR.say);
+  if(d&&d.n)return `🖼 ${N(d.n)} covers are in your Drive's folder “${CDR_NAME}”, ${fmtBytes(d.size||0)}${out}. A new cover stays in the cloud for 30 days, so every device can fetch it there; after that it is in your Drive and on your devices.${CDR.wait.size?` ${N(CDR.wait.size)} ${CDR.wait.size===1?"isn't":"aren't"} on this device yet.`:""}`;
+  return histDev()==="computer"&&bkDrvOn()?`🖼 Your covers go into your Drive too, by themselves, in the hour after you press <b>☁ Put it in Drive</b>.`:"";
+}
+const cdrHtml=()=>{const l=SYNC.on&&SYNC.user?cdrLine():"";return !l?"":`<div class="hint hrow2" style="margin:6px 0 0;gap:8px;align-items:center;flex-wrap:wrap"><span id="cdrLine" style="flex:1 1 220px;min-width:0">${l}</span>${CDR.wait.size?`<button class="btn smallbtn" data-cdrgo>☁ Fetch ${CDR.wait.size===1?"it":"them"}</button>`:""}</div>`;};
+function cdrPaint(){const l=document.getElementById("cdrLine");if(l)l.innerHTML=cdrLine();}
+document.addEventListener("click",async e=>{const t=e.target.closest&&e.target.closest("[data-cdrgo],[data-cdrnot]");if(!t)return;e.preventDefault();
+  const el=document.getElementById("cdrAsk");
+  if(t.hasAttribute("data-cdrnot")){try{localStorage.setItem(CDR_ASK,todayStr());}catch(x){}if(el)el.remove();return;}
+  t.disabled=true;
+  try{await drvToken();const say=(n,of)=>{const s=`Fetching covers from your Drive: ${n.toLocaleString()} of ${of.toLocaleString()}`;if(el&&el.isConnected)el.innerHTML=`<div style="flex:1 1 220px;min-width:0">${drvBarHtml(s+"…",of?n/of*100:null)}</div>`;else{const l=document.getElementById("cdrLine");if(l)l.textContent="🖼 "+s+"…";}};
+    const n=await cdrFetch(say);bannerNote(`🖼 ${n.toLocaleString()} cover${n===1?"":"s"} fetched from your Drive.`,6000);}
+  catch(x){bannerNote("The covers couldn't be fetched: "+((x&&x.message)||"no answer")+".",7000);}
+  finally{t.disabled=false;if(el)el.remove();cdrAskPaint();}});
 /* How many book rows share one request. Books can carry long notes and
    summaries, so this stays modest rather than clever. */
 const SYNC_BATCH=25;
@@ -18814,6 +19051,8 @@ function jobsPlan(t0){
     ["smaller covers in the cloud",5*m,3*m,()=>ccsRun()],
     /* see A COVER STAYS AT ITS SHOP: the same, and a cover that is nowhere goes up */
     ["covers that stay at their shop",3*m,4*m,()=>covAtRun()],
+    /* see THE COVERS KEPT IN YOUR DRIVE: only while Drive is open, so a look costs nothing the rest of the time */
+    ["covers in your Drive",2*m,5*m,()=>cdrTick()],
     ["backups and the bin",5*m,5*m,()=>{if(Date.now()-lastMaint<=3600000)return;lastMaint=Date.now();maybeAutoBackup();maybeFolderBackup();maybeFileBackup();maybeDriveBackup();purgeTrash();},1]
   ].map(([what,every,first,run,any])=>({what,every,next:t0+first,run,any}));
 }
@@ -19570,6 +19809,7 @@ async function coverDiag(){
         +"  written "+(f.updated_at||f.created_at||"?")+(f.metadata&&f.metadata.eTag?"  eTag "+String(f.metadata.eTag).replace(/"/g,""):"")):"no file there at all"));
     }catch(e){L.push("cloud's file         could not be listed: "+e);}
     L.push("stays at its shop    "+(covAtOf(b)?"yes: "+covAtSmall(b.covAt.u):b.covAt?"not any more"+(b.covAt.lost?": a device couldn't have it there":": the cover has changed since"):"no"));
+    {const I=await cdrIdx(),r=cdrRow(I,b.id,b);L.push("in your Drive        "+(r?"yes: pack "+(r[0]+1)+", "+Math.round(r[2]/102.4)/10+" KB"+(cdrLeft(b)?", and it has left the cloud":""):"not in the list this device has"+(I.at?" of "+when(I.at):"")));}
     try{
       const {data,error}=await SYNC.supa.storage.from("shelf").download(coverPath(b.id));
       if(error)cloudNote="the download failed: "+(error.message||error);
@@ -21889,6 +22129,7 @@ const GUIDE=[
        ["go","When changes have waited a quarter of an hour in any copy, a line at the top of 🏠 Today says which; <b>☁ My copies</b> on it opens this card. 🔎 Jump finds it as <i>my copies</i>."],
        [null,"Covers go up as smaller copies, so they fill less of the free cloud; each device keeps the covers it has. <b>⚙ Settings → 🛟 Backups and room → Books to read here</b> says how much of the cloud is full, and how far the computer has got with making the covers already there smaller, with <b>⏸ Pause</b>."],
        [null,"A cover that came off Apple's, Amazon's or Open Library's pages can stay there: its book keeps the address, each device fetches it once and keeps it, and the cloud needs no copy. The computer checks each is the very same picture, and waits for a fresh copy of your pictures in Drive before any leaves the cloud. If a shop loses one, the computer puts its own copy up again."],
+       [null,"With the backups going into your Drive, the covers go there too: see <b>☁ Backups into your Drive</b>. A new cover stands in the cloud for 30 days, so every device can fetch it, and then leaves it."],
        [null,"A copy not heard from for a month leaves the list."]],
      show:{open:"setCopies",ring:[["#setCopies .copyrow",1]]}},
     {id:"bkdrive",t:"☁ Backups into your Drive",sub:"a copy a day, by itself",pics:["set-bkdrive","set-bkdrv","set-bkdrvon","set-bkline"],
@@ -21898,6 +22139,8 @@ const GUIDE=[
        [null,"The daily file is the words: every book, note, list, medal and setting, a few megabytes (<b>my-shelf-auto-backup</b>). The covers and pictures go once a week in a file of their own (<b>my-shelf-auto-pictures</b>). The newest 14 daily files and 2 pictures files are kept; older ones go to Drive's bin, which keeps them 30 days, and files you put there yourself are never touched."],
        ["now","Once it is on, the box says when each last went. <b>☁ Put today's in now</b> sends today's without waiting; <b>Stop</b> turns it off, and the files already there stay."],
        ["go","A browser lets the app into your Drive for an hour after a press. When a copy is due and that hour isn't running, 🏠 Today shows <b>☁ Put it in Drive</b>, and on any other screen a small strip at the foot asks the same, with <b>Not today</b> to put it off until tomorrow."],
+       [null,"<b>Your covers live there too.</b> In that same hour the computer puts each cover into the folder <b>Shelf covers</b>, some hundreds in one zip with their books' names on them. Once a cover is there and has stood in the cloud for 30 days, it leaves the cloud, which is how the free gigabyte stays roomy. What each device keeps stays as it is. <b>⚙ Settings → 🛟 Backups and room → Books to read here</b> says how many are in your Drive. Leave the folder where it is: a cover deleted from it is put there again."],
+       [null,"A device that lacks such a cover, a new phone say, shows a strip at the foot: <b>☁ Fetch them</b> opens Google's window once and brings them all; <b>Not today</b> puts it off until tomorrow."],
        [null,"To rebuild a shelf, bring in the newest daily file and the newest pictures file, in either order, with <b>⭱ Import backup file</b>. While backups go to your Drive, nothing is saved into Downloads."]],
      show:{open:"setBk",ring:[["[data-bkdrvon],[data-bkdrvgo=now]",2]]}},
     {id:"door",t:"🚪 Open the door for Claude",sub:"a chat reads your shelf as it is now",pics:["set-door","set-door-give","set-door-mcp"],
@@ -22776,6 +23019,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-16.19",go:["el:settings:#secBookFiles"],guide:["set|bkdrive"],lines:["<b>🖼 Your covers move into your Drive.</b> In the hour after you press <b>☁ Put it in Drive</b>, the computer also puts your covers into a folder there, <b>Shelf covers</b>, where they take no room in the free cloud. A new cover still goes through the cloud for 30 days, so every device gets it, and then leaves it. Nothing looks different, and each device keeps the covers it has. A device that lacks one, like a new phone, shows a strip with <b>☁ Fetch them</b>. How many are there stands in ⚙ Settings → 🛟 Backups and room → <b>Books to read here</b>."]},
   {v:"2026-12-16.18",go:["el:settings:#secBookFiles"],guide:["set|copies"],lines:["<b>🖼 Covers can stay where they came from.</b> A cover off Apple's, Amazon's or Open Library's pages no longer needs a copy in your cloud: its book remembers the address, and each device fetches it there once and keeps it, so nothing looks different and offline works as before. Should a shop lose a picture or change it, the computer puts its own copy in the cloud instead. Covers you put there yourself stay as they are. How far the computer has got, with <b>⏸ Pause</b>, stands in ⚙ Settings → 🛟 Backups and room → <b>Books to read here</b>."]},
   {v:"2026-12-16.17",go:["shop:uproom"],guide:["today|uproom","today|upnext","today|order","chal|tryon"],lines:["<b>⏭ More places on Up next.</b> In 🎲 Challenges → 🛍 Shop, under ⏭ Up next. 15 places are 500 🪙, then 20 are 1,500 🪙. 30, 40 and 50 can't be bought: they open by themselves when you have finished 5, 15 and 30 books or stories that stood on Up next.","It counts from today on: what you start or finish while it's on Up next. One you take off with ✕ doesn't count. Under the queue on 🏠 Today you can see how far along you are, or the way to the shop when it's full.","<b>⤒ First</b>, from the sixth place down, puts a book straight at the head of the queue."]},
   {v:"2026-12-16.16",nogo:1,noguide:"nothing new to press: three names in the list lead where they say",lines:["<b>✎ Who it's for, Genres and Tags go where they say.</b> On a book's Edit page, those three names in the list down the left, and in 🔎 Where is…? on a phone, did nothing when pressed. They open Filing and bring you to the line now. And ✎ Edit, pressed while you are reading a book's genres or tags, keeps your place there when Filing is open."]},
@@ -49411,7 +49655,7 @@ async function opdsMake(){
   const list=books.filter(b=>b&&!b._story&&opdsFileOf(b)).slice(0,OPDS_MAX),entries=[];
   for(const b of list){const f=opdsFileOf(b);let href="";
     try{href=await sign(imgPath(rdKey(b.id)),f.name);}catch(e){continue;}   /* a file not yet in the cloud is left out */
-    let cover="";if(covAtOf(b))cover=covAtSmall(b.covAt.u);else if(b.coverV||coverCache.get(b.id))try{cover=await sign(coverPath(b.id));}catch(e){}
+    let cover="";if(covAtOf(b))cover=covAtSmall(b.covAt.u);else if(b.coverV||coverCache.get(b.id))try{cover=await sign(coverPath(b.id));}catch(e){}   /* cdrDown leaves these covers in the cloud */
     entries.push({id:b.id,title:b.title,author:b.author,series:seriesShown(b)||"",summary:stripHtml(String(b.summary||"")).trim().slice(0,600),cover,mime:f.mime,name:f.name,href});}
   if(!entries.length)throw new Error("none of the files is in the cloud yet — Save and check other devices, then try again");
   const xml=opdsXml(entries,Date.now()),path=uid+"/opds/catalog.xml";
@@ -49452,7 +49696,7 @@ async function refreshBookFiles(again){
   box.innerHTML=`${rows.length?`<div class="hrow2" style="gap:8px;align-items:baseline;flex-wrap:wrap"><b>${rows.length} file${rows.length===1?"":"s"}</b><span class="none">${fmtBytes(here)} on this device${cl?` · ${fmtBytes(up)} in the cloud`:""}</span></div>
       <div style="margin-top:6px">${rows.map(line).join("")}</div>`:kept.length?"":`<div class="none">No files yet. 📖 Read it here, on a book's page, takes an EPUB, a PDF, a Word file, an FB2, a comic (.cbz), a web page or a text file of the book.</div>`}
     <div class="hint" style="margin:8px 0 0">${cloudLine}${SYNC.on?` <button class="btn smallbtn" id="bfAgain">↻ Count again</button>`:""}</div>
-    ${ccsHtml()}${covAtHtml()}
+    ${ccsHtml()}${covAtHtml()}${cdrHtml()}
     ${ccsOff()&&bfCloud&&!bfCloud.err&&bfCloud.total>BF_FREE*0.8?`<div class="hint" style="color:var(--amber-ink);margin:6px 0 0">Past four-fifths of the free plan — forgetting files you've finished frees the most room.</div>`:""}
     <div class="hint" style="margin:6px 0 0">A file given here is kept on every device and once in the cloud. Forget takes it off both at once, and ↶ brings it back. A book you delete keeps its file in Recently deleted for ${TRASH_DAYS} days, then both go.</div>
     ${keptHtml}`;
@@ -108283,7 +108527,7 @@ async function storageHunt(){
    │ differ keep their own until one of them is changed, rather than the     │
    │ second to load quietly overruling the first.                            │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const SHARED_PREFS=["covCloudDone","covAtRun","ficGoal","aiGoal","bpzCases","bpzNames","corrDrvDone","tmdbKey","lastfmKey","tmdbRegion","serInLeave","drvSortMove","blurbModel","healthLeave","drvConnNot","twinLeave","storyCopyLeave","castTwinLeave","castKeep","ownClashLeave","rdUsual","freeOff","nextLook","authorStars","savedShelves","nbModel","nbAhead","nudge","nudgeReady","shares","shareReady","quietUntil","seasonsOff","plateName","owlRecall","castStars","rdSound","fics","ficCards","drvConnLeave","claudeFandoms","claudeFandomLeave","owl","drive","drvLeave","drvPos","drvMarks","hlIn","claudeRead","claudeReadSeen","achNot","achNote","guessLv","pzGrid","pzCut","pzSrc","pzCloth","bigWay","diaDrill","drvSortGenre","sfxSet","finFx","petWear","qpPaper","accent","bandNames","inkSet","pagesGoal","langDefault","serBlurbs","serPrev","recapWords","taste","tastePrev","meUse","verdicts","claudeTidyLeave","claudeFitSeen","albumCover","devCopyPhone","devCopyComputer","setHistPhone","setHistComputer","songRules","drvNewLeft","drvSameLeave","simNot","gameHide","cardBack","spSky"];
+const SHARED_PREFS=["covCloudDone","covAtRun","covDrv","ficGoal","aiGoal","bpzCases","bpzNames","corrDrvDone","tmdbKey","lastfmKey","tmdbRegion","serInLeave","drvSortMove","blurbModel","healthLeave","drvConnNot","twinLeave","storyCopyLeave","castTwinLeave","castKeep","ownClashLeave","rdUsual","freeOff","nextLook","authorStars","savedShelves","nbModel","nbAhead","nudge","nudgeReady","shares","shareReady","quietUntil","seasonsOff","plateName","owlRecall","castStars","rdSound","fics","ficCards","drvConnLeave","claudeFandoms","claudeFandomLeave","owl","drive","drvLeave","drvPos","drvMarks","hlIn","claudeRead","claudeReadSeen","achNot","achNote","guessLv","pzGrid","pzCut","pzSrc","pzCloth","bigWay","diaDrill","drvSortGenre","sfxSet","finFx","petWear","qpPaper","accent","bandNames","inkSet","pagesGoal","langDefault","serBlurbs","serPrev","recapWords","taste","tastePrev","meUse","verdicts","claudeTidyLeave","claudeFitSeen","albumCover","devCopyPhone","devCopyComputer","setHistPhone","setHistComputer","songRules","drvNewLeft","drvSameLeave","simNot","gameHide","cardBack","spSky"];
 /* `var` with no value on purpose: init starts at line ~9600, long before this
    line runs, and a saveSettings reaching prefsNote that early must find it
    merely unloaded — a `let` read there is a ReferenceError that stops the
@@ -122669,29 +122913,31 @@ async function drvEditCall(url,init,resume){
     throw new Error(m||("Drive answered "+r.status));
   }
 }
-async function drvBkFolder(){
-  const kept=settings.bkDrive&&settings.bkDrive.folder;
+const drvBkFolder=()=>drvOwnFolder(settings.bkDrive&&settings.bkDrive.folder,DRV_BK_NAME);
+/* a folder of the app's own: the one kept, else one by that name (at the top of My Drive first), else a new one there */
+async function drvOwnFolder(kept,name){
   if(kept&&kept.id){
     try{const j=await (await drvEditCall(DRV_API+"files/"+encodeURIComponent(kept.id)+"?supportsAllDrives=true&fields=id,name,trashed")).json();
-      if(j&&j.id&&!j.trashed)return {id:j.id,name:j.name||DRV_BK_NAME};}
+      if(j&&j.id&&!j.trashed)return {id:j.id,name:j.name||name};}
     catch(e){if(!/not found|404/i.test(String(e&&e.message)))throw e;}
   }
-  const qy=`name='${drvQ(DRV_BK_NAME)}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+  const qy=`name='${drvQ(name)}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
   const fs=((await (await drvEditCall(DRV_API+"files?pageSize=50&q="+encodeURIComponent(qy)+"&fields="+encodeURIComponent("files(id,name,parents)"))).json()).files)||[];
   let root="";if(fs.length>1){try{root=(await (await drvEditCall(DRV_API+"files/root?fields=id")).json()).id||"";}catch(e){}}
   const got=fs.find(x=>root&&(x.parents||[]).includes(root))||fs[0]
     ||await (await drvEditCall(DRV_API+"files?fields=id,name",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({name:DRV_BK_NAME,mimeType:"application/vnd.google-apps.folder"})})).json();
-  return {id:got.id,name:got.name||DRV_BK_NAME};
+      body:JSON.stringify({name,mimeType:"application/vnd.google-apps.folder"})})).json();
+  return {id:got.id,name:got.name||name};
 }
 /* a file into a folder through the resumable upload: one call says what is
    coming and gets back where to send it, then a piece at a time; Drive says
-   308 and how much it holds until the last piece, then the file */
-async function drvUpload(blob,name,folderId,kind,onProg,step){
-  step=step||DRV_UP_STEP;
-  const r0=await drvEditCall(DRV_UP+"?uploadType=resumable&supportsAllDrives=true&fields=id,name,size",{method:"POST",
-    headers:{"Content-Type":"application/json; charset=UTF-8","X-Upload-Content-Type":"application/json","X-Upload-Content-Length":String(blob.size)},
-    body:JSON.stringify({name,parents:[folderId],mimeType:"application/json",appProperties:{shelfBk:kind}})});
+   308 and how much it holds until the last piece, then the file. how: {mime,
+   props, fields, id}, for a file that is no backup; with id it goes over that one */
+async function drvUpload(blob,name,folderId,kind,onProg,step,how){
+  step=step||DRV_UP_STEP;how=Object.assign({mime:"application/json",props:{shelfBk:kind},fields:"id,name,size"},how||{});
+  const r0=await drvEditCall(DRV_UP+(how.id?"/"+encodeURIComponent(how.id):"")+"?uploadType=resumable&supportsAllDrives=true&fields="+how.fields,{method:how.id?"PATCH":"POST",
+    headers:{"Content-Type":"application/json; charset=UTF-8","X-Upload-Content-Type":how.mime,"X-Upload-Content-Length":String(blob.size)},
+    body:JSON.stringify(Object.assign({name,mimeType:how.mime,appProperties:how.props},how.id?{}:{parents:[folderId]}))});
   const at=r0.headers.get("Location");if(!at)throw new Error("Drive didn't say where to send the file");
   let from=0;
   for(;;){

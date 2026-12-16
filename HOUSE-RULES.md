@@ -17,7 +17,9 @@ and search the map before searching the file.
   when its stamp, coverV, moved: whatever changes a cover stamps it, and
   nothing else may. A cover whose book carries covAt stays at the shop it came
   from and has no copy in the cloud: fetch covers through covDown, never by
-  asking the storage itself (A COVER STAYS AT ITS SHOP).
+  asking the storage itself (A COVER STAYS AT ITS SHOP). The computer also packs
+  every cover into the owner's Drive, and one older than a month is only there
+  and on the devices (THE COVERS KEPT IN YOUR DRIVE): "away" is never "gone".
 - The backup file's format stays readable by every older build.
 - config.js is public on purpose: it holds only the anonymous key.
 - Every count works in stage units: a collection's stories count one by one.
