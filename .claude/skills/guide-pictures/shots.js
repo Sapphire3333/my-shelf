@@ -1310,6 +1310,38 @@ SHOTS["rd-pzkey"] = { async at(dev) {
   return { clip: pzClip(bar, need(".bpzgrid"), dev), spots: { who: need("[data-bpzin]", bar), guess: need('[data-bpzdo="guess"]', bar), sol: need('[data-bpzdo="sol"]', bar), solgo: need('[data-bpzdo="solgo"]', bar), step: need(".bpzhint", bar), solved: vis($(".bpzsolved", bar)) } };
 } };
 
+/* a book of numbered puzzles, two a page, the answers at the back under the same numbers: an invented one */
+const NUM_T = ["The Two Lanterns", "A Bag of Walnuts", "The Ferryman's Clock", "Seven Crates", "The Baker's Round", "Three Candles", "The Long Ladder", "Nine Buttons", "The Salt Scales", "Four Bridges", "The Tinker's Purse", "A Row of Elms", "The Orchard Wall", "Two Kettles", "The Bell Rope", "A Yard of Ribbon", "The Miller's Sacks", "Five Gates", "The Slow Barge", "Six Oars"];
+const numItems = p => { const out = [], put = (str, x, y, size, b) => out.push({ str, x, y, size, b });
+  if (p < 2) return p ? [{ str: "Twenty Evening Puzzles", x: 90, y: 200, size: 26, b: 1 }] : [];
+  if (p < 12) [0, 1].forEach(k => { const n = (p - 2) * 2 + k, y = 60 + k * 250; put(`${n + 1}. ${NUM_T[n].toUpperCase()}`, 130, y, 15, 1);
+    ["Two travellers set out from one inn, each with a lantern", "that burns for a whole number of hours. One is lit an hour", "before the other, and both go out at the stroke of nine.", "For how long did each of them burn?"].forEach((t, i) => put(t, 50, y + 34 + i * 22, 13)); });
+  else if (p === 12) put("ANSWERS", 190, 60, 22, 1);
+  else if (p < 18) [0, 1, 2, 3].forEach(k => { const n = (p - 13) * 4 + k, y = 60 + k * 125; put(`${n + 1}. ${NUM_T[n].toUpperCase()}`, 130, y, 15, 1);
+    ["Four hours and three hours. The first was lit at five and the", "second at six, and no other pair of whole hours will do."].forEach((t, i) => put(t, 50, y + 32 + i * 22, 13)); });
+  return out; };
+const numDoc = () => { const W = 450, H = 620, pages = Array.from({ length: 24 }, (_, p) => ({
+  getViewport: ({ scale }) => ({ width: W * scale, height: H * scale, scale, rotation: 0 }),
+  render: ({ canvasContext: x, viewport: vp, transform }) => { const c = x.canvas, px = transform ? transform[0] : 1;
+    x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.setTransform(px * vp.scale, 0, 0, px * vp.scale, 0, 0); x.fillStyle = "#1c1917"; x.textBaseline = "top";
+    numItems(p).forEach(t => { x.font = `${t.b ? 700 : 400} ${t.size}px Georgia, serif`; x.fillText(t.str, t.x, t.y); }); x.setTransform(1, 0, 0, 1, 0, 0); return { promise: Promise.resolve() }; },
+  getTextContent: async () => ({ items: numItems(p).map(t => ({ str: t.str, dir: "ltr", transform: [t.size, 0, 0, t.size, t.x, H - t.y - t.size * 0.8], width: t.str.length * t.size * 0.5, height: t.size, hasEOL: true })), styles: {} }),
+  getAnnotations: async () => [], getOperatorList: async () => ({ fnArray: [], argsArray: [] }), cleanup() {} }));
+  return { numPages: 24, destroy() {}, getPageLabels: async () => null, getOutline: async () => null, getPage: async i => pages[i - 1] }; };
+window.__guideNumDoc = numDoc;
+SHOTS["rd-pznum"] = { async at(dev) {
+  const b = books.find(x => x.id === "guide-b3"); b.readFile = { name: "twenty-evening-puzzles.pdf", size: 640000 };
+  try { rdLoad = async () => RD_PDF; pdfOpen = async () => ({ lib: { TextLayer: CbzNoText }, doc: numDoc(), comic: false }); } catch (e) {}
+  rdPdfPut("guide-b3", new Blob(["%PDF-1.4 a stand-in"], { type: "application/pdf" }));
+  await openReader("guide-b3"); await until(() => rdState && rdState.pdf && $("#rdText .rdsheet canvas"), 8000); await wait(500);
+  pdfGoPage(rdState, 5); await until(() => rdState.pdf.els[5].querySelector(".rdsheet canvas"), 6000); await wait(600);
+  const s = await pzOn(); await bpzDo(s, "ans"); await until(() => $("[data-bpznum]"), 6000); await wait(200); await bpzDo(s, "sol"); await wait(500);
+  const bar = need("#rdBpzBar"), bx = need(".bpzsolbox"), sh = need('.rdpg[data-p="5"] .rdsheet canvas');
+  const b1 = bar.getBoundingClientRect(), o = sh.getBoundingClientRect();
+  const clip = dev === "ph" ? box([bar, sh], 6) : box({ x: b1.left, y: o.top, w: b1.width, h: b1.bottom - o.top }, 0);
+  return { clip, spots: { num: need("[data-bpznum]", bar), sol: need('[data-bpzdo="sol"]', bar), page: need('[data-bpzdo="solgo"]', bar), self: need('[data-bpzdo="self"]', bar), ans: bx } };
+} };
+
 /* ---- ❝ a quote to its page, 💬 Ask the book, the Contents' foot: on the stand-in text ---- */
 const QUOTE_LINES = ["Nobody asked what the numbers were for.", "By the third week the harbour had learned her habits"];
 /* 📖 beside a quote on the book's page opens the reader at it */
