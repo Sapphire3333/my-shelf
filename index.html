@@ -16036,6 +16036,7 @@ function setSync(s){SYNC.status=s;updateSyncUI();copiesNoteSoon();}
    └──────────────────────────────────────────────────────────────────────────┘ */
 function syncRound(){
   if(SYNC.round)return SYNC.round;
+  if(SYNC.asking)return Promise.resolve();   /* signedIn starts one the moment the account is known */
   let heard=false;for(const k in SYNC.seen||{}){heard=true;break;}
   let r;
   if(!heard)r=flushQueue().then(pullAll);
@@ -16296,7 +16297,7 @@ async function cloudSafeKeep(b){
   const m=books.find(x=>x.id===b.id);if(m&&m!==b)cloudSafe(m);
 }
 async function flushQueue(){
-  if(!SYNC.on||!SYNC.user||SYNC.flushing||SYNC.newsThen)return;   /* held until the lists are in — see THE NEWS FIRST, AND THE SENDS BESIDE IT */
+  if(!SYNC.on||!SYNC.user||SYNC.flushing||SYNC.newsThen||SYNC.asking)return;   /* held until the lists are in — see THE NEWS FIRST, AND THE SENDS BESIDE IT */
   clearTimeout(SYNC.retryT);
   if(!navigator.onLine){setSync("offline");return;}
   if(!SYNC.queue.length){setSync(SYNC.pulling?"syncing":"synced");return;}
@@ -18460,6 +18461,33 @@ async function checkAccount(user){
   return true;
 }
 
+/* ┌─ A RENEWED SIGN-IN STARTS THE SYNC TOO ─────────────────────────────────┐
+   │ The sync began only on the library's SIGNED_IN. A sign-in that has run   │
+   │ out is renewed as the app opens, and then the library says               │
+   │ TOKEN_REFRESHED instead and never SIGNED_IN. That set SYNC.user and      │
+   │ nothing more, and getSession, answering after it, found the user known  │
+   │ and went home: no round was started. What waited went up, for enqueue   │
+   │ sends by itself once there is a user, but nothing was asked for until   │
+   │ the window was left and come back to. A computer's diary had an opening │
+   │ whose news came after seven minutes, a phone's one that never asked.    │
+   │ Now whichever event first brings a user goes through signedIn, and so   │
+   │ does getSession, so a round is started once and always.                 │
+   │ The page is drawn between knowing the user and starting the round, and  │
+   │ drawing it can queue something; that flush used to start ahead of the   │
+   │ news, and ahead of the question in checkAccount, which is whether this  │
+   │ account is the one the shelf belongs to. SYNC.asking holds every send   │
+   │ and every round until that is answered.                                 │
+   └─────────────────────────────────────────────────────────────────────────┘ */
+function signedIn(user){
+  if(SYNC.user){SYNC.user=user;return null;}
+  SYNC.asking=true;SYNC.user=user;forgetMissingCovers();render();
+  return checkAccount(user).catch(()=>true).then(ok=>{SYNC.asking=false;
+    if(ok)return syncRound().then(()=>bootStage("synced"),()=>{});});
+}
+function authTakes(event,session){
+  if(event==="SIGNED_OUT"){SYNC.user=null;renderLogin();}
+  else if(session&&session.user)signedIn(session.user);
+}
 async function initSync(){
   if(COPY_DB){SYNC.on=false;render();return;}   /* see A COPY OF YOUR SHELF, FOR TESTING */
   /* The syncing library comes from a CDN, and a CDN that is blocked, slow or
@@ -18512,13 +18540,7 @@ async function initSync(){
        change nothing below but SYNC.user. */
     const again=event==="SIGNED_IN"&&SYNC.user&&session&&session.user&&session.user.id===SYNC.user.id;
     if(!again)authLog("event",event+(session&&session.user?" as "+(session.user.email||"?"):" (no session)"));
-    if(event==="SIGNED_IN"&&session&&session.user){
-      if(!SYNC.user){
-        SYNC.user=session.user;forgetMissingCovers();render();
-        checkAccount(session.user).then(ok=>{if(ok)syncRound().then(()=>bootStage("synced"),()=>{});});
-      }else SYNC.user=session.user;
-    }else if(event==="SIGNED_OUT"){SYNC.user=null;renderLogin();}
-    else if(session&&session.user){SYNC.user=session.user;}
+    authTakes(event,session);   /* see A RENEWED SIGN-IN STARTS THE SYNC TOO */
   });
   /* the first screen from this device, before the sign-in is asked — see THE
      FIRST SCREEN BEFORE THE SIGN-IN; drawn again below when it answers */
@@ -18533,9 +18555,7 @@ async function initSync(){
        the page and started the sync already. Each opening was drawn three times
        in one second — the first screen, the event, then this — and the sync was
        started twice. Now the first screen and one draw once signed in. */
-    if(SYNC.user&&SYNC.user.id===data.session.user.id){SYNC.user=data.session.user;return;}
-    SYNC.user=data.session.user;forgetMissingCovers();render();
-    if(await checkAccount(SYNC.user))syncRound().then(()=>bootStage("synced"),()=>{});
+    signedIn(data.session.user);
   }else{
     authLog("gate","no usable session at start — the sign-in screen is shown"+(authTokenHere()?" although a token is in storage (refused, or expired)":" and storage holds no token (cleared, or a different browser/app window)"));
     renderLogin();
@@ -23233,6 +23253,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-17.9",nogo:1,noguide:"a fault put right: nothing to press, it syncs by itself",lines:["<b>☁ The other device's changes come in on every opening.</b> When your sign-in had run out and was renewed as the app opened, your own changes went up but nothing was fetched, until you left the app and came back. Now it fetches as soon as you open it, every time."]},
   {v:"2026-12-17.8",nogo:1,noguide:"a fault put right: nothing to press, the names put themselves right",lines:["<b>&amp; is only an &amp; again.</b> A few titles and series names showed pieces of code, such as <i>&amp;amp;</i> where an &amp; belongs. They put themselves right the next time you open the app, and no new ones come in, whichever way you add a book or a fic."]},
   {v:"2026-12-17.7",go:["lib:aitop","lib:prompts"],guide:["ai|tabs","ai|prompts"],lines:["<b>🤖 Four tabs over your AI stories.</b> In 📚 Library → 🤖 AI stories, above the fandoms: <b>♥ Favourites</b>, <b>✍ Being written</b> with the newest chapter first, <b>🕘 History</b> by the month you finished them, and <b>📌 Prompts</b>. Each story being written has <b>📋 For a new chat</b>, which copies the story so far to paste into a new Claude chat. Press the open tab again to fold it.","<b>📌 The prompts you're using now.</b> Press 📌 beside a story's name in 🪄 Prompts: its list stands first there and in the new tab, with 📋 Copy all, until you press it again. It shows on all your devices.","<b>🎨 The round fandoms have colours.</b> One without a picture gets a colour of its own, and the one you wrote in last comes first."]},
   {v:"2026-12-17.6",go:["guide:map:book|fandoms"],guide:["book|fandoms"],lines:["<b>👥 A fandom's characters, ready to pick.</b> In a fic's ✎ Edit, under Characters, open <b>✨ More from</b> your fandom: names you haven't got yet, the best known first. Press one to put it on the story. They're looked up once, on the fandom's fan wiki, and Claude tidies them for about half a cent. Then they're kept on all your devices, and <b>↻ Look again</b> asks afresh. Without Claude you get the wiki's own list, for free."]},
