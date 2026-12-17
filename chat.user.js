@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.13.7
+// @version      2026.12.18.1
 // @description  A 📚 button at claude.ai, AO3 and fanfiction.net: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
@@ -342,7 +342,7 @@ function chatMany(o){
     if(cloudOn()){cloudSend(item).then(function(){say(sel?"☁ Sent to your cloud: the quote, and the chat's new chapters, go into its story on whichever copy of My Shelf next syncs.":"☁ Sent to your cloud: the chat's new chapters go into its story on whichever copy of My Shelf next syncs.");},
       function(e){keepHere(item,sel);say("📚 Kept here instead ("+((e&&e.message)||e)+"): it goes into its story when My Shelf is open in this browser.");});return id;}
     keepHere(item,sel);
-    say(sel?"❝ Kept for My Shelf: the quote, and the chat's new chapters, go into its story when My Shelf is open.":"📚 Kept for My Shelf: the chat's new chapters go into its story when My Shelf is open.");
+    say((sel?"❝ Kept in this browser: the quote, and the chat's new chapters, go into its story when My Shelf is open here.":"📚 Kept in this browser: the chat's new chapters go into its story when My Shelf is open here.")+" Not sent to your cloud: this browser's button has no key. To send through your cloud, press and hold 📚 and paste the button's key.");
     return id;};};
   /* a whole fic waits like one chat of many, under a key of its own, marked fic */
   var ficHere=function(packed,here,id){var q=list();
@@ -353,7 +353,7 @@ function chatMany(o){
   var keepFic=function(packed,here){var id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
     if(cloudOn())return cloudSend({id:id,here:here,at:Date.now(),fic:1,chat:packed,quotes:[]}).then(function(){say("☁ Sent to your cloud: the whole fic goes onto your shelf, with its file, on whichever copy of My Shelf next syncs.");return id;},
       function(e){ficHere(packed,here,id);say("📚 Kept here instead ("+((e&&e.message)||e)+"): the whole fic goes onto your shelf when My Shelf is open in this browser.");return id;});
-    ficHere(packed,here,id);say("📚 Kept for My Shelf: the whole fic goes onto your shelf, with its file, when My Shelf is open.");return id;};
+    ficHere(packed,here,id);say("📚 Kept in this browser: the whole fic goes onto your shelf, with its file, when My Shelf is open here. Not sent to your cloud: this browser's button has no key. To send through your cloud, press and hold 📚 and paste the button's key.");return id;};
   var busyFic=false;
   try{GM_addValueChangeListener(Q,function(n,o,v,remote){if(!remote)return;var q=[].concat(v||[]);
     for(var k in mine)if(!q.some(function(x){return x&&x.id===k;})){delete mine[k];say("✓ It's in My Shelf.");}});}catch(e){}
