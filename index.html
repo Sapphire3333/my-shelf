@@ -10572,6 +10572,76 @@ const stripHtml=s=>String(s||"").replace(/<[^>]*>/g," ")
   .replace(/&nbsp;/gi," ").replace(/&lt;/gi,"<").replace(/&gt;/gi,">")
   .replace(/&quot;/gi,'"').replace(/&#39;/gi,"'").replace(/&amp;/gi,"&")
   .replace(/\s+/g," ").trim();
+/* ┌─ A NAME IS NEVER KEPT AS CODE ───────────────────────────────────────────┐
+   │ Some files are escaped twice: a fic's EPUB calls itself "Salt &amp;amp;  │
+   │ Smoke", a CSV or a page holds "&quot;". Read once, the name came to the  │
+   │ shelf with the code still in it, and every screen showed it, for a title │
+   │ is drawn as it is written. entPlain reads the code as the characters it  │
+   │ stands for, as often as it was written over, and leaves anything that is │
+   │ no code as it is ("Q&A", "this &that;"). A list cut at its semicolons    │
+   │ can leave a last one without its own ("&quot"), so that is read too, at  │
+   │ the end only. soft leaves < and > written out, for words that are kept   │
+   │ as a page's own code and would turn into tags.                           │
+   │ namePlain is for a title, a name or a word: a whole <name> in it becomes │
+   │ ‹name›, since stripHtml takes it for a tag and the book said Untitled.   │
+   │ rowPlain does every name on a row (NAME_F) and every list of them        │
+   │ (NAME_L). The ways in that use it: the import list (stageImportRows,     │
+   │ importOne and the list as it is read at the start), every fic read from  │
+   │ a file or a page (ficFromFile, ficFileRow, showFic), a file's own name   │
+   │ and an EPUB's (drvNameMeta, ficEpubHtml), a look-up (fetchBookInfo) and  │
+   │ a corrections file (corrPlain). A blurb that arrives as plain words is   │
+   │ read the same way before it is escaped (importHtml, cwParas).            │
+   │ namesTidy looks over the shelf at each opening for what came in before,  │
+   │ by a backup or by a way not named here. It finds nothing on any other    │
+   │ day, and it stamps bootMod: see A TIDY-UP AT THE START NEVER OUTRANKS AN │
+   │ EDIT IT HAS NOT SEEN.                                                    │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const ENT_CODE=/&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][a-z\d]{1,30});|&(?:amp|quot|lt|gt|apos|nbsp|#3[489])$/gi;
+const ENT_KEPT=new Map();
+const entChar=m=>{let c=ENT_KEPT.get(m);if(c===undefined){const ta=document.createElement("textarea");ta.innerHTML="x"+(m.endsWith(";")?m:m+";");c=ta.value.slice(1);if(ENT_KEPT.size<500)ENT_KEPT.set(m,c);}return c;};
+function entPlain(s,soft){
+  s=String(s??"");
+  for(let i=0;i<3&&s.includes("&");i++){const was=s;s=s.replace(ENT_CODE,m=>{const c=entChar(m);return soft&&(c==="<"||c===">")?m:c;});if(s===was)break;}
+  return s;
+}
+const NAME_TAG=/<(?!\/?(?:a|b|i|u|s|em|strong|span|br|p|sup|sub|small|font)\b)([^<>]*)>/gi;
+function namePlain(s){
+  if(typeof s!=="string"||!/[&<]/.test(s))return s;
+  const t=entPlain(s).replace(NAME_TAG,"‹$1›");
+  return t===s?s:t.replace(/\s+/g," ").trim();
+}
+const NAME_F=["title","author","series"],NAME_L=["fandoms","characters","ships","relationships","categories","warnings","tags","genres","setIn"];
+function rowPlain(it){
+  if(!it||typeof it!=="object")return it;
+  for(const k of NAME_F){const v=it[k],t=namePlain(v);if(t!==v)it[k]=t;}
+  for(const k of NAME_L){const l=it[k];if(Array.isArray(l)&&l.some(v=>namePlain(v)!==v))it[k]=l.map(namePlain);}
+  return it;
+}
+/* a blurb on the shelf is a page's own code, so one escape too many stands in it as "&amp;quot;" */
+const blurbCode=h=>typeof h==="string"&&h.includes("&amp;")?h.replace(/&amp;(?=(?:#\d{1,7}|#x[\da-f]{1,6}|amp|quot|apos|nbsp|hellip|[mn]dash|[lr][sd]quo);)/gi,"&"):h;
+async function namesTidy(){
+  const ids=[];
+  for(const b of books){
+    if(!b)continue;let did=false;
+    for(const x of [b,...(b.entries||[])]){if(!x)continue;
+      for(const k of NAME_F){const v=x[k],t=namePlain(v);if(t!==v){x[k]=t;did=true;}}
+      const s=blurbCode(x.summary);if(s!==x.summary){x.summary=s;did=true;}}
+    if(!did)continue;
+    b.modified=bootMod(b);
+    try{await dbPut("books",b);ids.push(b.id);}catch(e){}
+  }
+  return ids;
+}
+/* a corrections file's names and answers; a blurb's words are left to cwParas and a cover's address as it is */
+const CORR_RAW=new Set(["blurb","cover","coverat"]),CORR_ASIS=new Set(["summary","blurb","url","link","src","cover","id","book","story","file"]);
+function corrPlain(c){
+  const go=v=>{
+    if(typeof v==="string")return namePlain(v);
+    if(Array.isArray(v)){for(let i=0;i<v.length;i++)v[i]=go(v[i]);return v;}
+    if(v&&typeof v==="object")for(const k in v)if(!CORR_ASIS.has(k))v[k]=go(v[k]);
+    return v;};
+  return c&&!CORR_RAW.has(c.kind)?go(c):c;
+}
 /* a collection's stage is worked out from its books — see A COLLECTION IS
    ITS BOOKS, beside entStatusOf. Everything else keeps its own. */
 const statusOf=b=>(b&&isColl(b)&&(b.entries||[]).length)?collStage(b):(b.status||"finished");
@@ -18591,6 +18661,7 @@ async function bootSweep(){
   backfilled.push(...await aiReadToFix());           /* once — see WHAT IS BROUGHT IN IS READ */
   backfilled.push(...await aiBareTidy());            /* once — see A PROMPT THAT ONLY SAYS "NEXT" */
   backfilled.push(...await aiTagMidTidy());          /* once — see A MODEL'S TAG IS KEPT, NOT LOST */
+  backfilled.push(...await namesTidy());             /* each time — see A NAME IS NEVER KEPT AS CODE */
   bootStage("repairs");   /* see ⏱ WHERE THE TIME GOES */
   const g=await dbGet("meta","genres");genres=g?g.v:{};
   const d=await dbGet("meta","dnfReasons");dnfCustom=d?d.v:[];
@@ -18736,7 +18807,7 @@ async function bootSweep(){
      if(Object.keys(kwList).length)saveKwList();
    }}
   const cc=await dbGet("meta","catColors");catColors=cc&&cc.v?cc.v:{};
-  const iq=await dbGet("meta","importQueue");importQueue=iq&&Array.isArray(iq.v)?iq.v:[];
+  const iq=await dbGet("meta","importQueue");importQueue=iq&&Array.isArray(iq.v)?iq.v:[];importQueue.forEach(rowPlain);
   const sfk=await dbGet("meta","serFind");if(sfk&&sfk.v)SERF=Object.assign(SERF,sfk.v);
   /* device-local on purpose — an export made on the PC says nothing about
      whether this phone's browser has ever been backed up */
@@ -23162,6 +23233,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-17.8",nogo:1,noguide:"a fault put right: nothing to press, the names put themselves right",lines:["<b>&amp; is only an &amp; again.</b> A few titles and series names showed pieces of code, such as <i>&amp;amp;</i> where an &amp; belongs. They put themselves right the next time you open the app, and no new ones come in, whichever way you add a book or a fic."]},
   {v:"2026-12-17.7",go:["lib:aitop","lib:prompts"],guide:["ai|tabs","ai|prompts"],lines:["<b>🤖 Four tabs over your AI stories.</b> In 📚 Library → 🤖 AI stories, above the fandoms: <b>♥ Favourites</b>, <b>✍ Being written</b> with the newest chapter first, <b>🕘 History</b> by the month you finished them, and <b>📌 Prompts</b>. Each story being written has <b>📋 For a new chat</b>, which copies the story so far to paste into a new Claude chat. Press the open tab again to fold it.","<b>📌 The prompts you're using now.</b> Press 📌 beside a story's name in 🪄 Prompts: its list stands first there and in the new tab, with 📋 Copy all, until you press it again. It shows on all your devices.","<b>🎨 The round fandoms have colours.</b> One without a picture gets a colour of its own, and the one you wrote in last comes first."]},
   {v:"2026-12-17.6",go:["guide:map:book|fandoms"],guide:["book|fandoms"],lines:["<b>👥 A fandom's characters, ready to pick.</b> In a fic's ✎ Edit, under Characters, open <b>✨ More from</b> your fandom: names you haven't got yet, the best known first. Press one to put it on the story. They're looked up once, on the fandom's fan wiki, and Claude tidies them for about half a cent. Then they're kept on all your devices, and <b>↻ Look again</b> asks afresh. Without Claude you get the wiki's own list, for free."]},
   {v:"2026-12-17.5",go:["arc:ws"],guide:["chal|wsearch"],lines:["<b>🔡 Word search, made better.</b> A word you find gets a ring round it, in a colour of its own, and its line in the list has the same colour. The letters stand on plain paper, larger. Tapping the first letter and then the last works as well as dragging.","<b>Each board is about one thing now:</b> the characters of a fandom, or the titles of one series, collection or author. Choose <b>Small</b>, <b>Medium</b> or <b>Large</b> for 25, 45 or 70 XP.","<b>🤫 A secret word</b> hides in each board that isn't in the list, only a clue to it, for 10 XP more. And <b>💡 A first letter</b> helps when you're stuck, for 2 XP."]},
@@ -44404,7 +44476,7 @@ document.addEventListener("click",async e=>{
   job.redraw();
 });
 /* writing kept as a blurb is stored the way the editor stores one */
-const cwParas=t=>String(t||"").trim().split(/\n\s*\n/).map(p=>esc(p.trim()).replace(/\n/g,"<br>")).join("<br><br>");
+const cwParas=t=>entPlain(t||"").trim().split(/\n\s*\n/).map(p=>esc(p.trim()).replace(/\n/g,"<br>")).join("<br><br>");
 const CW_BLURB=`Write one blurb for the whole of it, the length of a book's back cover — about 120 to 170 words. It is about the series as one thing, not book by book: its world, its themes, what its people struggle against and long for, and the feeling of reading it. No plot events, no spoilers, no list of titles. Make it sound mythic and intriguing, like the back of a book you can't put down. Reply with the blurb alone.`;
 const cwBlurbOf=x=>stripHtml(String(x&&x.summary||"")).replace(/\s+/g," ").trim().slice(0,700);
 function cwSeriesAsk(name,author,items,genres,tags){
@@ -50731,7 +50803,7 @@ const drvAgo=at=>{const m=Math.round((Date.now()-at)/60000);return m<2?"just now
    says its title and author; anything else has only its name, which
    drvNameMeta cleans of what download sites add to it. */
 function drvNameMeta(name){
-  let t=String(name||"").replace(/\.[a-z0-9]{2,5}$/i,"").replace(/_+/g," ");
+  let t=namePlain(String(name||"").replace(/\.[a-z0-9]{2,5}$/i,"")).replace(/_+/g," ");
   t=t.replace(/\s*[-–]\s*libgen\.[a-z]+$/i,"").replace(/\s*\(z-library\)/i,"").replace(/^\[[^\]]*\]\s*/,"").replace(/\s*\((?:19|20)\d\d[^)]*\)\s*$/,"").replace(/\s+/g," ").trim();
   let author="",alt="",m=t.match(/^(.+?)\s*\(([^()]+)\)$/);
   if(m){t=m[1].trim();author=m[2].trim();}
@@ -104372,6 +104444,7 @@ function renderEditor(){
   }
   /* one row per thing found, each with its own button */
   function showFic(r,from){
+    rowPlain(r);
     const box=q("#fetchPanel"),out=q("#fcOut",box);
     if(!out)return;
     const has=r.title||r.author||r.fandoms.length||r.characters.length||r.tags.length||r.summary||r.words;
@@ -108917,7 +108990,7 @@ async function ficEpubHtml(buf){
         if(id&&href)man[id]=zpath(opfPath,decodeURIComponent(href));}
       for(const m of opf.matchAll(/<itemref\b[^>]*\bidref\s*=\s*["']([^"']+)/gi))if(man[m[1]])order.push(man[m[1]]);
       const one=t=>{const m=opf.match(new RegExp(`<dc:${t}\\b[^>]*>([\\s\\S]*?)</dc:${t}>`,"i"));return m?dec(m[1]).trim():"";};
-      meta.title=one("title");meta.author=one("creator");meta.summary=stripHtml(dec(one("description"))).trim();
+      meta.title=namePlain(one("title"));meta.author=namePlain(one("creator"));meta.summary=stripHtml(dec(one("description"))).trim();
       meta.url=((opf.match(/archiveofourown\.org\/works\/\d+/i)||[])[0]||"");
     }
   }
@@ -108936,9 +109009,10 @@ async function ficFromFile(f){
   r.title=r.title||meta.title||"";r.author=r.author||meta.author||"";r.summary=r.summary||meta.summary||"";
   r.url=r.url||(meta.url?"https://"+meta.url:"");
   if(!r.title||!(r.url||r.fandoms.length))return null;
-  return r;
+  return rowPlain(r);
 }
 function ficFileRow(r){
+  rowPlain(r);
   const warn=(r.warnings||[]).map(w=>String(w).trim()).filter(w=>w&&!/^(none|no archive warnings apply|creator chose not to use archive warnings)$/i.test(w));
   const ser=ficSeries(r.series);
   const lang=String(r.language||"").trim();
@@ -110306,7 +110380,7 @@ function importHtml(t){
     s=s.replace(/<br\s*\/?>/gi,"\n").replace(/<\/p\s*>/gi,"\n\n").replace(/<[^>]+>/g,"");
     const ta=document.createElement("textarea");ta.innerHTML=s;s=ta.value;
   }
-  s=s.replace(/\r\n?/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
+  s=entPlain(s).replace(/\r\n?/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
   return esc(s).replace(/\n/g,"<br>");
 }
 function sanitizeBook(b){
@@ -111925,6 +111999,7 @@ const impMerge=(old,it)=>{
    row prints it (importWhy). Rows staged before this carry none. */
 function stageImportRows(staged,from){
   if(from){const tag=todayStr()+" · "+from;staged.forEach(it=>{if(it)it.srcs=[tag];});}
+  staged.forEach(rowPlain);   /* see A NAME IS NEVER KEPT AS CODE */
   const index=new Map(),rows=[];
   /* returns true when the row is new to the list */
   const take=it=>{
@@ -112133,6 +112208,7 @@ async function runBatch(items,fn,what){
 }
 /* staged entry -> a real book on the shelf; `extra` lets a batch land as a series */
 async function importOne(it,extra,steps){
+  rowPlain(it);
   /* the bracket Goodreads puts on a series book is its series and number — see GOODREADS' SERIES IN A TITLE */
   const br=it.kind==="fanfic"||(extra&&extra.series)?null:String(it.series||"").trim()?grBrIn(it.title,{title:it.series}):grBrOf(it.title);
   const b=Object.assign(blankBook(uid()),{
@@ -117566,6 +117642,9 @@ async function fetchBookInfo(title,author,isbn,probe,loose,quick){
       out.per.push({src:"Open Library",bits});}
     }
   }catch(e){oErr=true;tell("Open Library",stamp.o,false);}
+  /* one shop's record can be escaped twice — see A NAME IS NEVER KEPT AS CODE */
+  rowPlain(out);if(out.series&&out.series.name)out.series.name=namePlain(out.series.name);
+  out.blurbs.forEach(b=>{b.text=entPlain(b.text,true);});if(out.summary)out.summary=entPlain(out.summary,true);
   out.tags=dedupeWords(out.tags.flatMap(tidySubject)).filter(t=>t.length<=30).slice(0,15);
   /* the shelf's own genres are a shorter, tidier list than the subject tags */
   out.genres=dedupeWords(out.genres.flatMap(tidySubject)).filter(t=>t.length<=28&&!subjForeign(t)).slice(0,10);
@@ -120042,6 +120121,7 @@ function corrRead(text,name){
   if(+o.myShelfCorrections>CORR_VER)throw new Error("it was made for a newer build of the app: update first (reload the page)");
   const changes=(Array.isArray(o.changes)?o.changes:[]).filter(c=>c&&typeof c==="object"&&typeof c.kind==="string");
   if(!changes.length)throw new Error("it holds no changes");
+  changes.forEach(corrPlain);   /* see A NAME IS NEVER KEPT AS CODE */
   return {name:String(name||"").slice(0,120),made:String(o.made||""),copy:String(o.copy||""),job:String(o.job||"").slice(0,120),changes,used:[]};
 }
 /* the book, story or import row a change is for, as it is now */
