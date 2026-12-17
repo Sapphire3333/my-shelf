@@ -1860,7 +1860,7 @@ SHOTS["care-dupes"] = { async at(dev) {
 /* One name, spelled more than one way */
 SHOTS["care-names"] = { async at(dev) {
   addBook("guide-n1", { title: "A Lantern for Two", author: "Inés Kowalczyk", status: "want", genres: ["Romance"], pages: 280 });
-  addBook("guide-n2", { title: "Small Hours", author: "Ines  Kowalczyk", status: "want", genres: ["Romance"], pages: 190 });
+  addBook("guide-n2", { title: "Small Hours", author: "Ines Kowalczyk", status: "want", genres: ["Romance"], pages: 190 });
   return careBits(dev, "[data-nmk]", ["#nameDupBox"], { nm: "[data-nmk]" });
 } };
 
