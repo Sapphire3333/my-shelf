@@ -935,20 +935,20 @@ const planSeed = async () => {
   settings.flrRules = "line"; settings.arcGame = "flr";
   const P = lsqMake(6, "gentle", flrRng(11), 60000);
   arcPut("lsq", Object.assign({}, P, { v: 1, n: 6, why: "", place: Array(6).fill(-1), maybe: {}, marks: [], acc: [], hints: 0, over: false, won: false, at: 5 }));
-  const s = arcSlot("lsq"); s.place[0] = s.sol[0]; s.place[1] = s.sol[1]; s.maybe[s.sol[2]] = [2]; LSQ_SEL = 2;
+  const s = arcSlot("lsq"); s.place[0] = s.sol[0]; s.place[1] = s.sol[1]; s.maybe[s.sol[2]] = [2]; LSQ_SEL = 2; LSQ_TOOL = "note";
   await goTo("arc:flr"); await wait(900); document.querySelectorAll(".golight").forEach(e => e.classList.remove("golight"));
 };
 SHOTS["ch-plan"] = { async at(dev) {
   await planSeed(); await place(need(".flrrules"), 60);
   const r = need(".flrrules").getBoundingClientRect(), b = need(".lsq .flrboard").getBoundingClientRect();
-  return { clip: box({ x: b.left, y: r.top, w: b.width, h: b.bottom - r.top }, dev === "ph" ? 6 : 12), spots: { rules: need('[data-flrrules="line"]'), board: need(".lsq .flrgrid") } };
+  return { clip: box({ x: b.left, y: r.top, w: b.width, h: need(".lsqtools").getBoundingClientRect().bottom - r.top }, dev === "ph" ? 6 : 12), spots: { rules: need('[data-flrrules="line"]'), board: need(".lsq .flrgrid"), tools: need('[data-lsqtool="note"]') } };
 } };
 SHOTS["ch-plan2"] = { async at(dev) {
-  /* a phone has the cards one under another: from the picked one down */
-  await planSeed(); const top = dev === "ph" ? need('[data-lsqsel="2"]') : need(".lsq .flrprem"); await place(top, 60);
+  /* a phone has the faces in a strip under the board, and the picked one's clue */
+  await planSeed(); const card = dev === "ph" ? need('.lsqfc[data-lsqsel="2"]') : need('.lsqcard[data-lsqsel="2"]'), top = dev === "ph" ? need(".lsqstrip") : need(".lsq .flrprem"); await place(top, 60);
   const a = top.getBoundingClientRect(), z = need(".lsq .flrfoot").getBoundingClientRect();
   return { clip: box({ x: z.left, y: a.top, w: z.width, h: Math.min(z.bottom - a.top, innerHeight - a.top - (dev === "ph" ? 70 : 0)) }, dev === "ph" ? 6 : 12),
-    spots: { card: need('[data-lsqsel="2"]'), who: need(".lsqwho"), hint: need("[data-lsqhint]") } };
+    spots: { card, who: need(".lsqwho"), hint: need("[data-lsqhint]") } };
 } };
 
 /* 💎 Diamonds: an invented picture, hills under a moon with a lit house, and a section of it half filled */
