@@ -3031,10 +3031,12 @@ const fdBoxOpen = async (dev) => {
   const bx = need(".ffbox", w); await place(bx, dev === "ph" ? 90 : 60); return { w, bx };
 };
 SHOTS["book-fdbox"] = { async at(dev) {
-  fdBoxSeed(); const { w, bx } = await fdBoxOpen(dev);
+  fdBoxSeed(); signedIn();
+  settings.fdCast = { [fdcKey("The Salt Court")]: { at: 5, wiki: "saltcourt", by: "c", names: ["Ren Aster", "Old Marrow", "Sister Quill", "Dorrit Vane", "The Lamplighter", "Ansel Rook"] } }; fdcUi("The Salt Court").open = true;
+  const { w, bx } = await fdBoxOpen(dev);
   const inp = need("#fdIn", w); inp.value = "Star"; inp.dispatchEvent(new Event("input")); await wait(250);
   const sug = need("#fdSug [data-fdsug]", w), cast = need("[data-ch]", w);
-  return { clip: box(bx, dev === "ph" ? 8 : 14, dev === "ph" ? { top: 48 } : { left: 236 }), spots: { in: inp, sug, cast, tidy: need("#fdTidy", w) } };
+  return { clip: box(bx, dev === "ph" ? 8 : 14, dev === "ph" ? { top: 48 } : { left: 236 }), spots: { in: inp, sug, cast, more: need("[data-fdcopen]", w), tidy: need("#fdTidy", w) } };
 } };
 SHOTS["book-fdtidy"] = { async at(dev) {
   fdBoxSeed(); const { w } = await fdBoxOpen(dev);
