@@ -3323,6 +3323,16 @@ SHOTS["ch-cm"] = { async at(dev) {
   return { clip: gameBox([gq, pal, go], dev), spots: { pal: $$("[data-cmsw]")[12], picks: need(".cmpicks"), go } };
 } };
 
+/* 🔡 a board of one series, some words ringed, a first letter shown, the secret still to find; a small one on the phone, with five words and drawn smaller, so its list and buttons fit the picture */
+SHOTS["ch-ws"] = { async at(dev) {
+  gcSeed(); const z = dev === "ph" ? "s" : "m", Z = WS_SIZES[z]; settings.wsSize = z; const W = ["LANTERN", "HARBOUR", "ORCHARD", "COMPASS", "WINTER", "MERIDIAN", "CIPHER", "WILLOW", "TIDE", "EMBER"].slice(0, dev === "ph" ? 5 : Z.k), from = { LANTERN: "The Lantern Year", HARBOUR: "Harbour of Small Lights", ORCHARD: "The Orchard Cipher", WINTER: "Willow, Winter" };
+  const id = idOf("The Orchard Cipher"), b = diced(() => wsBuild([...W, "SALT"].map(w => ({ w, id, from: from[w] || "The Orchard Cipher" })), Z.n, z === "s")); if (b.placed.length !== W.length + 1) throw new Error("only " + b.placed.length + " words laid");
+  const sec = b.placed.find(p => p.w === "SALT"), words = W.map(w => b.placed.find(p => p.w === w));
+  arcPut("ws", { n: Z.n, z, grid: b.grid, words, found: ["LANTERN", "HARBOUR", "ORCHARD", "WINTER"], over: false, won: false, at: 5, name: "The Hollow Fen Mysteries", icon: "📚", hinted: ["COMPASS"], secret: { w: "SALT", cells: sec.cells, id, from: "Salt and Meridian", clue: "a word of “Salt and Meridian”, 4 letters, from S to T" }, sec: false });
+  await gameAt("ws", 900); const wrap = need(".wswrap"), pills = need("[data-wssize]").closest(".pills"), foot = need("[data-wshint]"); if (dev === "ph") need(".wsboard").style.cssText += "width:195px;flex:0 0 195px;margin:0 36px"; await place(pills, 20);
+  return { clip: gameBox([pills, wrap, foot], dev), spots: { size: need("[data-wssize].on"), ring: $$(".wsring")[0], list: $$(".wswords .got")[0], secret: $$(".wswords > .hint").slice(-1)[0], hint: foot } };
+} };
+
 /* 📚 Sort the shelves, a book lifted; 🥊 the knockout's first match */
 SHOTS["ch-shv"] = { async at(dev) {
   books.forEach(b => { b.series = ""; b.seriesNum = ""; }); books.splice(books.findIndex(b => b.id === "guide-c1"), 1); settings.shvSize = 3; diced(() => shvDeal()); const s = arcSlot("shv"); s.sel = dev === "ph" ? s.sh.length - 2 : s.sh.findIndex(a => a.length);
