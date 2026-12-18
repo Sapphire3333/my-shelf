@@ -3297,7 +3297,7 @@ const CASE = { title: "The Clock on the Landing", victim: "Sir Edmund Vale", cul
 SHOTS["ch-cbk"] = { async at(dev) {
   signedIn(); gcSeed(); CBK_VIEW = "case"; const id = idOf("The Lantern Keeper"), at = 5, k = (n, t, res) => ({ t: n, made: Date.now() - n * 864e5, world: { id: idOf(t), title: t }, who: [], case: Object.assign({}, CASE, { title: n === 1 ? CASE.title : "The Second Key" }), res });
   cbkBook = { g1: k(1, "The Lantern Keeper", null), g2: k(9, "The Hollow Tide", { won: true, pay: 45 }) };
-  arcPut("cbk", { stage: "play", id: "g1", case: CASE, world: { id, title: "The Lantern Keeper" }, who: CASE.sus, open: [0], acc: [], out: ["A"], over: false, won: false, at });
+  arcPut("cbk", { stage: "play", id: "g1", case: CASE, world: { id, title: "The Lantern Keeper" }, who: CASE.sus, open: [0], acc: [], why: { A: 0 }, over: false, won: false, at });
   await gameAt("cbk"); const v = need(".cbkviews"), ev = $$("[data-cbkturn]"), pay = need(".cbkpay");
   const torn = ev.find(e => /torn/.test(e.textContent)), top = dev === "ph" ? $$(".cbklbl")[1] : v; await place(top, dev === "ph" ? 12 : 4);
   const p = need(".gpanel").getBoundingClientRect(), t = top.getBoundingClientRect(), z = torn.getBoundingClientRect();
