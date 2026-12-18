@@ -9116,6 +9116,7 @@ html[data-phone="1"] .gpdesc.open{-webkit-line-clamp:unset;display:block}
 .flgap{display:inline-block;min-width:3.5em;border-bottom:2px solid var(--teal);color:var(--teal-ink);font-style:normal;font-weight:700;padding:0 4px;text-align:center}
 .rgtenths .rgbtn{font-size:.85em}
 .rgbtn.on,.rgbtn.on:disabled{background:var(--teal);border-color:var(--teal);color:#fff;opacity:1}
+.wharrow{pointer-events:none}.wharrow line{stroke:#b3263a;stroke-width:3;stroke-linecap:round}.wharrow path{fill:#b3263a}
 .flgap.flnow{background:color-mix(in srgb,var(--teal) 12%,transparent);border-radius:4px 4px 0 0}
 .flgap .flrest{letter-spacing:.18em;opacity:.7;font-weight:400}
 .gstage .qgopt.flw{padding:14px 8px}
@@ -23370,6 +23371,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-18.21",go:["arc:wh"],noguide:"the game's own lines say each step; its guide line is the arcade's",lines:["<b>📍 Where is it set? gives you a second go.</b> Tap the wrong country and an arrow points from it towards the right one, with the way in words: a second tap on the right one pays half. And once you know, it says how many of your books are set in that country."]},
   {v:"2026-12-18.20",go:["arc:bt"],noguide:"Blind taste has no guide page of its own; the game says each step",lines:["<b>🍷 Blind taste: then name it.</b> After you say what you'd give a blurb, four titles ask which book it was, before anything is shown: the right one pays 5 more, or skip to see. And where your shelf knows what Hardcover's readers give the book, their mark stands beside yours at the end."]},
   {v:"2026-12-18.19",go:["arc:rg"],guide:["chal|play"],lines:["<b>★ What did you give it? goes to the tenth.</b> When your mark has tenths, like ★ 7.4, your whole number is followed by <b>And to the tenth?</b>: hit the mark itself for 10 XP more, or skip. And it can be played as <b>a round of five</b>, with 15 XP more for all five."]},
   {v:"2026-12-18.18",go:["arc:fl"],guide:["chal|play"],lines:["<b>❝ Finish the line, three new ways.</b> <b>Type it</b>: the gap shows the word's first letter and how long it is, and you type the word (16 XP). <b>Two in a long line</b>: a longer quote loses two words, filled one after the other (6 XP more). <b>A round of five</b>: five lines in a row with the score kept, and 15 XP more for all five right."]},
@@ -71162,10 +71164,23 @@ function whOff(s){
   let best=null;s.ws.forEach(n=>{const w=worldFind(n);if(!w)return;const k=whKm(p[1],p[2],w[1],w[2]);if(best==null||k<best)best=k;});
   return best;
 }
+/* ┌─ A SECOND GO, AND YOUR MAP ───────────────────────────────────────────────┐
+   │ A wrong first tap (s.first) draws an arrow from that country towards the │
+   │ nearest right one (whAim: the shorter way round, as a compass word too)  │
+   │ and asks once more: right then pays half (WH_XP/2), and a near miss pays │
+   │ on the second tap as before. Once answered, s.many is how many of your   │
+   │ books are set in the country, said under it.                             │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+function whAim(s,from){const p=worldFind(from);if(!p)return null;let best=null;
+  s.ws.forEach(n=>{const w=worldFind(n);if(!w)return;let dx=w[1]-p[1];if(dx>360)dx-=720;if(dx<-360)dx+=720;const dy=w[2]-p[2],d=Math.hypot(dx,dy);if(!best||d<best.d)best={dx,dy,d,x:p[1],y:p[2]};});
+  if(!best||!best.d)return null;const a=Math.atan2(-best.dy,best.dx)*180/Math.PI,dirs=["east","north-east","north","north-west","west","south-west","south","south-east"];
+  return Object.assign(best,{way:dirs[((Math.round(a/45)%8)+8)%8]});}
+const whMany=c=>whPool().filter(b=>whWorlds(b).includes(c)).length;
 function whPick(name){
   const s=arcSlot("wh");if(!s||s.picked)return;
-  s.picked=name;
-  if(s.ws.includes(name)){gameSfx("win");arcWin("wh",s.at,WH_XP,"Where is it set? “"+arcTitle(s.id)+"”");}
+  if(!s.first&&!s.ws.includes(name)&&whAim(s,name)){s.first=name;gameSfx("no");questSave();return;}
+  s.picked=name;try{s.many=whMany(s.ws[0]);}catch(e){}
+  if(s.ws.includes(name)){gameSfx("win");arcWin("wh",s.at,s.first?Math.round(WH_XP/2):WH_XP,"Where is it set? “"+arcTitle(s.id)+"”");}
   else{const k=whOff(s),pay=k==null?0:k<=WH_NEAR?WH_CLOSE:k<=2*WH_NEAR?Math.round(WH_CLOSE/2):0;
     gameSfx(pay?"ok":"no");if(pay)arcPay(pay,"Where is it set? Close: “"+arcTitle(s.id)+"”","y:wh:"+s.at);}
   questSave();
@@ -71174,20 +71189,24 @@ function whHtml(){
   const s=arcSlot("wh");
   if(!s||!books.some(b=>b.id===s.id))return `<div class="hint" style="margin:0 0 7px">One of your books with a <b>Set in</b> place, and the world map. Tap the country it's set in: <b>+${WH_XP}</b> if you're right, <b>+${WH_CLOSE}</b> within ${WH_NEAR.toLocaleString()} km.</div>${arcDealBtn("wh")}`;
   const right=new Set(s.ws);
-  const land=WORLD.map(w=>{const cls=!s.picked?"":right.has(w[0])?" right":w[0]===s.picked?" wrong":"";
+  const land=WORLD.map(w=>{const cls=!s.picked?(w[0]===s.first?" wrong":""):right.has(w[0])?" right":(w[0]===s.picked||w[0]===s.first)?" wrong":"";
     return `<path class="land${cls}" d="${w[3]}" data-whc="${esc(w[0])}"><title>${esc(w[0])}</title></path>`;}).join("");
   const b=books.find(x=>x.id===s.id);
   let said="";
   if(s.picked){
     if(right.has(s.picked))said=arcSaid(true,`Right — ${esc(s.picked)}.`+arcXp("x:wh:"+s.at));
     else{const k=whOff(s);said=arcSaid(false,`Not ${esc(s.picked)}${k!=null?` — about ${k.toLocaleString()} km off`:""}.`)+(quests.led&&quests.led["y:wh:"+s.at]?`<div class="hint" style="margin:2px 0 0">Close enough for something.${arcXp("y:wh:"+s.at)}</div>`:"");}
-    said+=`<div class="hint" style="margin:4px 0 0">Set in ${esc(andList(s.places))}.</div>`;
+    said+=`<div class="hint" style="margin:4px 0 0">Set in ${esc(andList(s.places))}.${s.many?` ${s.many===1?"It is the only one of your books":`${s.many.toLocaleString()} of your books are`} set in ${esc(s.ws[0])}.`:""}</div>`;
   }
+  const aim=!s.picked&&s.first?whAim(s,s.first):null;
+  if(aim)said=arcSaid(false,`Not ${esc(s.first)}: it lies to the <b>${aim.way}</b>. One more try, for half.`);
+  const arrow=aim?(()=>{const L=Math.min(60,aim.d*.6),ux=aim.dx/aim.d,uy=aim.dy/aim.d,x2=aim.x+ux*L,y2=aim.y+uy*L,hx=-uy*6,hy=ux*6;
+    return `<g class="wharrow"><line x1="${aim.x.toFixed(1)}" y1="${aim.y.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/><path d="M${(x2+ux*10).toFixed(1)} ${(y2+uy*10).toFixed(1)}L${(x2+hx).toFixed(1)} ${(y2+hy).toFixed(1)}L${(x2-hx).toFixed(1)} ${(y2-hy).toFixed(1)}Z"/></g>`;})():"";
   /* the cover small beside its title, so the map has the screen; 🔍 Closer makes the map three times as wide, in a window you drag about (settings.whZoom, kept) */
   const zin=!!settings.whZoom&&!s.picked;
   return `<div class="whtop">${arcCov(s.id)}<span style="min-width:0"><b class="hlt">${esc(b.title||"Untitled")}</b>${b.author?`<br><span class="hint">${esc(b.author)}</span>`:""}</span></div>
     <div class="whask"><span class="hint gq" style="margin:0">${s.picked?"":zin?"Drag the map to move about, and tap the country.":"Where is it set? Tap the country."}</span>${s.picked?"":`<button type="button" class="btn smallbtn" data-whzoom aria-pressed="${zin}">${zin?"🌍 Whole map":"🔍 Closer"}</button>`}</div>
-    <div class="whmap${zin?" zin":""}" id="whMap"><svg viewBox="0 0 720 360" role="img" aria-label="The world map — tap a country">${land}</svg></div>
+    <div class="whmap${zin?" zin":""}" id="whMap"><svg viewBox="0 0 720 360" role="img" aria-label="The world map — tap a country">${land}${arrow}</svg></div>
     ${said}<div class="hrow2" style="margin-top:8px">${s.picked?arcOpenBtn(s.id)+arcAgainBtn("wh"):arcSkipBtn("wh")}</div>`;
 }
 let WH_AT=null;   /* where the map closer up was scrolled to, kept across a redraw */
