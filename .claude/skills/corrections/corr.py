@@ -389,6 +389,14 @@ class File:
         x = story if story is not None else book
         return self._book("blurb", book, story, {"was": str(x.get("summary") or ""), "to": text.strip(), "why": why, "src": src, "doubt": doubt}, keep=("was",))
 
+    def notes(self, book, text, story=None, why=""):
+        """kind notes (build 2026-12-18.1 on): words added after a book's or story's notes; into empty notes it only fills"""
+        x = story or book
+        was = plain(x.get("notes") if story else x.get("canvasText")) or ""
+        ch = {"kind": "notes", "book": book["id"], "title": (story or book).get("title", ""), "author": book.get("author", ""), "was": was, "to": text, "why": why}
+        if story: ch["story"] = story["id"]
+        self.changes.append(ch); return ch
+
     def pages(self, book, n, story=None, why="", src="", doubt=""):
         """`was` is written when empty too (see _book). doubt: why the row should start unticked
         (build 2026-11-13.10 on), e.g. a count more than 30% from the one there now, where which
