@@ -1599,16 +1599,25 @@ const bugShot = (hue, ring) => {
 SHOTS["set-bug"] = { async at(dev) {
   await goTab("overview"); await wait(400); window.scrollTo(0, 0); await wait(200);
   Object.assign(BUG_DRAFT, { m: "The second row jumps down when I press its heart.", k: "bug", pics: [bugShot(170, true), bugShot(20)], pt: { l: "♥ Favourite", p: "", r: [] }, re: "" });
-  bugBoxOpen(); await wait(600); fabOff();
-  const b = need("#bugBox");
+  bugBoxOpen(); const b = need("#bugBox");
+  /* the screen goes along only with a cloud: one is pretended for the moment it is taken */
+  const ks = [SYNC.on, SYNC.supa, SYNC.user]; Object.assign(SYNC, { on: true, supa: { __stand: true }, user: { id: "guide" } });
+  try { bugScrNew(b, bugCtx()); } finally { [SYNC.on, SYNC.supa, SYNC.user] = ks; }
+  await wait(1600); fabOff();
   return { clip: box(b, dev === "ph" ? 6 : 14), spots: { q: $("#bugQ"), pic: $('[data-bug="pick"]'), point: $('[data-bug="point"]'), mine: $('[data-bug="tab"][data-t="list"]') } };
+} };
+/* 👁 the screen that goes with a report, large */
+SHOTS["set-bugscr"] = { async at(dev) {
+  await goTab("library"); await wait(500); window.scrollTo(0, 0); await wait(300);
+  const scr = bugScreen(bugCtx()); bugScrOpen(scr); await wait(2000); fabOff();
+  return { clip: box(need("#bugScrBig"), dev === "ph" ? 6 : 14), spots: { scr: need("#bugScrBig .hrow2 b") } };
 } };
 SHOTS["set-bugs"] = { async at(dev) {
   await goTab("overview"); await wait(400); window.scrollTo(0, 0); await wait(200);
   const now = Date.now(), dv = dev === "ph" ? "phone" : "computer", row = (id, h, v, m, k, th) => ({ id, t: now - h * 36e5, v, m, k, b: "2026-12-19.51", w: 1, h: 1, fs: 100, after: [], dev: dv, n: th.length, th, up: 1 });
   BUGR.list = [row("gd1", 2, "library", "The second row jumps down when I press its heart.", "bug", [bugShot(170, true), bugShot(20)]), row("gd2", 26, "search", "Could the list remember how I sorted it?", "idea", []), row("gd3", 70, "book", "A pasted cover came out black.", "bug", [bugShot(260)])].filter(r => dev === "pc" || r.id !== "gd2");   /* three don't fit a phone */
   BUGR.ans = { gd2: { st: "seen", t: now, at: 2 }, gd3: { st: "fixed", b: "2026-12-18.4", m: "It was read before it had finished loading. Paste it again and it stays.", t: now, at: 3 } }; BUGR.ready = Promise.resolve();
-  bugBoxOpen("list"); await wait(600); fabOff();
+  BUG_SCR.set("gds", { body: "" }); BUGR.list[0].scr = "gds"; bugBoxOpen("list"); await wait(600); fabOff();
   return { clip: box(need("#bugBox"), dev === "ph" ? 6 : 14), spots: { copy: $('[data-bug="copy"]'), back: $('[data-bug="back"]') } };
 } };
 /* where 🐞 stands: a computer's ⚙ corner, a phone's ⋯ More */
