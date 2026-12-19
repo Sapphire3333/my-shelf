@@ -15,7 +15,7 @@ const SHELL = ["./", "./index.html", "./version.js", "./config.js", "./manifest.
    opening to collect it. Its own cache, so the build-stamped one can be thrown
    away on every update without losing a file that is mid-journey. */
 const SHARE = "my-shelf-share";
-/* The app's own pictures (art/, listed as ART in index.html). Six megabytes
+/* The app's own pictures (art/, listed as ART in index.html). Twenty megabytes
    that hardly ever change, so they are kept in a cache a new build does not
    empty, and answered from it first. Each address carries a fingerprint of
    the file (?v=), so a replaced picture is a new address; the old copy of the
