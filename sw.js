@@ -10,7 +10,7 @@
    gets a fresh cache and the old one is deleted on activate — stale files
    can't outlive the build they belonged to. */
 const CACHE = "my-shelf-" + (new URL(self.location.href).searchParams.get("v") || "v2");
-const SHELL = ["./", "./index.html", "./version.js", "./config.js", "./manifest.json", "./icon.svg", "./icon.png", "./icon-512.png", "./icon-maskable-512.png"];
+const SHELL = ["./index.html", "./version.js", "./config.js", "./manifest.json", "./icon.svg", "./icon.png", "./icon-512.png", "./icon-maskable-512.png"];
 /* Where a shared file waits between the share sheet handing it over and the app
    opening to collect it. Its own cache, so the build-stamped one can be thrown
    away on every update without losing a file that is mid-journey. */
@@ -59,18 +59,84 @@ let shellFromCacheAt = 0;
 // small scripts must all be in the new cache now, or the install fails and the
 // old worker, with its whole cache, carries on until the next try. The icons
 // and the manifest may still fail; nothing breaks without them.
-const MUST = ["./", "./index.html", "./version.js", "./config.js"];
+// The page has two addresses, "./" and "./index.html". Asked for by both it
+// came down twice, nearly four megabytes each time, so it is asked for once
+// and put away under the other address too.
+const MUST = ["./index.html", "./version.js", "./config.js"];
 self.addEventListener("install", e => {
   e.waitUntil(
     caches.open(CACHE)
-      .then(c => Promise.allSettled(SHELL.map(u => c.add(new Request(u, {cache: "reload"})))))
+      .then(c => Promise.allSettled(SHELL.map(u => fileWhole(new URL(u, self.location.href).href, {cache: "reload"}).then(r => c.put(u, r)))))
       .then(rs => {
         if (rs.some((r, i) => r.status === "rejected" && MUST.includes(SHELL[i])))
           throw new Error("the build did not arrive whole");
+        return caches.open(CACHE).then(c => c.match("./index.html").then(r => c.put("./", r)));
       })
       .then(() => self.skipWaiting())
   );
 });
+
+/* ---- THE PAGE IS TAKEN WHOLE OR NOT AT ALL ----
+   fetch() answers as soon as the first line of a file is in, and that used to
+   win the race against the saved copy. The page is nearly four megabytes on
+   the wire after that line. On a line that then stalled or dropped, the app
+   was handed half a page: nothing is drawn until the script at its end has
+   run, so the phone stood on its opening picture for as long as the line was
+   bad, at every try, with a whole copy of the app saved beside it.
+   So a file wins only once all of it is here (fileWhole). One the server says
+   has not changed (its ETag is the saved one's) is read from the saved copy,
+   which cannot stall. Whatever arrives late is still put away, whole, for the
+   next open, and the bar (A NEWER BUILD, in index.html) offers the new build.
+   The road taken goes along as Server-Timing, the one thing about its own
+   file a page can read: Opening the app, in Settings, says it. */
+const ROAD_WAIT = 2500;
+const etagOf = r => String((r && r.headers.get("etag")) || "").replace(/^W\//, "");
+function fileRoad(res, road, t0) {
+  const h = new Headers();
+  ["content-type", "etag", "last-modified"].forEach(k => { const v = res.headers.get(k); if (v) h.set(k, v); });
+  h.set("server-timing", "road;desc=" + road + ";dur=" + (Date.now() - t0));
+  return new Response(res.body, { status: 200, headers: h });
+}
+/* the server's answer once all of it is here: "same" when it is the saved one's
+   (`cached`), else the whole file. A 404, a 500, a lost line and a half-finished
+   file all throw. A download that brings nothing for ROAD_STALL is dropped:
+   left open it held the browser's own lock on that address, and every later
+   ask for the page stood in line behind it, on a good connection too. */
+const ROAD_STALL = 15000;
+async function fileWhole(href, opts, cached) {
+  const ac = new AbortController();
+  let t = 0;
+  const beat = () => { clearTimeout(t); t = setTimeout(() => ac.abort(), ROAD_STALL); };
+  try {
+    beat();
+    const res = await fetch(href, Object.assign({ signal: ac.signal }, opts));
+    if (!res.ok) throw new Error("the server said " + res.status);
+    if (cached && etagOf(res) && etagOf(res) === etagOf(cached)) {
+      if (res.body) res.body.cancel().catch(() => {});
+      return "same";
+    }
+    const parts = [], rd = res.body && res.body.getReader();
+    while (rd) {
+      beat();
+      const { done, value } = await rd.read();
+      if (done) break;
+      parts.push(value);
+    }
+    const h = new Headers(res.headers);
+    ["content-encoding", "content-length", "transfer-encoding"].forEach(k => h.delete(k));
+    return new Response(new Blob(parts), { status: 200, headers: h });
+  } finally { clearTimeout(t); }
+}
+/* the race itself: {res, road}, where road is same, new or saved. `keep` puts a
+   newer file away, and `put` ends when that is done, however late it came. */
+async function fileRace(href, cached, keep, wait) {
+  const t0 = Date.now();
+  const mine = fileWhole(href, { cache: "no-cache", credentials: "same-origin" }, cached).catch(() => null);
+  const put = mine.then(a => a && a !== "same" ? keep(a.clone()) : null).catch(() => {});
+  const won = await Promise.race([mine, new Promise(r => setTimeout(r, wait, null))]);
+  return won === "same" ? { res: cached, road: "same", put, t0 }
+    : won ? { res: won, road: "new", put, t0 } : { res: cached, road: "saved", put, t0 };
+}
 
 self.addEventListener("activate", e => {
   e.waitUntil((async () => {
@@ -347,7 +413,9 @@ self.addEventListener("fetch", e => {
   if (req.cache === "no-store") { e.respondWith(fetch(req)); return; }
   const key = url.origin + url.pathname;
   const shell = /\/(index\.html)?$/.test(url.pathname);
-  e.respondWith((async () => {
+  /* the worker is kept awake until a late file is put away, not only until the page is answered */
+  let done; e.waitUntil(new Promise(r => { done = r; }));
+  const answer = (async () => {
     // ---- THE CODE AND ITS STAMP COME FROM THE SAME PLACE ----
     // Pages tells the browser to keep every file ten minutes, so a plain
     // fetch here could hand back the browser's own old copy for ten minutes
@@ -364,26 +432,27 @@ self.addEventListener("fetch", e => {
       const hit = await caches.match(key);
       if (hit) return hit;
     }
-    const net = fetch(req.url, { cache: "no-cache", credentials: "same-origin" }).then(res => {
-      if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(key, copy)); }
-      return res;
-    });
+    /* not into a cache a newer worker has already thrown away */
+    const keep = copy => caches.has(CACHE).then(y => y && caches.open(CACHE).then(c => c.put(key, copy)));
     const cached = await caches.match(key);
     // The page is the fallback for a PAGE only. Handed back for any file, it
     // arrived as the body of config.js or version.js — HTML read as a script —
     // and the app started with no settings and a build named "dev".
-    if (!cached) return net.catch(async () => (shell || req.mode === "navigate")
+    if (!cached) return fetch(req.url, { cache: "no-cache", credentials: "same-origin" }).then(res => {
+      if (res && res.ok) keep(res.clone()).catch(() => {});
+      return res;
+    }).catch(async () => (shell || req.mode === "navigate")
       ? (await caches.match("./index.html")) || Response.error()
       : Response.error());
     // A 404 or a 500 is an answer, and the race used to accept it as the winner —
     // so a hiccup at the host, or a request landing mid-deploy, showed you an error
     // page while a perfectly good copy of the app sat in the cache unused. Only a
-    // real answer can beat the cache; anything else counts as no answer at all.
-    const winner = await Promise.race([
-      net.then(res => (res && res.ok) ? res : null).catch(() => null),
-      new Promise(r => setTimeout(r, 2500, null))
-    ]);
-    if (shell) shellFromCacheAt = winner ? 0 : Date.now();
-    return winner || cached;
-  })());
+    // real answer can beat the cache, and only once all of it is here.
+    const r = await fileRace(req.url, cached, keep, ROAD_WAIT);
+    done(r.put);
+    if (shell) shellFromCacheAt = r.road === "saved" ? Date.now() : 0;
+    return fileRoad(r.res, r.road, r.t0);
+  })();
+  answer.then(() => done(), () => done());
+  e.respondWith(answer);
 });
