@@ -22815,7 +22815,7 @@ const GUIDE=[
      show:{open:"care",ring:[["[data-nmk]",1]]}},
     {id:"tags",t:"🏷 Tags to tidy",sub:"genres twice, small letters",pics:["care-tags"],
      say:"Tags that only repeat a genre, tags with no capital letter, and genres or tags that may be one word twice.",
-     steps:[["kdup","<b>Tags that repeat a genre</b>: tick the ones the genre already covers. <b>✋ It stays a tag</b> stops it asking about one."],
+     steps:[["kdup","<b>Tags that repeat a genre</b>: tick the ones the genre already covers, then <b>Tidy the ticked ones</b>: a book that lacks the genre is given it, and the tag goes. A tag that names two, like Fantasy Comedy, gives both. <b>✋ It stays a tag</b> stops it asking about one."],
        ["kgo","<b>Tidy the ticked ones</b> takes them off, giving the genre first to any book that hasn't got it. <b>✋ The ones not ticked stay tags</b> rules on the rest at one press."],
        ["cap","<b>Tags with no capital letter</b>: one press gives every one its capital; tap a word first to leave that one as it is.","pc"],
        [null,"<b>Genres</b> and <b>Tags that may be the same twice</b> are offered as pairs: press the one to keep, or <b>Leave them</b>; <b>Leave these</b> leaves every pair on screen."]],
@@ -23771,6 +23771,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-19.54",go:["el:care:#kwDupBox"],guide:["care|tags"],lines:["<b>🏷 A tag that names two genres gives both.</b> In 🧰 Shelf care, <b>Tags that repeat a genre</b> matched a tag like Fantasy Comedy to one genre and left the other out. It finds every genre in the tag now, and Sci-Fi counts as Science Fiction; tidying one, or <b>＋ Both genres too</b>, gives the book each one it lacks."]},
   {v:"2026-12-19.53",go:["tab:library"],guide:["add|mdex"],lines:["<b>✎ Change a MangaDex link, or add more.</b> On a linked book's page, under <b>Where to read it</b>, <b>✎ Change</b> puts another series in its place or takes the link off; you stay on the same chapter number if the new one has it. <b>＋ Another series from MangaDex</b> adds a sequel, a side story or another group's translation, each with its own row and its own place."]},
   {v:"2026-12-19.52",go:["tab:library"],guide:["add|mdex"],lines:["<b>🔎 On MangaDex? is on more pages.</b> A book with no genre yet, or one under Comics or Graphic Novels, now has it beside <b>See it on</b>. It looks the title up and says whether there are English chapters to read here; <b>This is it</b> links the two."]},
   {v:"2026-12-19.51",go:["bug:","bug:list"],guide:["set|wrong"],lines:["<b>🐞 Tell Claude takes pictures.</b> Paste one into the box, or press <b>📎 Add a picture</b>, up to four; <b>✏ Draw</b> circles the spot in red. <b>👆 Point at it</b> lets you tap the thing that's wrong, and the report names it.","<b>🗂 My reports.</b> A second tab in the same box lists everything you've sent, from all your devices, with what came of it: Sent, Seen, Answered or Fixed, and Claude's words under it. <b>Still wrong</b> sends one back, and <b>📋 Copy the open ones</b> makes a numbered list. For the answers to arrive, the door in your Supabase needs its newer file once; My reports says how."]},
@@ -98673,19 +98674,33 @@ function refreshTagDupes(){
     await careAfterTidy(where);
   });
 }
+/* ┌─ A TAG CAN NAME MORE THAN ONE GENRE ────────────────────────────────────┐
+   │ The card took the first genre it met inside a tag and stopped, so        │
+   │ "Fantasy Comedy" was Comedy alone, and tidying it away lost the Fantasy. │
+   │ kwGenresIn gives every genre named in full in a tag, in the tag's own    │
+   │ order ("Sci-Fi" reads as Science Fiction), less one that is only part of │
+   │ another ("Fiction" in "Science Fiction"). With none named in full it is  │
+   │ the first one the letters hold, as before ("Fae" in "Fae/Faerie"). A     │
+   │ book has the genre only when it has them all, and is given each it lacks.│
+   └──────────────────────────────────────────────────────────────────────────┘ */
+function kwGenresIn(k,gs){
+  const low=String(k||"").toLowerCase(),exact=gs.find(g=>g.toLowerCase()===low);if(exact)return {gs:[exact],exact:true};
+  const t=low.replace(/\bsci[- ]?fi\b/g,"science fiction"),word=c=>!!c&&/[\p{L}\p{N}]/u.test(c);
+  const at=g=>{const x=g.toLowerCase();for(let i=t.indexOf(x);i>=0;i=t.indexOf(x,i+1))if(!word(t[i-1])&&!word(t[i+x.length]))return i;return -1;};
+  const full=gs.filter(g=>g.length>=3&&t.includes(g.toLowerCase())&&at(g)>=0),own=full.filter(g=>!full.some(o=>o!==g&&o.length>g.length&&o.toLowerCase().includes(g.toLowerCase())));
+  if(own.length)return {gs:own.sort((a,b)=>at(a)-at(b)),exact:false};
+  const near=gs.find(g=>g.length>=3&&low.includes(g.toLowerCase()));return near?{gs:[near],exact:false}:null;
+}
+const kwGenreSay=gs=>gs.length<2?`genre “${esc(gs[0]||"")}”`:`genres ${gs.slice(0,-1).map(g=>`“${esc(g)}”`).join(", ")} and “${esc(gs[gs.length-1])}”`;
 function refreshKwDupes(){
   const box=q("#kwDupBox");if(!box)return;
   const gs=Object.keys(genres);
   const kws=[...new Set(books.flatMap(allKeywordsOf))];
   const all=[];
   kws.forEach(k=>{
-    const kl=k.toLowerCase();
-    const exact=gs.find(g=>g.toLowerCase()===kl);
-    if(exact){all.push({k,g:exact,exact:true});return;}
     /* three letters is enough — "Fae" ought to catch "Fae/Faerie". Near matches are
        only ever offered, never ticked for you, so a stray one costs nothing. */
-    const near=gs.find(g=>g.length>=3&&kl.includes(g.toLowerCase()));
-    if(near)all.push({k,g:near,exact:false});
+    const m=kwGenresIn(k,gs);if(m)all.push({k,gs:m.gs,exact:m.exact});
   });
   /* the ones you have RULED on — "it stays a tag" — fold away and stop being
      offered, but never silently: they are listed shut, each with a way back.
@@ -98697,12 +98712,13 @@ function refreshKwDupes(){
   const kept=[];{const seen=new Set();
     (settings.kwKeep||[]).forEach(w=>{const k=String(w||""),kl=k.toLowerCase();if(!kl||seen.has(kl))return;seen.add(kl);
       const h=all.find(x=>x.k.toLowerCase()===kl);
-      kept.push({k:h?h.k:k,g:h?h.g:""});});
+      kept.push({k:h?h.k:k,gs:h?h.gs:[]});});
     kept.sort((a,b)=>a.k.localeCompare(b.k));}
   if(!hits.length&&!kept.length){box.innerHTML="";return;}
   const holdersOf=kwHoldersBy();
   hits.forEach(h=>{
-    h.holders=holdersOf(h.k,h.g);
+    h.holders=holdersOf(h.k,h.gs[0]);
+    h.gs.slice(1).forEach(g=>holdersOf(h.k,g).forEach((x,i)=>{h.holders[i].has=h.holders[i].has&&x.has;}));
     /* Books on one side, stories inside collections on the other, because only
        one of them can be acted on. See the write below for why. */
     h.bks=h.holders.filter(x=>!x.en);
@@ -98721,15 +98737,15 @@ function refreshKwDupes(){
               :`<div class="when" style="font-size:13px">${esc(h.k)}</div>`}
         <div class="meta">${tick
           ?`on ${plu(h.bks.length,"book")} · ${h.miss
-            ?`<b>${h.miss}</b> of them ${h.miss===1?"hasn't":"haven't"} got the genre yet`
-            :"all of them already have the genre"}`
+            ?`<b>${h.miss}</b> of them ${h.miss===1?"hasn't":"haven't"} got ${h.gs.length===1?"the genre":h.gs.length===2?"both genres":"all the genres"} yet`
+            :`all of them already have ${h.gs.length===1?"the genre":h.gs.length===2?"both genres":"all the genres"}`}`
           :`on ${plu(h.sts.length,"story")} inside ${h.sts.length===1?"a collection":"collections"}`
-          } · ${h.exact?"the same as":"looks like"} your genre “${esc(h.g)}”</div>
+          } · ${h.exact?"the same as":"looks like"} your ${kwGenreSay(h.gs)}</div>
         ${tick&&h.sts.length?`<div class="meta">${plu(h.sts.length,"story")} inside ${h.sts.length===1?"a collection has":"collections have"} this word too — left alone.</div>`:""}
         <button class="kwwhy" data-kwwhich="${i}" title="See them, and open any of them">▸ which ${
           (tick?h.bks.length:h.sts.length)===1?(tick?"book":"story"):plu(tick?h.holders.length:h.sts.length,tick?"book":"story")}?</button>
         ${tick?`<div class="hrow2" style="gap:6px;margin-top:5px">
-          ${h.miss?`<button class="btn smallbtn" data-kboth="${i}" title="Give “${esc(h.g)}” to the ${plu(h.miss,"book")} missing it. The word stays everywhere, and stops being offered here.">＋ Genre too — the tag stays</button>`:""}
+          ${h.miss?`<button class="btn smallbtn" data-kboth="${i}" title="Give ${esc(h.gs.map(g=>"“"+g+"”").join(" and "))} to the ${plu(h.miss,"book")} missing ${h.gs.length===1?"it":"any of them"}. The word stays everywhere, and stops being offered here.">＋ ${h.gs.length===1?"Genre":h.gs.length===2?"Both genres":"All the genres"} too — the tag stays</button>`:""}
           <button class="btn smallbtn" data-kkeep="${i}" title="This word earns its keep as a tag. Nothing changes on any book; it moves to the kept list below and stops being offered.">✋ It stays a tag</button>
         </div>`:""}
         <div class="kwwho" data-kwwho="${i}" hidden></div>
@@ -98755,7 +98771,7 @@ function refreshKwDupes(){
         <div class="hint" style="margin:6px 0 8px">Ruled on, so no longer offered here, and put on as tags without asking when a fill-in finds them. This choice travels to your other device too.</div>
         ${kept.map(h=>`<div class="snap" style="padding:6px 10px">
           <div style="flex:1;min-width:0"><span class="when" style="font-size:13px">${esc(h.k)}</span>
-            ${h.g?`<span class="meta" style="display:inline"> · beside your genre “${esc(h.g)}”</span>`:""}</div>
+            ${h.gs.length?`<span class="meta" style="display:inline"> · beside your ${kwGenreSay(h.gs)}</span>`:""}</div>
           <button class="btn smallbtn" data-kunkeep="${esc(h.k)}">↩ Offer it again</button>
         </div>`).join("")}
       </div></div>`:""}
@@ -98816,7 +98832,7 @@ function refreshKwDupes(){
       const bk=books.find(y=>y.id===x.id);if(!bk)continue;
       if(!was.has(bk.id))was.set(bk.id,JSON.parse(JSON.stringify(bk)));
       bk.genres=bk.genres||[];
-      if(!bk.genres.includes(h.g))bk.genres.push(h.g);
+      h.gs.forEach(g=>{if(!bk.genres.includes(g))bk.genres.push(g);});
       touchBook(bk,true);
       bk.touched=true;
       try{await dbPut("books",bk);}
@@ -98839,7 +98855,7 @@ function refreshKwDupes(){
     if(!who.dataset.done){
       who.innerHTML=list.map(x=>`<div class="kwbk">
         <span class="t">${esc(x.title)||"Untitled"}${x.in?` <span class="meta" style="display:inline">· in ${esc(x.in)}</span>`:""}</span>
-        <span class="kwtag ${x.en?"story":(x.has?"has":"lacks")}">${x.en?"left alone":(x.has?"has the genre":"no genre")}</span>
+        <span class="kwtag ${x.en?"story":(x.has?"has":"lacks")}">${x.en?"left alone":h.gs.length===1?(x.has?"has the genre":"no genre"):(x.has?"has them all":"not all of them")}</span>
         <button class="btn smallbtn" data-kwopen="${esc(x.id)}" data-kwen="${esc(x.en)}">Open</button>
       </div>`).join("");
       who.dataset.done="1";
@@ -98878,7 +98894,7 @@ function refreshKwDupes(){
         const b=books.find(y=>y.id===x.id);if(!b)continue;
         take(b);
         b.genres=b.genres||[];
-        if(!b.genres.includes(h.g))b.genres.push(h.g);
+        h.gs.forEach(g=>{if(!b.genres.includes(g))b.genres.push(g);});
       }
     }
     /* then the words, off the books' own lists only — a story's list is not ours
