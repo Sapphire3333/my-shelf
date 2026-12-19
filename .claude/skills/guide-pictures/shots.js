@@ -2819,6 +2819,15 @@ SHOTS["lib-fics"] = { async at(dev) {
   const els = [$("#kindChip"), tab, deck, ...(dev === "ph" ? [$(".rtitle", rows[0]), a, $(".ficline", rows[0])] : rows)];
   return libMain(dev, els, { tab, deck, heart: a });
 } };
+/* 👍 Good: the two pills, the button for many, and a fic marked */
+SHOTS["lib-good"] = { async at(dev) {
+  ficSeed(); delete settings.goodOldDone; const fics = books.filter(b => kindOf(b) === "fanfic"); fics.forEach((b, i) => { b.created = GOOD_FROM - 864e5 * (i + 1); });
+  await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "none"; statusFilter = "all"; renderLibrary(); await wait(400);
+  const first = books.find(b => b.id === need(".row").dataset.open); first.good = "2026-12-19"; renderLibrary(); await wait(600); window.scrollTo(0, 0); fabOff();
+  const bar = need(".goodbar"), rows = $$(".row").filter(r => $(".ficab.gd", r)).slice(0, dev === "ph" ? 1 : 2), t = need(".ficab.gd", rows[0]);
+  await place(bar, dev === "ph" ? 20 : 30);
+  return { clip: box(dev === "ph" ? [bar, $(".rtitle", rows[0]), t] : [bar, ...rows], dev === "ph" ? 6 : 14), spots: { thumb: t, good: need('[data-goodsf="good"]'), not: need('[data-goodsf="nogood"]'), all: need("[data-goodall]") } };
+} };
 SHOTS["lib-deck"] = { async at(dev) {
   ficSeed(); await goTab("library"); await wait(300); setKindTab("fanfic"); await wait(500); fabOff();
   ficDeckOpen(); await wait(500);
