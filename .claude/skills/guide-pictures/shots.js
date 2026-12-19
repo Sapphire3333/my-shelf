@@ -939,7 +939,10 @@ const planSeed = async () => {
   await goTo("arc:flr"); await wait(900); document.querySelectorAll(".golight").forEach(e => e.classList.remove("golight"));
 };
 SHOTS["ch-plan"] = { async at(dev) {
-  await planSeed(); await place(need(".flrrules"), 60);
+  await planSeed();
+  /* a phone has no room for the story, and its tab bar stood over the tools */
+  if (dev === "ph") { need(".lsq .flrprem").style.display = "none"; const t = $(".tabs"); if (t) t.style.visibility = "hidden"; fabOff(); }
+  await place(need(".flrrules"), 60);
   const r = need(".flrrules").getBoundingClientRect(), b = need(".lsq .flrboard").getBoundingClientRect();
   return { clip: box({ x: b.left, y: r.top, w: b.width, h: need(".lsqtools").getBoundingClientRect().bottom - r.top }, dev === "ph" ? 6 : 12), spots: { rules: need('[data-flrrules="line"]'), board: need(".lsq .flrgrid"), tools: need('[data-lsqtool="note"]') } };
 } };
