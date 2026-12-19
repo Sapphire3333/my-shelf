@@ -2525,11 +2525,11 @@ SHOTS["ai-cover"] = { async at(dev) {
 } };
 /* 🤖 the four tabs over the AI stories, Being written open, and the fandoms' circles under them */
 SHOTS["ai-top"] = { async at(dev) {
-  aiSeed(); const day = n => new Date(Date.now() - n * 864e5).toISOString(), mk = (id, title, fd, n, ago, x) => books.push(Object.assign(blankBook(id), { title, kind: "ai", fandoms: [fd], status: "reading", pages: "90", chapters: Array.from({ length: n }, (_, i) => ({ id: id + i, title: "Chapter " + (i + 1), text: "The lamp was lit.", words: 900, at: day(ago + (n - 1 - i)) })), created: Date.now() - (n + ago) * 864e5 }, x || {}));
+  aiSeed(); const day = n => new Date(Date.now() - n * 864e5).toISOString(), mk = (id, title, fd, n, ago, x) => books.push(Object.assign(blankBook(id), { title, kind: "ai", fandoms: [fd], status: "reading", pages: "90", chapters: Array.from({ length: n }, (_, i) => ({ id: id + i, title: "Chapter " + (i + 1), text: "The lamp was lit.", words: 900, at: day(ago + (n - 1 - i)) })), prompts: Array.from({ length: n }, (_, i) => ({ id: id + "p" + i, text: "Next: the weir in flood." })), created: Date.now() - (n + ago) * 864e5 }, x || {}));
   mk("guide-at1", "The Weir Keeper's Second Winter", "The Salt Court", 14, 0); mk("guide-at2", "Nine Lanterns, One Boat", "Glasshouse Nine", 6, 1); mk("guide-at3", "A Cartographer of Small Rooms", "Starfall", 31, 3, { favorite: true });
   settings.aiTab = "now"; await goTab("library"); await wait(300); libKindOpen = true; settings.kindGroup = Object.assign({}, settings.kindGroup || {}, { ai: "fandom" }); setKindTab("ai"); groupBy = "fandom"; settings.gavPicsBy = { fandom: true }; renderLibrary(); await wait(700); fabOff();
   const t = need("#aiTop"), gv = need(".gavatars"), first = need(".aicard", t); await place(t, dev === "ph" ? 70 : 60); const g = k => need('[data-aitab="' + k + '"]', t);
-  return { clip: box([t, gv], dev === "ph" ? 8 : 14), spots: { now: g("now"), chat: need("[data-nchat]", first), fav: g("fav"), hist: g("hist"), pin: g("pin"), circ: $$(".gavatar", gv)[0] } };
+  return { clip: box([t, gv], dev === "ph" ? 8 : 14), spots: { now: g("now"), chat: need("[data-prside]", first), fav: g("fav"), hist: g("hist"), pin: g("pin"), circ: $$(".gavatar", gv)[0] } };
 } };
 /* the 🤖 AI stories tab of the Library: the Show: row with ❝ Paste a quote at its end, over the stories */
 SHOTS["ai-aitab"] = { async at(dev) {
