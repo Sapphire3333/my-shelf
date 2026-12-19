@@ -3356,6 +3356,13 @@ SHOTS["ch-cbkset"] = { async at(dev) {
   return { clip: gameBox([hard.parentElement, find, write], dev, { top: 4 }), spots: { hard, find, write } };
 } };
 
+/* 🚗 a drive of five legs, two of them pencilled */
+SHOTS["ch-gwy"] = { async at(dev) {
+  gcSeed(); settings.gwySize = 5; diced(() => gwyDeal()); const s = arcSlot("gwy"), st = gwySteps(s); s.tr = s.way.slice(0, st[1].to + 1); questSave();
+  await gameAt("gwy"); const map = need("#gwyMap"), say = need(".gwyrad"), ans = need(".gwyans"), hint = need("[data-gwyhint]"); await place(dev === "ph" ? map : say, dev === "ph" ? 4 : 30); const end = s.tr[s.tr.length - 1];
+  const c = need('[data-gwyc="' + end + '"]').getBoundingClientRect(), z = need(".gwyst"), half = c.width * .3;
+  return { clip: gameBox(dev === "ph" ? [map, say] : [map, say, ans, hint], dev, { top: 4 }), spots: { star: z, say: $$(".gwysay li")[2], corner: { x: c.x + c.width / 2 - half, y: c.y + c.height / 2 - half, w: half * 2, h: half * 2 }, ans, hint } };
+} };
 /* 🏷 four covers, two of them priced by hand */
 SHOTS["ch-ptg"] = { async at(dev) {
   gcSeed(); settings.ptgSize = 4; diced(() => ptgDeal()); const s = arcSlot("ptg"), ids = ["The Lantern Keeper", "Salt and Meridian", "The Orchard Cipher", "Paper Moons"].map(idOf); s.ids = ids; const a = s.L[s.ord[0]].a, b = s.L[s.ord[1]].a; s.w = { [a]: s.p[a], [b]: s.p[b] }; questSave();
