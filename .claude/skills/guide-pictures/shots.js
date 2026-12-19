@@ -3356,6 +3356,13 @@ SHOTS["ch-cbkset"] = { async at(dev) {
   return { clip: gameBox([hard.parentElement, find, write], dev, { top: 4 }), spots: { hard, find, write } };
 } };
 
+/* 🏷 four covers, two of them priced by hand */
+SHOTS["ch-ptg"] = { async at(dev) {
+  gcSeed(); settings.ptgSize = 4; diced(() => ptgDeal()); const s = arcSlot("ptg"), ids = ["The Lantern Keeper", "Salt and Meridian", "The Orchard Cipher", "Paper Moons"].map(idOf); s.ids = ids; const a = s.L[s.ord[0]].a, b = s.L[s.ord[1]].a; s.w = { [a]: s.p[a], [b]: s.p[b] }; questSave();
+  await gameAt("ptg"); const ls = need(".ptgls"), foot = need("[data-ptghint]"); await place(ls, 40); const li = $$(".ptgl"), mi = s.L.findIndex(x => x.s.length === 1);
+  return { clip: gameBox([ls, need(".ptgans"), foot], dev, { top: 4 }), spots: { money: li[mi], line: li[mi === 1 ? 2 : 1], tag: $$(".ptgtag")[1], total: need("#ptgTot"), hint: foot } };
+} };
+
 /* the cover puzzles: 🔲 a board half filled, 🀄 a heap, 👀 a pair of pictures, 🎨 the palette */
 const boardOf = async (k, sel, dev, top) => { const b = need(sel), t = top ? need(top) : b; await place(t, 20); return b; };
 SHOTS["ch-nono"] = { async at(dev) {
