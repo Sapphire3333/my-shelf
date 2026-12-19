@@ -2308,7 +2308,7 @@ SHOTS["mu-twice"] = { async at(dev) {
   const c = need(".mdups");
   await place(c, dev === "ph" ? 10 : 30);
   const rows = $$(".mdup", c);
-  return { clip: box(c, dev === "ph" ? 6 : 14), spots: { twice: $('[data-music="dupopen"]', c), undo: $('[data-mp="binundo"]', c), size: $("small", rows[0]), play: $('[data-music="play"]', rows[0]), bin: $('[data-music="bin"]', rows[0]) } };
+  return { clip: box(c, dev === "ph" ? 6 : 14), spots: { twice: $('[data-music="dupopen"]', c), undo: $('[data-mp="binundo"]', c), size: $("small", rows[0]), play: $('[data-music="play"]', rows[0]), ren: $('[data-music="renone"]', rows[0]), bin: $('[data-music="bin"]', rows[0]) } };
 } };
 
 /* ---- 🤖 AI stories: the stories written with Claude, every word invented ----
