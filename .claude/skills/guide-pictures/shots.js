@@ -667,7 +667,7 @@ const longBook = (id) => { const b = books.find(x => x.id === id);
   return b; };
 /* 🎲 Play: a fold on a computer, a tab of its own on a phone */
 /* the round buttons that float at a phone's lower right stood on the words of these pictures */
-const fabOff = () => { for (const k of ["#fab", "#lampFab"]) { const f = $(k); if (f) f.style.visibility = "hidden"; } };
+const fabOff = () => { for (const k of ["#fab", "#lampFab", "#fabBug"]) { const f = $(k); if (f) f.style.visibility = "hidden"; } };
 const playAt = async (id, dev) => {
   fabOff();
   settings.playOpen = true;
@@ -1348,7 +1348,7 @@ SHOTS["rd-pznum"] = { async at(dev) {
   rdPdfPut("guide-b3", new Blob(["%PDF-1.4 a stand-in"], { type: "application/pdf" }));
   await openReader("guide-b3"); await until(() => rdState && rdState.pdf && $("#rdText .rdsheet canvas"), 8000); await wait(500);
   pdfGoPage(rdState, 5); await until(() => rdState.pdf.els[5].querySelector(".rdsheet canvas"), 6000); await wait(600);
-  const s = await pzOn(); await bpzDo(s, "ans"); await until(() => $("[data-bpznum]"), 6000); await wait(200); await bpzDo(s, "sol"); await wait(500);
+  const s = await pzOn(); await bpzDo(s, "ans"); await until(() => $("[data-bpznum]"), 6000); await wait(200); await bpzDo(s, "sol"); await wait(500); fabOff();
   const bar = need("#rdBpzBar"), bx = need(".bpzsolbox"), sh = need('.rdpg[data-p="5"] .rdsheet canvas');
   const b1 = bar.getBoundingClientRect(), o = sh.getBoundingClientRect();
   const clip = dev === "ph" ? box([bar, sh], 6) : box({ x: b1.left, y: o.top, w: b1.width, h: b1.bottom - o.top }, 0);
@@ -1363,9 +1363,53 @@ SHOTS["rd-pzname"] = { async at(dev) {
   try { rdLoad = async () => html; } catch (e) {}
   await openReader("guide-b3"); await until(() => rdState && $("#rdText h2"), 8000); await wait(600);
   const s = rdState; if (s.mode !== "scroll") { need("#rdMode").click(); await wait(500); }
-  bpzToggle(s); await wait(400); bpzTxGo(s, bpzTx(s)[6].q); await wait(600); await bpzDo(s, "ans"); await bpzDo(s, "sol"); await wait(400);
+  bpzToggle(s); await wait(400); bpzTxGo(s, bpzTx(s)[6].q); await wait(600); await bpzDo(s, "ans"); await bpzDo(s, "sol"); await wait(400); fabOff();
   const bar = need("#rdBpzBar"), bx = need(".bpzsolbox"), v = rdView().getBoundingClientRect(), b1 = bar.getBoundingClientRect();
   return { clip: box({ x: b1.left, y: v.top, w: b1.width, h: b1.bottom - v.top }, 0), spots: { name: need("[data-bpztx]", bar), sol: need('[data-bpzdo="sol"]', bar), page: need('[data-bpzdo="solgo"]', bar), ans: bx } };
+} };
+
+/* the same book told in two cases, with a puzzle of scraps and one of two drawings: invented, as all of it is */
+const CASES_T = [["The Mill at Low Water", ["The Tin Lantern", "A Torn Bill", "The Two Tracings", "The End of It"]], ["The Night Ferry", ["The Salt Scales", "Four Bridges", "The Bell Rope", "The End of It"]]];
+const pzDrawn = (w, h, f) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); f(g); return c; };
+const pzPlate = g => { const C = 150; g.fillStyle = "#dfe7e4"; g.strokeStyle = "#1f4f4a"; g.lineWidth = 5; g.beginPath(); g.arc(C, C, 140, 0, 7); g.fill(); g.stroke(); g.lineWidth = 3; [112, 70].forEach(r => { g.beginPath(); g.arc(C, C, r, 0, 7); g.stroke(); });
+  for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; g.beginPath(); g.ellipse(C + 91 * Math.cos(a), C + 91 * Math.sin(a), 15, 7, a, 0, 7); g.fillStyle = i % 2 ? "#c2603f" : "#2f6f8f"; g.fill(); }
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.beginPath(); g.moveTo(C, C); g.lineTo(C + 62 * Math.cos(a), C + 62 * Math.sin(a)); g.stroke(); } };
+const pzScraps = () => { const P = pzDrawn(300, 300, pzPlate), cut = [0, .9, 1.9, 2.8, 4, 5.2, 6.283], at = [[10, 20, .5], [250, 0, -.7], [470, 60, 1.2], [60, 260, 2.2], [290, 270, -1.6], [500, 290, .2]];
+  return pzDrawn(800, 600, g => at.forEach(([x, y, r], i) => { const a0 = cut[i], a1 = cut[i + 1], m = (a0 + a1) / 2; g.save(); g.translate(x + 130, y + 130); g.rotate(r); g.translate(-72 * Math.cos(m), -72 * Math.sin(m)); g.beginPath(); g.moveTo(6 * Math.cos(m), 6 * Math.sin(m)); g.arc(0, 0, 143, a0 + .02, a1 - .02); g.closePath(); g.clip(); g.drawImage(P, -150, -150); g.restore(); })); };
+const pzTrace = l => pzDrawn(420, 420, g => { g.strokeStyle = "#222"; g.lineWidth = 5; g.strokeRect(14, 14, 392, 392); g.lineWidth = 2; g.strokeStyle = "#999"; for (let i = 1; i < 7; i++) { g.beginPath(); g.moveTo(14 + i * 56, 14); g.lineTo(14 + i * 56, 406); g.moveTo(14, 14 + i * 56); g.lineTo(406, 14 + i * 56); g.stroke(); } g.strokeStyle = "#222"; g.lineWidth = 26; g.lineCap = "round"; l.forEach(([a, b, c, d]) => { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke(); }); });
+const casesHtml = () => { let no = 8; const im = c => '<p><img src="' + c.toDataURL() + '" alt=""></p>';
+  return CASES_T.map(([c, l]) => "<div class='rdch'><h2>" + c + "</h2><p>The river had dropped three feet in the night, and what it left on the stones was nobody's idea of a fine morning.</p>" + l.map(t => "<h3>" + t + "</h3><p>" + (t === "The End of It" ? "So that was who it was, and everyone at the mill said afterwards that they had known." : "It lay where the miller's boy had found it. Nobody had touched it since, or so each of them said in turn.") + "</p>" + (t === "A Torn Bill" ? im(pzDrawn(300, 300, pzPlate)) + im(pzScraps()) : t === "The Two Tracings" ? im(pzTrace([[126, 70, 126, 210], [294, 210, 294, 350]])) + im(pzTrace([[126, 210, 294, 210], [294, 70, 294, 210]])) : "") + (t === "The End of It" ? "" : "<h4>" + ({ "The Tin Lantern": "Who lit it last?", "A Torn Bill": "How many leaves ring the plate?", "The Two Tracings": "Which number do they make?" }[t] || "What was it worth?") + "</h4>")).join("") + "</div>").join("")
+    + "<div class='rdch'><h2>Solutions</h2>" + CASES_T.map(([c, l]) => "<h3>" + c + "</h3>" + l.map(t => "<h4>" + (no += 2) + ": " + t + "</h4><p>It was so, and no other way would do.</p>").join("")).join("") + "</div>"; };
+/* the book open with 🧩 and 🔑 on, its key made, at puzzle i */
+const casesAt = async (dev, i) => {
+  signedIn(); const b = books.find(x => x.id === "guide-b3"); b.readFile = { name: "the-mill-at-low-water.epub", size: 640000 }; const html = casesHtml(); try { rdLoad = async () => html; } catch (e) {}
+  const led = quests.led = quests.led || {}; Object.keys(led).filter(k => /^pz.?:guide-b3/.test(k)).forEach(k => delete led[k]);
+  b.bpzKey = { v: 1, at: 1, k: { 1: { t: "word", a: "the ferryman", f: [] }, 2: { t: "number", a: "16", f: [], h: ["Start from the edge and count one quarter of it.", "The leaves are evenly spaced all the way round.", "A quarter of the plate has four."] }, 3: { t: "number", a: "4", f: [], h: ["Lay them over each other in your mind.", "Their frames are the same.", "Two strokes come from each."] }, 5: { t: "word", a: "x", f: [] } },
+    c: { 1: { l: [{ n: "Ada Quince", w: "runs the mill, and slept through it" }, { n: "Ned Varga", w: "mends the wheel; was seen on the bank" }, { n: "The ferryman", w: "says the river was too high to cross" }, { n: "Old Mrs Pell", w: "buys her flour on Thursdays" }], m: { 0: 1, 2: 2 } } } };
+  await openReader("guide-b3"); await until(() => rdState && $("#rdText h3"), 8000); await wait(600); const s = rdState; if (s.mode !== "scroll") { need("#rdMode").click(); await wait(500); }
+  await Promise.all($$("#rdText img").map(m => m.decode().catch(() => {}))); bpzToggle(s); await wait(300); if (!bpzOf(s).txOn) await bpzDo(s, "ans"); bpzTxGo(s, bpzTx(s)[i].q); await wait(500); fabOff(); await pzPin(s, i); return s; };
+/* puzzle i in the strip, whichever heading the view has come to rest on */
+const pzPin = async (s, i) => { for (let k = 0; k < 2; k++) { bpzOf(s).txPick = { here: bpzTxHere(s), i }; bpzBar(s, true); await wait(200); } };
+const fullClip = () => { const v = rdView().getBoundingClientRect(), b = need("#rdBpzBar").getBoundingClientRect(); return box({ x: b.left, y: v.top, w: b.width, h: b.bottom - v.top }, 0); };
+SHOTS["rd-pzans"] = { async at(dev) {
+  const s = await casesAt(dev, 1); questMark("pz:guide-b3:1"); bpzOf(s).hintAt = { 2: 1 }; bpzOf(s).keyTyped = { 2: "12" }; await pzPin(s, 1); const bar = need("#rdBpzBar");
+  return { clip: fullClip(), spots: { type: need("[data-bpzk]", bar), hint: need('[data-bpzdo="khint"]', bar), said: need(".bpzhints", bar) } };
+} };
+SHOTS["rd-pzcase"] = { async at(dev) {
+  const s = await casesAt(dev, 1); questMark("pz:guide-b3:1"); questMark("pz:guide-b3:3"); await pzPin(s, 1); bpzFileOpen(s, 0); await wait(400); if (dev === "ph") { need(".bpzfile").scrollTop = 250; await wait(200); } const bx = need(".bpzfile"), rows = $$(".bpzrows li", bx), end = rows[rows.length - 1];
+  const qz = need(".bpzqz", bx).getBoundingClientRect(), b = need("#rdBpzBar").getBoundingClientRect(), v = bx.getBoundingClientRect(), x = dev === "ph" ? v.left : Math.max(v.left, qz.left - 40), w = dev === "ph" ? v.width : Math.min(v.width, qz.width + 80);
+  return { clip: box({ x, y: v.top, w, h: (dev === "ph" ? b.bottom : Math.min(v.bottom, qz.bottom + 12)) - v.top }, 0), spots: { file: vis($('[data-bpzdo="file"]')), rows: rows[1], wait: end, cast: $$(".bpzper", bx)[0] } };
+} };
+const tableClip = dev => { const b = need(".bptbox").getBoundingClientRect(), t = need(".bpttools").getBoundingClientRect(); return box(dev === "ph" ? b : { x: t.left - 150, y: b.top, w: t.width + 300, h: b.height }, 0); };
+SHOTS["rd-pzlay"] = { async at(dev) {
+  const s = await casesAt(dev, 2); await bpzDo(s, "table"); await wait(400); bptDo(s, "over"); await wait(400); const t = bpzOf(s).tab; t.T.x = 34; t.T.y = 26; t.T.r = 4; bptDraw(s); await wait(300);
+  return { clip: tableClip(dev), spots: { pics: $$("[data-bptpic]")[1], turn: need('[data-bpt="turn"]'), over: need('[data-bpt="over"]'), see: need('[data-bptsl="f"]') } };
+} };
+SHOTS["rd-pzcut"] = { async at(dev) {
+  const s = await casesAt(dev, 1); await bpzDo(s, "table"); await wait(300); bptPick(s, 1); await bptCut(s); await wait(500); bptPose(s); const t = bpzOf(s).tab, c = t.c, g = c.wh[0]; if (!c) throw new Error("no pieces");
+  const put = (i, r, dx, dy) => { const p = c.L[i]; p.r = r; p.x = g[0] + dx; p.y = g[1] + dy; }; put(0, -28, 50, 34); c.sel = 1; c.L[1].r = 40; c.L[1].z = 9; bptPickPiece(s); await wait(200);
+  const st = need(".bptstage").getBoundingClientRect(), w = Math.min(st.width, Math.max(need(".bpttools").getBoundingClientRect().width, c.w * t.k) + 60), bb = need(".bptbox").getBoundingClientRect();
+  return { clip: dev === "ph" ? tableClip(dev) : box({ x: st.left + (st.width - w) / 2, y: bb.top, w, h: bb.height }, 0), spots: { piece: c.L[1].cv, whole: need('[data-bpt="uncut"]') } };
 } };
 
 /* ---- ❝ a quote to its page, 💬 Ask the book, the Contents' foot: on the stand-in text ---- */
@@ -3302,6 +3346,14 @@ SHOTS["ch-cbk"] = { async at(dev) {
   const torn = ev.find(e => /torn/.test(e.textContent)), top = dev === "ph" ? $$(".cbklbl")[1] : v; await place(top, dev === "ph" ? 12 : 4);
   const p = need(".gpanel").getBoundingClientRect(), t = top.getBoundingClientRect(), z = torn.getBoundingClientRect();
   return { clip: gameBox({ x: p.left, y: t.top, w: p.width, h: z.bottom - t.top }, dev, { top: 4 }), spots: { book: vis($('[data-cbkview="book"]')), turn: ev[0], torn } };
+} };
+
+/* the casebook before a case is written: the book found by its name, and a harder case */
+SHOTS["ch-cbkset"] = { async at(dev) {
+  signedIn(); gcSeed(); CBK_VIEW = "case"; const id = idOf("The Lantern Keeper"); cbkBook = {}; cbkFind = "lan"; settings.cbkBig = true;
+  arcPut("cbk", { stage: "pick", big: true, world: { id, title: "The Lantern Keeper" }, who: CASE.sus.concat([{ nm: "Ida Marsh" }]).map(p => ({ nm: p.nm })), over: false, won: false, at: 5 });
+  await gameAt("cbk"); const hard = need('[data-cbkbig="1"]'), find = need("#cbkFind"), write = need("[data-cbkwrite]"); await place(hard.parentElement, 12);
+  return { clip: gameBox([hard.parentElement, find, write], dev, { top: 4 }), spots: { hard, find, write } };
 } };
 
 /* the cover puzzles: 🔲 a board half filled, 🀄 a heap, 👀 a pair of pictures, 🎨 the palette */

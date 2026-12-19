@@ -22,7 +22,7 @@ The devices are the two the app is measured at: the computer at 2144 px with
 text at 135% (it lays out for 1588), and the phone at 412 px with text at
 132%, taken at twice the pixels so the phone's picture stays sharp.
 """
-import argparse, base64, hashlib, json, os, sys, time
+import argparse, base64, hashlib, json, os, socket, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -35,6 +35,13 @@ DEVICES = {
 }
 QUALITY = 84
 MARK = "const GUIDE_PICS="
+
+
+def free_port():
+    """A port nobody holds: two runs at once (a screen each, with --dry) given one port share one page."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def shoot(c, base, shots_js, name, dev):
@@ -95,7 +102,7 @@ def main():
     with open(os.path.join(HERE, "shots.js"), encoding="utf-8") as f:
         shots_js = f.read()
     devs = [d for d in a.dev.split(",") if d]
-    c = Chrome(a.chrome)
+    c = Chrome(a.chrome, port=free_port())
     pics = {}
     try:
         c.call("Page.enable"); c.call("Runtime.enable"); c.call("Network.enable")
