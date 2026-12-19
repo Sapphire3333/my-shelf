@@ -3356,6 +3356,17 @@ SHOTS["ch-cbkset"] = { async at(dev) {
   return { clip: gameBox([hard.parentElement, find, write], dev, { top: 4 }), spots: { hard, find, write } };
 } };
 
+/* 📁 a case in four puzzles: a word in and the napkin open, then the four who say one thing each */
+const c4At = k => { gcSeed(); peopleSeed(); settings.c4Size = 1; let s = null; const was = Math.random; for (let i = 0; i < 400; i++) { Math.random = seededRnd(20261219 + i); s = c4Deal(); if (s && s.st[0].k === "ptg" && s.st[1].k === k) break; } Math.random = was; C4_SEL = -1; s.st[0].done = 1; return s; };
+SHOTS["ch-c4"] = { async at(dev) {
+  const s = c4At("nap"); s.cur = 1; questSave(); await gameAt("c4"); const facts = need(".c4facts"), step = need(".c4step"); await place(facts, dev === "ph" ? 4 : 30);
+  const ph = dev === "ph", spots = { gap: need(".c4row.on .c4gap"), ask: need(".c4ask"), fin: need(".c4row.fin") };
+  return { clip: gameBox([facts, ph ? need(".c4ask") : step], dev, { top: 4 }), spots: ph ? spots : Object.assign(spots, { opts: need(".c4opts"), hint: need("[data-c4hint]") }) };
+} };
+SHOTS["ch-c4end"] = { async at(dev) {
+  const s = c4At("nap"); s.st.forEach(x => { x.done = 1; }); s.cur = 3; questSave(); await gameAt("c4"); const ph = dev === "ph", facts = need(".c4facts"), who = need(".lcqs"); await place(ph ? need(".c4work .c4ask") : facts, ph ? 4 : 30);
+  return { clip: gameBox(ph ? [need(".c4work .c4ask"), $$(".lcqc")[2]] : [facts, who], dev, { top: 4 }), spots: { liar: need("[data-c4acc]") } };
+} };
 /* 🚗 a drive of five legs, two of them pencilled */
 SHOTS["ch-gwy"] = { async at(dev) {
   gcSeed(); settings.gwySize = 5; diced(() => gwyDeal()); const s = arcSlot("gwy"), st = gwySteps(s); s.tr = s.way.slice(0, st[1].to + 1); questSave();
