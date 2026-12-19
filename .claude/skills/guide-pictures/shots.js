@@ -1588,11 +1588,28 @@ SHOTS["set-diary"] = { async at(dev) {
   return { clip: box([db, on, hint], dev === "ph" ? 6 : 14), spots: { diary: $$("div", db)[0], note, on } };
 } };
 /* 🐞 Tell Claude, open */
+/* a small invented screen, with or without a red circle on it */
+const bugShot = (hue, ring) => {
+  const c = document.createElement("canvas"); c.width = 240; c.height = 320; const x = c.getContext("2d");
+  x.fillStyle = "#e7eef5"; x.fillRect(0, 0, 240, 320); x.fillStyle = "#fff"; x.fillRect(16, 16, 208, 288); x.fillStyle = "#57534e"; x.fillRect(30, 32, 110, 14);
+  for (let i = 0; i < 4; i++) { x.fillStyle = `hsl(${hue + i * 70} 45% 45%)`; x.fillRect(30, 64 + i * 58, 32, 44); x.fillStyle = "#a8a29e"; x.fillRect(74, 72 + i * 58, 120 - i * 14, 10); x.fillStyle = "#d6d3d1"; x.fillRect(74, 92 + i * 58, 70, 8); }
+  if (ring) { x.strokeStyle = "#e11d48"; x.lineWidth = 6; x.beginPath(); x.ellipse(118, 144, 98, 34, -.05, 0, 7); x.stroke(); }
+  return c.toDataURL("image/jpeg", .85);
+};
 SHOTS["set-bug"] = { async at(dev) {
   await goTab("overview"); await wait(400); window.scrollTo(0, 0); await wait(200);
-  bugBoxOpen(); await wait(500); fabOff();
+  Object.assign(BUG_DRAFT, { m: "The second row jumps down when I press its heart.", k: "bug", pics: [bugShot(170, true), bugShot(20)], pt: { l: "♥ Favourite", p: "", r: [] }, re: "" });
+  bugBoxOpen(); await wait(600); fabOff();
   const b = need("#bugBox");
-  return { clip: box(b, dev === "ph" ? 6 : 14), spots: { q: $("#bugQ"), keep: $("#bugKeep"), close: $("#bugX") } };
+  return { clip: box(b, dev === "ph" ? 6 : 14), spots: { q: $("#bugQ"), pic: $('[data-bug="pick"]'), point: $('[data-bug="point"]'), mine: $('[data-bug="tab"][data-t="list"]') } };
+} };
+SHOTS["set-bugs"] = { async at(dev) {
+  await goTab("overview"); await wait(400); window.scrollTo(0, 0); await wait(200);
+  const now = Date.now(), dv = dev === "ph" ? "phone" : "computer", row = (id, h, v, m, k, th) => ({ id, t: now - h * 36e5, v, m, k, b: "2026-12-19.51", w: 1, h: 1, fs: 100, after: [], dev: dv, n: th.length, th, up: 1 });
+  BUGR.list = [row("gd1", 2, "library", "The second row jumps down when I press its heart.", "bug", [bugShot(170, true), bugShot(20)]), row("gd2", 26, "search", "Could the list remember how I sorted it?", "idea", []), row("gd3", 70, "book", "A pasted cover came out black.", "bug", [bugShot(260)])].filter(r => dev === "pc" || r.id !== "gd2");   /* three don't fit a phone */
+  BUGR.ans = { gd2: { st: "seen", t: now, at: 2 }, gd3: { st: "fixed", b: "2026-12-18.4", m: "It was read before it had finished loading. Paste it again and it stays.", t: now, at: 3 } }; BUGR.ready = Promise.resolve();
+  bugBoxOpen("list"); await wait(600); fabOff();
+  return { clip: box(need("#bugBox"), dev === "ph" ? 6 : 14), spots: { copy: $('[data-bug="copy"]'), back: $('[data-bug="back"]') } };
 } };
 /* where 🐞 stands: a computer's ⚙ corner, a phone's ⋯ More */
 SHOTS["set-bugbtn"] = { async at(dev) {

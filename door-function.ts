@@ -3,7 +3,8 @@
 // so a Claude chat on your computer can read the shelf as the cloud holds it now, and
 // the app's diary pages, without waiting for tomorrow's backup in Drive; and so the
 // 📚 button at claude.ai, AO3 or fanfiction.net can leave a chat or a fic in your cloud
-// for whichever copy of My Shelf next syncs. Nothing else can be written through it.
+// for whichever copy of My Shelf next syncs; and Claude can leave an answer to a 🐞 report.
+// Nothing else can be written through it.
 //
 // To set it up (once), from ⚙ Settings → 🔑 Keys and services → 🚪 A door for Claude,
 // which shows these steps with the text to copy:
@@ -40,6 +41,11 @@
 //   ?ask=meta[&key=name]            the shared lists' names and stamps, or one list
 //   ?ask=diary[&days=n][&device=d]  the app's diary pages, the newest n days of each
 //                                   device (n ≤ 14): faults, slow presses, 🐞 notes
+//   ?ask=reports                    the 🐞 reports and the answers to them, whole, newest first
+//                                   (a report's large pictures: ?ask=meta&key=screen:bugpic-<id>-<n>)
+//   POST ?ask=answer                with the door's key: {id, st, b, m}, kept as the row
+//                                   bugans:<id>. st is seen, fixed or answer; b the build it
+//                                   was fixed in; m a line to read. It can touch no other row.
 //   POST ?ask=give                  with the button's key: the body, one chat or fic as
 //                                   the button packs it ({id, here, chat, …}, at most
 //                                   GIVE_MAX characters), is kept in the meta table as
@@ -54,7 +60,7 @@
 //
 // No npm packages: fetch and WebCrypto only, like the app's other functions.
 
-const FN_VERSION = 5;
+const FN_VERSION = 6;
 const BOOKS_MAX = 2000;
 const DAYS_MAX = 14;
 const GIVE_MAX = 3e6;
@@ -348,13 +354,34 @@ async function mcp(req, q) {
   return new Response(JSON.stringify(Array.isArray(body) ? out : out[0]), { status: 200, headers: H });
 }
 
+// an answer to a 🐞 report: one row of its own beside the report, so nothing the reader wrote can be changed here
+const ANSWER_STATES = ["seen", "fixed", "answer"];
+async function answer(req, user) {
+  const text = await req.text();
+  if (text.length > 20000) return say(413, { error: "too long for an answer" });
+  let o = null;
+  try { o = JSON.parse(text); } catch (_e) { return say(400, { error: "the body isn't JSON" }); }
+  const id = String(o && o.id || ""), st = String(o && o.st || "");
+  if (!/^[a-z0-9]{4,40}$/.test(id)) return say(400, { error: "no report id" });
+  if (!ANSWER_STATES.includes(st)) return say(400, { error: "st is one of " + ANSWER_STATES.join(", ") });
+  const value = { st, b: String(o.b || "").slice(0, 40), m: String(o.m || "").slice(0, 2000), t: Date.now() };
+  await db("meta?on_conflict=user_id,key", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: { user_id: user, key: "bugans:" + id, value } });
+  return say(200, { ok: true, version: FN_VERSION, key: "bugans:" + id });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const url = new URL(req.url), q = url.searchParams, ask = q.get("ask") || "count";
   if (/\/mcp\/?$/.test(url.pathname)) { try { return await mcp(req, q); } catch (e) { return say(500, { error: String(e && e.message || e) }); } }
   try {
     if (req.method === "POST") {
-      if (ask !== "give") return say(405, { error: "a POST is only ?ask=give, from the 📚 button" });
+      if (ask === "answer") {
+        const who = await whoseKey(String(req.headers.get("x-door-key") || "").trim());
+        if (!who) return say(401, { error: "no door opens with that key" });
+        return await answer(req, who);
+      }
+      if (ask !== "give") return say(405, { error: "a POST is ?ask=give, from the 📚 button, or ?ask=answer" });
       const user = await whoseKey(String(req.headers.get("x-door-give-key") || "").trim(), "give_hash");
       if (!user) return say(401, { error: "no door takes that key: make the button's key again in My Shelf (⚙ Settings → 🔑 Keys and services) and paste it into the button" });
       return await give(req, user);
@@ -385,6 +412,10 @@ Deno.serve(async (req) => {
       if (!key) return say(200, { ok: true, now: Date.now(), meta: (await db("meta?" + uid + "&select=key,at&order=key.asc")).rows || [] });
       const { rows } = await db("meta?" + uid + "&key=eq." + encodeURIComponent(key) + "&select=key,at,value");
       return rows && rows[0] ? say(200, { ok: true, ...rows[0] }) : say(404, { error: "no list by that name" });
+    }
+    if (ask === "reports") {
+      const { rows } = await db("meta?" + uid + "&or=(key.like.bug:*,key.like.bugans:*)&select=key,at,value&order=at.desc&limit=600");
+      return say(200, { ok: true, now: Date.now(), rows: rows || [] });
     }
     if (ask === "diary") {
       const days = num(q.get("days"), 3, 1, DAYS_MAX), only = q.get("device") || "", root = user + "/diary";
