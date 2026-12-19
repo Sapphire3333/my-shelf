@@ -23455,6 +23455,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-19.17",go:["el:challenges:.qguess"],guide:["chal|play"],lines:["<b>🎴 Guess the book: a round of five, word by word, and days in a row.</b> <b>A round of five</b> deals five clues in a row, 15 XP more for all five. <b>Word by word</b> starts the clue with its first few words and adds more at a press; the sooner you name the book, the more it pays, up to 12 more. And the card and the game's tile count your days in a row with a right answer, and the longest run so far."]},
   {v:"2026-12-19.16",go:["arc:bj"],guide:["chal|play"],lines:["<b>🎤 Book Jeopardy: a Daily Double, and the Final.</b> One clue on the board hides the Daily Double: you wager before you see it. When the board is done comes Final Jeopardy: one last clue, its category told first, and you wager anything from nothing to your whole score. Your best board is kept, on the game's tile too, and the stories inside your collections play now."]},
   {v:"2026-12-19.15",go:["arc:sf"],guide:["chal|play"],lines:["<b>🎭 Spot the fake: match the three, two fakes, and the ones you'd read.</b> Once you've found the fake, put each real blurb on its own book, 3 XP for each. <b>Two in five</b> hides two made-up blurbs among five, for 20 XP. And each made-up book has a title now: <b>⭐ I'd read that</b> keeps it on a small list of books that don't exist, under the game."]},
   {v:"2026-12-19.14",go:["arc:em"],guide:["chal|play"],lines:["<b>🙂 Emoji plot: one emoji at a time, and a round of five.</b> The five come one by one now, and the fewer you needed the better it pays: 24 XP off the first, 12 off all five. <b>A round of five</b> asks Claude once for five books and plays them in a row. The stories inside your collections with a blurb of their own play too."]},
@@ -62903,6 +62904,9 @@ function wireQuestCards(m){
    const gd=q("#qgDraw",m);if(gd)gd.onclick=()=>{
      if(!guessDraw())alert("Not enough to play with yet — this needs four books on the shelf and at least one of them carrying a quote or a blurb long enough to be a clue.");
      renderChallenges();};
+   qa(".qguess [data-runset]",m).forEach(b=>b.onclick=()=>{settings.guessRun=b.dataset.runset.split(":")[1]==="1";saveSettings();renderChallenges();});
+   qa("[data-gdrip]",m).forEach(b=>b.onclick=()=>{settings.guessDrip=!!b.dataset.gdrip;saveSettings();renderChallenges();});
+   qa("[data-gmore]",m).forEach(b=>b.onclick=()=>{const g=quests.guess;if(guessMore(g)){g.w++;try{gameSfx("tap");}catch(e){}questSave();}renderChallenges();});
    const gs=q("#qgSkip",m);if(gs)gs.onclick=()=>{closeSlot("guess");questSave();renderChallenges();};
    qa("[data-qgo2]",m).forEach(b=>b.onclick=()=>{guessPick(b.dataset.qgo2);renderChallenges();});
    /* 💡 / ✂ on any game that takes a hint — see HINTS, AND WHAT THEY COST */
@@ -66809,7 +66813,7 @@ function guessPool(lv){
         const mid=guessMiddle(en.summary);
         if(!mid)return;
         const t=guessScrub(mid,storyProxy(c,en));
-        if(guessSeen(t)>=90)out.push({k:"middle",id:c.id+"|"+en.id,from:c.id,text:t.slice(0,430)});
+        if(guessSeen(t)>=90)out.push({k:"middle",id:c.id+"|"+en.id,from:c.id,text:clueCut(t,430)});
       });
     });
     return out;
@@ -66822,7 +66826,7 @@ function guessPool(lv){
         ...Object.values((b.aspects)||{}).flat()]
         .map(x=>String(x||"").trim()).filter(x=>x.length>40);
       mine.forEach(m=>{const t=guessScrub(m,b);
-        if(guessSeen(t)>=55)out.push({k:"mine",id:b.id,text:t.slice(0,400)});});
+        if(guessSeen(t)>=55)out.push({k:"mine",id:b.id,text:clueCut(t,400)});});
     });
     return out;
   }
@@ -66830,17 +66834,41 @@ function guessPool(lv){
     /* a book set apart is never the question: a verse names its own chapter */
     if(isColl(b)||b.apart||!String(b.title||"").trim()||!gameBook(b))return;
     (b.quotes||[]).forEach(q=>{const t=guessScrub(q,b);
-      if(guessSeen(t)>=60)out.push({k:"quote",id:b.id,text:t.slice(0,400)});});
+      if(guessSeen(t)>=60)out.push({k:"quote",id:b.id,text:clueCut(t,400)});});
     const s=guessScrub(b.summary,b);
-    if(guessSeen(s)>=90)out.push({k:"blurb",id:b.id,text:s.slice(0,420)});
+    if(guessSeen(s)>=90)out.push({k:"blurb",id:b.id,text:clueCut(s,420)});
   });
   return out;
 }
 const shuffled=a=>{const x=a.slice();
   for(let i=x.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=x[i];x[i]=x[j];x[j]=t;}
   return x;};
+/* ---- FIVE IN A ROW, WORD BY WORD, AND DAYS IN A ROW ----
+   settings.guessRun plays a round of five through runFrom, runEnd and runSay, the slot
+   being quests.guess. settings.guessDrip shows the clue a few words at a time: guessSteps
+   says how many at each press (six, then a fifth, two fifths and two thirds of it, then
+   all, fewer for a short one), g.w is the step it is at, and GUESS_DRIP is paid on top of
+   the level for naming it early. guessDays reads the days with a right answer off the
+   ledger, so it knows them from before it was made and needs no joining: the run up to
+   today or yesterday, and the longest. */
+const GUESS_DRIP=[12,9,6,3,0];
+const guessWords=t=>String(t||"").match(/\S+\s*/g)||[];
+const guessSteps=t=>{const n=guessWords(t).length;return [...new Set([6,n*.2,n*.4,n*.66].map(x=>Math.max(6,Math.round(x))).filter(x=>x<n*.9))].sort((a,b)=>a-b).concat(n);};
+const guessMore=g=>g&&g.w!=null&&!g.picked&&g.w<guessSteps(g.text).length-1;
+/* the words pay by how many presses were left: all of them in view pays nothing more */
+const guessEarly=g=>{if(!g||g.w==null)return 0;const left=guessSteps(g.text).length-1-g.w;return left<=0?0:GUESS_DRIP[Math.max(0,GUESS_DRIP.length-1-left)];};
+const guessPays=g=>hintPay((GUESS_PAY[g.lv||1]||GUESS_XP)+guessEarly(g),g);
+function guessDays(){
+  const led=(quests&&quests.led)||{},days=new Set();for(const k in led)if(k[0]==="q"&&k[1]===":"&&led[k])days.add(shelfDayOf(led[k][1]||0));
+  const l=[...days].sort();let best=0,run=0,was="";
+  const next=d=>dayPlus(d,1);
+  l.forEach(d=>{run=was&&next(was)===d?run+1:1;was=d;best=Math.max(best,run);});
+  const today=questToday();return {now:was===today||(was&&next(was)===today)?run:0,best,today:was===today};
+}
+const guessDaysSay=()=>{const d=guessDays();return d.best<2&&!d.now?"":`${nnW(d.now,"day")} in a row${d.best>d.now?` · longest ${d.best}`:""}`;};
 function guessDraw(lv){
   lv=lv||guessLv();
+  const run=runFrom("guess",quests.guess,!!(quests.guess&&quests.guess.picked));
   const pool=guessPool(lv);
   if(!pool.length)return null;
   /* no book asked about in the last ten deals, while another can be — see
@@ -66861,7 +66889,7 @@ function guessDraw(lv){
     if(field.length<4)return null;
     decoys=shuffled(field.filter(b=>b.id!==c.id)).slice(0,3).map(b=>b.id);
   }
-  quests.guess={k:c.k,lv,id:c.id,text:c.text,opts:shuffled([c.id,...decoys]),picked:"",at:Date.now()};
+  quests.guess=Object.assign({k:c.k,lv,id:c.id,text:c.text,opts:shuffled([c.id,...decoys]),picked:"",at:Date.now()},settings.guessDrip===true?{w:0}:{},run?{run}:{});
   freshNote("guess",[c.id]);
   if(c.k==="riddle")guessRiddleAsk(quests.guess);
   questSave();return quests.guess;
@@ -66901,8 +66929,9 @@ function guessPick(id){
   if(id===g.id){
     bumpGame("guess");
     const r=guessRowOf(g.id);
-    gameAward(hintPay(GUESS_PAY[g.lv||1]||GUESS_XP,g),"Guessed it: “"+((r&&r.b.title)||"Untitled")+"”","q:"+(g.at||0));
+    gameAward(guessPays(g),"Guessed it: “"+((r&&r.b.title)||"Untitled")+"”","q:"+(g.at||0));
   }
+  runEnd("guess",g,id===g.id);
   questSave();
 }
 /* ═══ A SLIVER OF COVER ═══════════════════════════════════════════════════
@@ -68242,13 +68271,14 @@ function promptCellHtml(){
 }
 /* Guess the book's card, drawn into its game's panel — see THE GAMES, AS TILES */
 function guessCardHtml(){
-  return `<div class="pills" style="margin:0 0 7px"><span class="lbl">How hard:</span>${guessLevels().map(([n,l])=>{
+  const g0=quests.guess,on=g0&&g0.opts&&!g0.picked&&guessRowOf(g0.id),says=guessDaysSay();
+  return (on?"":runPills("guess","One at a time")+`<div class="pills" style="margin:0 0 7px"><span class="lbl">The clue:</span><button type="button" class="pill ${settings.guessDrip===true?"":"on"}" data-gdrip="">All of it</button><button type="button" class="pill ${settings.guessDrip===true?"on":""}" data-gdrip="1">Word by word · up to +${GUESS_DRIP[0]}</button></div>`)+`<div class="pills" style="margin:0 0 7px"><span class="lbl">How hard:</span>${guessLevels().map(([n,l])=>{
       const has=guessPool(n).length>0;
       return `<button class="pill ${guessLv()===n?"on":""}" data-glv="${n}" ${has?"":"disabled"} title="${
         n===1?"A kept line or a blurb, four covers off the whole shelf"
         :n===2?(has?"Two or three sentences from the middle of a blurb, and all four options out of one collection":"No collection of seven or more with blurbs inside it yet")
         :n===4?(has?"Claude writes a riddle about one of your books, with no name in it · about a cent":"No book with a blurb of its own yet")
-        :(has?"From what you wrote yourself — your notes, your likes and dislikes, the words that stood out":"Nothing written in your own words is long enough yet")}">${l} · +${GUESS_PAY[n]}</button>`;}).join("")}</div>
+        :(has?"From what you wrote yourself — your notes, your likes and dislikes, the words that stood out":"Nothing written in your own words is long enough yet")}">${l} · +${GUESS_PAY[n]}</button>`;}).join("")}</div>${says?`<div class="hint" style="margin:0 0 6px">🔥 ${says}</div>`:""}
     ${(()=>{
       const g=quests.guess,row=g&&g.opts?guessRowOf(g.id):null;
       if(!g||!g.opts||!row)
@@ -68264,7 +68294,8 @@ function guessCardHtml(){
         :g.k==="mine"?"Your own words about a book. Which one were you talking about?"
         :"A blurb, with the book scrubbed out of it. Which one?";
       return `<div class="hint gq" style="margin:0 0 5px">${said}</div>
-        <div class="qgclue"${g.k==="riddle"?' style="white-space:pre-line"':""}>${esc(g.text)}</div>
+        <div class="qgclue"${g.k==="riddle"?' style="white-space:pre-line"':""}>${esc(g.w==null||g.picked?g.text:guessWords(g.text).slice(0,guessSteps(g.text)[g.w]).join("").trim())}${guessMore(g)?" …":""}</div>
+        ${g.w!=null&&!g.picked?`<div class="hint" style="margin:0 0 8px;text-align:center">Worth <b>+${guessPays(g)} XP</b> now${guessMore(g)?`. <button type="button" class="btn smallbtn" data-gmore style="margin-left:6px">＋ More words · ${guessPays(Object.assign({},g,{w:g.w+1}))}</button>`:": that's the whole clue."}</div>`:""}${g.run&&!g.picked?runSay("guess",g):""}
         <div class="qgrid4">${g.opts.map(id=>{
           const r=guessRowOf(id),b=(r&&r.b)||{id,title:"(gone)"};
           const cls=!g.picked?(hintGone(g,id)?" gone":""):(id===g.id?" right":(id===g.picked?" wrong":""));
@@ -68276,11 +68307,11 @@ function guessCardHtml(){
             <span style="min-width:0"><b style="overflow-wrap:anywhere">${esc(b.title||"Untitled")}</b>${b.author?`<br><span class="hint">${esc(b.author)}</span>`:""}</span>
           </button>`;}).join("")}</div>
         ${g.picked?`<div class="hint" style="margin:8px 0 0">${right
-            ?`<b style="color:var(--ok-ink)">Right — ${gamePaidSay(hintPay(GUESS_PAY[lv]||GUESS_XP,g),"q:"+(g.at||0))}.</b>`
-            :`<b style="color:#b3263a">Not that one.</b> It was <b>${esc(row.b.title||"Untitled")}</b>.`}</div>
+            ?`<b style="color:var(--ok-ink)">Right — ${gamePaidSay(guessPays(g),"q:"+(g.at||0))}.</b>`
+            :`<b style="color:#b3263a">Not that one.</b> It was <b>${esc(row.b.title||"Untitled")}</b>.`}</div>${runSay("guess",g)}
           <div class="hrow2" style="margin-top:7px">
             ${arcOpenBtn(g.id)}
-            <button class="btn" id="qgDraw">🎴 Another</button></div>`
+            <button class="btn${g.run&&g.run.i<RUN_N?" pri":""}" id="qgDraw">${g.run?(g.run.i<RUN_N?`Next · ${g.run.i+1} of ${RUN_N}`:"A new round of five"):"🎴 Another"}</button></div>`
         :`<div class="hrow2" style="margin-top:7px">${hintBtn("guess")}<button class="btn" id="qgSkip" title="No penalty — nothing is counted either way">Skip this one</button></div>`}`;
     })()}`;
 }
@@ -70273,7 +70304,7 @@ const HL_RUN=12,HL_WIN=5,HL_EACH=3,HL_BONUS=10,HL_SAME=3,HL_SAME_P=.15;
    │ repeat the number before it; = Same is then the right call, paying      │
    │ HL_SAME more, and Higher or Lower on it ends the run as a wrong call.   │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const GAME_BEST={bj:()=>quests&&quests.bjBest?"Best board "+quests.bjBest.toLocaleString():"",shv:()=>{const b=shvBestSay(shvSize());return b?"Best "+b+" · "+shvSize()+" series":"";},lc:()=>gclkTile("lc",String(lcSize()),lcSize()+" people"),cvt:()=>gclkTile("cvt",cvtSizeOf(),(CVT_SIZES.find(x=>x[0]===cvtSizeOf())||["",""])[1]),nono:()=>{const z=nonoSizeOf();return gclkTile("nono",String(z[0])+(nonoBareOn()?"b":""),z[0]+" × "+z[1]+(nonoBareOn()?", Harder":""));},nsd:()=>{const L=NS_LEVELS.find(x=>x[0]===settings.nsLevel)||NS_LEVELS[0];return gclkTile("nsd",L[0],L[1]);},gs:()=>{const n=+settings.gsSize||4;return gclkTile("gs",String(n),n+" × "+n);},wi:()=>gclkTile("wi",(wiModeOf()==="ships"?"s":"w")+wiSizeOf(),wiSizeOf()+(wiModeOf()==="ships"?" pairs":" worlds")),ws:()=>gclkTile("ws",wsSizeOf(),WS_SIZES[wsSizeOf()].say),link:()=>gclkTile("link",String(linkSize()),linkSize()+" pairs"),hl:()=>{const B=(settings&&settings.hlBest)||{},n=Math.max(0,...Object.values(B).map(x=>+x||0));return n?"Best run "+n:"";}};
+const GAME_BEST={guess:()=>guessDaysSay(),bj:()=>quests&&quests.bjBest?"Best board "+quests.bjBest.toLocaleString():"",shv:()=>{const b=shvBestSay(shvSize());return b?"Best "+b+" · "+shvSize()+" series":"";},lc:()=>gclkTile("lc",String(lcSize()),lcSize()+" people"),cvt:()=>gclkTile("cvt",cvtSizeOf(),(CVT_SIZES.find(x=>x[0]===cvtSizeOf())||["",""])[1]),nono:()=>{const z=nonoSizeOf();return gclkTile("nono",String(z[0])+(nonoBareOn()?"b":""),z[0]+" × "+z[1]+(nonoBareOn()?", Harder":""));},nsd:()=>{const L=NS_LEVELS.find(x=>x[0]===settings.nsLevel)||NS_LEVELS[0];return gclkTile("nsd",L[0],L[1]);},gs:()=>{const n=+settings.gsSize||4;return gclkTile("gs",String(n),n+" × "+n);},wi:()=>gclkTile("wi",(wiModeOf()==="ships"?"s":"w")+wiSizeOf(),wiSizeOf()+(wiModeOf()==="ships"?" pairs":" worlds")),ws:()=>gclkTile("ws",wsSizeOf(),WS_SIZES[wsSizeOf()].say),link:()=>gclkTile("link",String(linkSize()),linkSize()+" pairs"),hl:()=>{const B=(settings&&settings.hlBest)||{},n=Math.max(0,...Object.values(B).map(x=>+x||0));return n?"Best run "+n:"";}};
 function hlBestKeep(s){const B=Object.assign({},settings.hlBest||{});if((B[s.m]||0)>=s.streak)return false;B[s.m]=s.streak;settings.hlBest=B;saveSettings();s.best=true;return true;}
 const hlMeasure=()=>{const m=settings&&settings.hlMeasure;return HL_MEASURES[m]?m:"rating";};
 function hlPool(m){const f=HL_MEASURES[m];return arcBooks().filter(b=>f.val(b)!=null);}
