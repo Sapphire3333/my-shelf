@@ -50,7 +50,19 @@ and search the map before searching the file.
 - No push notification but the evening nudge; no home-screen widget or
   icon shortcuts.
 - AO3 is never fetched by the app; its works arrive through the reader's own
-  browser (the bookmarklet) or a CSV.
+  browser (the bookmarklet) or a CSV. The bookmarklet reads the page it is
+  pressed on; the one thing it asks AO3 for is the reader's own Bookmarks list,
+  page after page at a slow pace, when they start it (EVERY PAGE OF THE
+  BOOKMARKS, BY ITSELF). The bookmarklet reads the page it is
+  pressed on; the one thing it asks AO3 for is the reader's own Bookmarks list,
+  page after page at a slow pace, when they start it (EVERY PAGE OF THE
+  BOOKMARKS, BY ITSELF). The bookmarklet reads the page it is
+  pressed on; the one thing it asks AO3 for is the reader's own Bookmarks list,
+  page after page at a slow pace, when they start it (EVERY PAGE OF THE
+  BOOKMARKS, BY ITSELF). The bookmarklet reads the page it is
+  pressed on; the one thing it asks AO3 for is the reader's own Bookmarks list,
+  page after page at a slow pace, when they start it (EVERY PAGE OF THE
+  BOOKMARKS, BY ITSELF).
 - A game is won from what the screen shows. It never asks to recall one book
   out of a shelf of thousands.
 
