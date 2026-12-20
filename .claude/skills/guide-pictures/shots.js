@@ -2135,9 +2135,11 @@ SHOTS["today-bench"] = { async at(dev) {
   drvNewSumSave(drvNewList()); settings.todayTab = dev === "ph" ? "reading" : "bench";
   await goTab("overview"); await wait(1500); fabOff();
   try { localStorage.removeItem(DRV_NEW_SUM); } catch (e) {}
+  { const fd = $('details[data-tdfold="attn"]'); if (fd) { fd.open = true; await wait(200); } }   /* on a phone it is a fold under 📖 Reading */
   const bar = need(".todaytabs"), look = need("#secAttn"), bench = dev === "ph" ? null : need('[data-ttabpane="bench"]');
-  await place(bar, 16);
-  return { clip: box([bar, look, bench].filter(Boolean), dev === "ph" ? 6 : 14),
+  const lf = dev === "ph" ? $('details[data-tdfold="attn"]') : null;   /* a phone: the fold itself */
+  await place(lf || bar, 16);
+  return { clip: box(lf ? [lf] : [bar, look, bench].filter(Boolean), dev === "ph" ? 6 : 14),
     spots: { bench: $('[data-ttab="bench"]', bar) || $('[data-ttab="reading"]', bar), look, now: bench && $(".benchline", bench), pile: bench && $(".benchpiles", bench), back: bench && $(".benchback", bench) } };
 } };
 /* one card of Today's 📖 Reading tab, at the page's width */
