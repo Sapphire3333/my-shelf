@@ -2140,7 +2140,7 @@ SHOTS["today-bench"] = { async at(dev) {
   const lf = dev === "ph" ? $('details[data-tdfold="attn"]') : null;   /* a phone: the fold itself */
   await place(lf || bar, 16);
   return { clip: box(lf ? [lf] : [bar, look, bench].filter(Boolean), dev === "ph" ? 6 : 14),
-    spots: { bench: $('[data-ttab="bench"]', bar) || $('[data-ttab="reading"]', bar), look, now: bench && $(".benchline", bench), pile: bench && $(".benchpiles", bench), back: bench && $(".benchback", bench) } };
+    spots: { bench: lf ? $("summary", lf) : ($('[data-ttab="bench"]', bar) || $('[data-ttab="reading"]', bar)), look, now: bench && $(".benchline", bench), pile: bench && $(".benchpiles", bench), back: bench && $(".benchback", bench) } };
 } };
 /* one card of Today's 📖 Reading tab, at the page's width */
 const todayCard = async (dev, sel, spots) => {
