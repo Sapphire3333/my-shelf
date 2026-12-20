@@ -926,7 +926,7 @@ SHOTS["ch-game"] = { async at(dev) {
   chGameOpen(chTiles()[0].k); await wait(900);
   if (!$(".gphead")) { need(".gtile[data-chgame]").click(); await wait(900); }
   const head = need(".gphead"); await place(head, 20);
-  return { clip: box(need(".gphead"), dev === "ph" ? 6 : 14), spots: { hide: need("[data-gamehide]"), snd: $("#gSnd"), back: need("#gBack") } };
+  return { clip: box(need(".gphead"), dev === "ph" ? 6 : 14), spots: { hide: dev === "ph" ? need("#gMore") : need("[data-gamehide]"), snd: dev === "ph" ? need("#gXp") : $("#gSnd"), back: need("#gBack") } };
 } };
 
 /* 🗺 The floor plan, one per row and column: a case dealt off a fixed seed, two people placed and a third in hand;
@@ -3454,8 +3454,8 @@ SHOTS["ch-ws"] = { async at(dev) {
   const id = idOf("The Orchard Cipher"), b = diced(() => wsBuild([...W, "SALT"].map(w => ({ w, id, from: from[w] || "The Orchard Cipher" })), Z.n, z === "s")); if (b.placed.length !== W.length + 1) throw new Error("only " + b.placed.length + " words laid");
   const sec = b.placed.find(p => p.w === "SALT"), words = W.map(w => b.placed.find(p => p.w === w));
   arcPut("ws", { n: Z.n, z, grid: b.grid, words, found: ["LANTERN", "HARBOUR", "ORCHARD", "WINTER"], over: false, won: false, at: 5, name: "The Hollow Fen Mysteries", icon: "📚", hinted: ["COMPASS"], secret: { w: "SALT", cells: sec.cells, id, from: "Salt and Meridian", clue: "a word of “Salt and Meridian”, 4 letters, from S to T" }, sec: false });
-  await gameAt("ws", 900); const wrap = need(".wswrap"), pills = need("[data-wssize]").closest(".pills"), foot = need("[data-wshint]"); if (dev === "ph") need(".wsboard").style.cssText += "width:195px;flex:0 0 195px;margin:0 36px"; await place(pills, 20);
-  return { clip: gameBox([pills, wrap, foot], dev), spots: { size: need("[data-wssize].on"), ring: $$(".wsring")[0], list: $$(".wswords .got")[0], secret: $$(".wswords > .hint").slice(-1)[0], hint: foot } };
+  await gameAt("ws", 900); const fo = $("details.gopts:not([open])"), wrap = need(".wswrap"), pills = fo ? fo :  need("[data-wssize]").closest(".pills"), foot = need("[data-wshint]"); if (dev === "ph") need(".wsboard").style.cssText += "width:195px;flex:0 0 195px;margin:0 36px"; await place(pills, 20);
+  return { clip: gameBox([pills, wrap, foot], dev), spots: { size: fo ? need("summary", fo) : need("[data-wssize].on"), ring: $$(".wsring")[0], list: $$(".wswords .got")[0], secret: $$(".wswords > .hint").slice(-1)[0], hint: foot } };
 } };
 
 /* 📚 Sort the shelves, a book lifted; 🥊 the knockout's first match */
