@@ -1599,12 +1599,12 @@ const bugShot = (hue, ring) => {
 SHOTS["set-bug"] = { async at(dev) {
   await goTab("overview"); await wait(400); window.scrollTo(0, 0); await wait(200);
   Object.assign(BUG_DRAFT, { m: "The second row jumps down when I press its heart.", k: "bug", pics: [bugShot(170, true), bugShot(20)], pt: { l: "♥ Favourite", p: "", r: [] }, re: "" });
-  bugBoxOpen(); const b = need("#bugBox");
   /* the screen goes along only with a cloud: one is pretended for the moment it is taken */
   const ks = [SYNC.on, SYNC.supa, SYNC.user]; Object.assign(SYNC, { on: true, supa: { __stand: true }, user: { id: "guide" } });
-  try { bugScrNew(b, bugCtx()); } finally { [SYNC.on, SYNC.supa, SYNC.user] = ks; }
+  try { bugBoxOpen(); } finally { [SYNC.on, SYNC.supa, SYNC.user] = ks; }
+  const b = need("#bugBox");
   await wait(1600); fabOff();
-  return { clip: box(b, dev === "ph" ? 6 : 14), spots: { q: $("#bugQ"), pic: $('[data-bug="pick"]'), point: $('[data-bug="point"]'), mine: $('[data-bug="tab"][data-t="list"]') } };
+  return { clip: box(b, dev === "ph" ? 6 : 14), spots: { q: $("#bugQ"), pic: $('[data-bug="pick"]'), point: $('[data-bug="circle"]'), mine: $('[data-bug="tab"][data-t="list"]') } };
 } };
 /* 👁 the screen that goes with a report, large */
 SHOTS["set-bugscr"] = { async at(dev) {
