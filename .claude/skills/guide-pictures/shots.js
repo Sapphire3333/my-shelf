@@ -3595,6 +3595,18 @@ SHOTS["ch-lastcard"] = { async at(dev) {
   const t = need(".crd"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { pile: need(".crdpile .crdcard.big"), fit: need(".crdcard.on"), draw: need(".crddraw"), opps: need(".crdopps") } };
 } };
+/* 🐟 The pond: you at 260 pages, three to eat and two to keep away from */
+SHOTS["ch-pond"] = { async at(dev) {
+  const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.pages = [120, 640, 180, 420, 90, 760, 230, 310][i % 8] + (i >> 3) * 17; });
+  diced(() => pondDeal()); await gameAt("pond");
+  const cv = need("#pondCv"), G = PONDG, by = p => G.bk.slice().sort((a, b) => Math.abs(a.p - p) - Math.abs(b.p - p))[0]; CVG.now = null; cancelAnimationFrame(CVG.raf);
+  const f = (p, x, y, dir) => { const b = by(p); return { b, r: pondR(b.p), dir, x, y, v: 0, ph: 0, id: p }; };
+  G.on = true; G.S = 260; G.n = 6; G.lives = 2; G.x = -.3; G.y = 3; G.dir = 1; G.t = 1.3; G.said = ""; pondSaid(G);
+  G.fish = [f(180, .9, 2.6, -1), f(640, -1.5, 1.5, 1), f(120, 1.7, 4.2, -1), f(760, 1.2, 5.2, -1), f(90, -1.8, 4.6, 1), f(230, -.9, 5.4, 1)];
+  await place(cv, 20); pondDraw(G, cv);
+  const r = cv.getBoundingClientRect(), u = Math.min(r.width / CVG_W, r.height / POND_H), oy = (r.height - POND_H * u) / 2, box2 = (x, y, rr) => ({ left: r.left + r.width / 2 + (x - rr) * u, top: r.top + oy + (y - rr * .7) * u, width: rr * 2 * u, height: rr * 1.4 * u });
+  return { clip: gameBox([cv], dev, { top: 3 }), spots: { you: box2(G.x, G.y, pondR(G.S)), small: box2(.9, 2.6, G.fish[0].r), big: box2(-1.5, 1.5, G.fish[1].r), bar: { left: r.left + r.width / 2 - u, top: r.top + u * .12, width: u * 2, height: u * .45 } } };
+} };
 /* 🍽 The swaying tray: six up, a seventh on its way */
 SHOTS["ch-tray"] = { async at(dev) {
   gcSeed(); diced(() => trayDeal()); await gameAt("ty");
