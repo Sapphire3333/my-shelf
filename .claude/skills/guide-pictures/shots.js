@@ -2053,7 +2053,7 @@ SHOTS["in-wrap"] = { async at(dev) {
   await insAt("year");
   need("[data-wrapy]").click(); await wait(900);
   const pg = need("#wrapPage");
-  return { clip: box(pg, 0), spots: { wpsave: $("#wpSave", pg), wpprint: $("#wpPrint", pg), wpx: $("#wpX", pg) } };
+  return { clip: box(pg, 0), spots: { wprooms: $(".wp-rooms", pg), wpsave: $("#wpSave", pg), wpprint: $("#wpPrint", pg), wpx: $("#wpX", pg) } };
 } };
 /* You, as a reader: the sentences and 🧰 Show me which */
 SHOTS["in-reader"] = { async at(dev) {
@@ -2530,10 +2530,11 @@ SHOTS["ai-fandom"] = { async at(dev) {
 /* 🪄 Prompts, the face of the 🤖 tab: two prompts ticked, the lists under their fandoms */
 SHOTS["ai-prompts"] = { async at(dev) {
   aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; libKindOpen = true;
-  await aiPrOpen(); await wait(600); PR.ticks.add("guide-as0|gp0"); PR.ticks.add("guide-as0|gp1"); aiPrList(); await wait(300); window.scrollTo(0, 0); await wait(300); fabOff();
-  const sw = need(".aisw"), st = need("#prs-guide-as0"), rows = $$(".prrow", st);
-  const els = [sw, need("#aiPrShelf .prhead"), ...(dev === "ph" ? [st.querySelector(".prshead"), ...rows.slice(0, 2)] : [st])];
-  return libMain(dev, els, { show: need("[data-ktpr]", sw), find: need("#prFind"), star: need("#prStar"), copyall: $("#prCopyAll"), lstar: $(".prlstar:not(.prlpin)", st), lpin: $(".prlpin", st), note: $(".prnote", st), copy: $(".prcp", rows[0]), tick: $(".prtick", rows[0]), pstar: $(".prstar", rows[0]), fdnb: $(".prnb"), paste: $("[data-aiqpaste]") });
+  const b = books.find(x => x.id === "guide-as0"); promptUse = {}; PR.used.clear(); PR.ticks.clear(); if (prsList(b).length > 2) promptUse[b.id] = [prsList(b)[0].id, 0, 1];
+  await aiPrOpen("guide-as0"); await wait(600); window.scrollTo(0, 0); await wait(300); fabOff();
+  const sw = need(".aisw"), st = need("#prs-guide-as0"), rows = $$(".prrow", st), row = rows[0];
+  const els = [sw, need("#aiPrShelf .prhead"), need("#prLately"), $(".prline", st), $(".practs", st), ...rows.slice(0, dev === "ph" ? 1 : 3)];
+  return libMain(dev, els, { show: need("[data-ktpr]", sw), find: need("#prFind"), line: need(".prlname", st), use: need("[data-prpin]", st), copy: need(".prcp", row), dots: need("[data-prdots]", row) });
 } };
 /* the lower half of Claude's reading: the cover to make, ⧉ Copy, and ↻ for the chapters added since */
 SHOTS["ai-cover"] = { async at(dev) {
