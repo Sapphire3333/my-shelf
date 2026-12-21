@@ -2939,7 +2939,7 @@ SHOTS["lib-world"] = { async at(dev) {
 SHOTS["lib-worldch"] = { async at(dev) {
   worldSeed(); wldMap.gw4 = { name: "Harbour Lights", fandoms: [], books: dev === "ph" ? [] : ["guide-b2"], songs: dev === "ph" ? ["gs0"] : ["gs0", "gs1"], screen: [], at: 1 };
   wldOpen = "gw4"; wldPicOpen = true; await goTo("lib:worlds"); await wait(900); fabOff();
-  const pg = need(".wldpage"); await place(pg, 14);
+  const pg = need(".wldpage"); if (dev === "ph") { const e = $("[data-songpick]", pg); if (e) e.parentNode.remove(); } await place(pg, 14);
   return libMain(dev, [pg], { ren: need("[data-wldren]", pg), pic: need("[data-wldpictog]", pg), songx: need("[data-wldsongx]", pg), join: need("[data-wldjoin]", pg) });
 } };
 /* 📋 Check a list: a pasted list of eight, with every answer there is */
