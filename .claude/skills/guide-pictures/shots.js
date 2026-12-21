@@ -3369,21 +3369,20 @@ SHOTS["ch-giantask"] = { async at(dev) {
 /* 🧩 The locked library: four people, some words struck; its 🤥 Quick case; 📁 a case of the casebook in play */
 const peopleSeed = () => { [["The Lantern Keeper", ["Wren Tolliver", "Isolde Marsh", "Anton Bell"]], ["The Cinder Atlas", ["Wren Tolliver", "Isolde Marsh", "Anton Bell"]], ["The Orchard Cipher", ["Pascal Orme", "Greta Lindqvist"]], ["Quill and Marrow", ["Pascal Orme", "Greta Lindqvist"]]].forEach(([t, c]) => { books.find(b => b.title === t).characters = c; }); LC_CAST = {}; };
 SHOTS["ch-lc"] = { async at(dev) {
-  gcSeed(); peopleSeed(); settings.lcSize = 3; LC_VIEW = "case"; LC_PEN = false; LC_FOLD = false; LC_FOLD_SET = true; diced(() => lcDeal()); const s = arcSlot("lc");
+  gcSeed(); peopleSeed(); settings.lcSize = dev === "ph" ? 3 : 4; settings.lcHouse = "0"; LC_PEN = false; LC_FOLD = false; LC_FOLD_SET = true; diced(() => lcDeal()); const s = arcSlot("lc");
   /* a notebook begun: two words struck in three rows, one row settled, a word ringed, two clues crossed off */
   const wrong = (cat, si) => [...Array(s.n).keys()].filter(e => s.sol[cat][si] !== e);
   lcStrike(s, "R", 2, wrong("R", 2)[0]); lcStrike(s, "R", 1, wrong("R", 1)[0]); wrong("B", 0).forEach(e => lcStrike(s, "B", 0, e));
   s.mb = ["R|1|" + s.sol.R[1]]; s.dn = [0]; await gameAt("lc");
-  const views = need(".lcviews"), foot = need(".lcfoot"), clue = need("[data-lcclue]"), bar = need(".lcbar"), cards = need("#lcCards"), word = $$(".lcc.x", cards).find(e => dev !== "ph" || $$(".lccard")[2].contains(e));
-  if (dev === "ph") { LC_FOLD = true; need("#lcClues").classList.add("fold"); await wait(200); }
-  if (dev === "ph") { const c1 = $$(".lccard")[2]; await place(c1, 20); window.scrollBy(0, c1.getBoundingClientRect().top - need("#lcClues").getBoundingClientRect().bottom - 12); await wait(300); } else await place(views, 20);
-  const p = need(".gpanel").getBoundingClientRect(), t = (dev === "ph" ? need("#lcClues") : views).getBoundingClientRect(), z = (dev === "ph" ? need("[data-lcnext]") : foot).getBoundingClientRect();
-  return { clip: gameBox({ x: p.left, y: t.top, w: p.width, h: Math.min(z.bottom, innerHeight - (dev === "ph" ? 76 : 4)) - t.top }, dev), spots: { quick: need('[data-lcview="quick"]'), clues: dev === "ph" ? need("[data-lcfold]") : clue, word, maybe: need("[data-lcpen]"), acc: $$("[data-lcacc]")[dev === "ph" ? 2 : 0], next: need("[data-lcnext]") } };
+  const views = need(".lcviews"), clue = need("[data-lcclue]"), word = need(".lcg .lcc.x");
+  if (dev === "ph") { LC_FOLD = true; need("#lcClues").classList.add("fold"); await wait(200); await place(need(".lcg"), 20); window.scrollBy(0, need(".lcg").getBoundingClientRect().top - need("#lcClues").getBoundingClientRect().bottom - 12); await wait(300); } else await place(views, 20);
+  const p = need(".gpanel").getBoundingClientRect(), t = (dev === "ph" ? need("#lcClues") : views).getBoundingClientRect(), z = need(dev === "ph" ? "[data-lcnext]" : ".lcfoot").getBoundingClientRect();
+  return { clip: gameBox({ x: p.left, y: t.top, w: p.width, h: Math.min(z.bottom + 12, innerHeight - (dev === "ph" ? 76 : 4)) - t.top }, dev), spots: { clues: dev === "ph" ? need("[data-lcfold]") : clue, word, maybe: need("[data-lcpen]"), next: need("[data-lcnext]") } };
 } };
 SHOTS["ch-quick"] = { async at(dev) {
-  gcSeed(); peopleSeed(); LC_VIEW = "quick"; diced(() => lcqDeal()); await gameAt("lc");
+  gcSeed(); peopleSeed(); settings.lcHouse = "0"; diced(() => lcqDeal()); await gameAt("lcq");
   need(".lcqs").style.gridTemplateColumns = "repeat(auto-fit,minmax(min(280px,100%),1fr))"; await wait(100); const v = need(".lcviews"), q0 = need(".lcq"); await place(v, 20);
-  return { clip: gameBox([v, q0], dev), spots: { plain: need("[data-caseplain]"), quick: need('[data-lcview="quick"]'), liar: need("[data-lcq]"), found: need(".lcqfound") } };
+  return { clip: gameBox([v, q0], dev), spots: { plain: need("[data-caseplain]"), liar: need("[data-lcq]"), found: need(".lcqfound") } };
 } };
 const CASE = { title: "The Clock on the Landing", victim: "Sir Edmund Vale", cul: "C", torn: 3, open: "Sir Edmund Vale was found at the foot of the lighthouse stair at ten past nine. Four people were in the house.",
   sus: [{ k: "A", nm: "Wren Tolliver", role: "the keeper's niece", claim: "I was trimming the lamp from eight until the alarm.", motive: "He meant to sell the light." }, { k: "B", nm: "Pascal Orme", role: "a surveyor", claim: "I was out on the rocks, measuring the tide.", motive: "He had found a mistake in the survey." },
