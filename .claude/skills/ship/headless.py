@@ -71,9 +71,11 @@ def free_port():
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
             if port in PORTS: continue
-            with socket.socket(socket.AF_INET6) as s6:
-                try: s6.bind(("::1", port))
-                except OSError: continue
+            try:
+                with socket.socket(socket.AF_INET6) as s6:
+                    try: s6.bind(("::1", port))
+                    except OSError: continue
+            except OSError: pass    # a machine with no IPv6 at all (a cloud container): nothing can hold the port there
             PORTS.add(port); return port
 
 

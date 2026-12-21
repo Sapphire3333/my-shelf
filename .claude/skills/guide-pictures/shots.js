@@ -3572,6 +3572,18 @@ SHOTS["ch-basket"] = { async at(dev) {
   const r = cv.getBoundingClientRect(), u = r.width / CVG_W, X = v => r.left + r.width / 2 + v * u, Y = v => r.bottom - .28 * u - v * u;
   return { clip: gameBox([sign, cv], dev, { top: 3 }), spots: { sign, book: { left: X(-.75), top: Y(2.8), width: .7 * u, height: 1.2 * u }, fox: { left: X(G.x - .65), top: Y(1.45), width: 1.3 * u, height: 1.4 * u } } };
 } };
+/* ⛏ The dig: dig two, the hook on its way down, a stone in the way */
+SHOTS["ch-dig"] = { async at(dev) {
+  const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9.5, 8, 6.5, 5, 10, 7.5, 8.5, 4][i % 8]; b.pages = 120 + (i * 137) % 700; });
+  books.push(Object.assign(blankBook("guide-dnf"), { title: "The Long Committee", author: "Nell Ashgrove", status: "reading", dnf: true, pages: 520 }));
+  diced(() => digDeal()); const s = arcSlot("dig"); s.dig = 2; s.purse = 410; s.boom = 1; DIGG = digMake(s); await gameAt("dig"); await bskFetch(s.bk); await wait(300);
+  const cv = need("#digCv"), G = DIGG; CVG.now = null; cancelAnimationFrame(CVG.raf);
+  G.on = true; G.got = 250; G.left = 42; G.a = .5; G.L = 1.5; G.st = "out"; G.said = ""; digPaint(G);
+  await place(cv, 20); digDraw(G, cv);
+  const r = cv.getBoundingClientRect(), u = Math.min(r.width / CVG_W, r.height / (1.2 + DIG_DEEP)), X = v => r.left + r.width / 2 + v * u, Y = v => r.top + 1.2 * u + v * u, o = G.things.find(t => t.kind === "book" && t.tier === 0) || G.things[0];
+  return { clip: gameBox([cv], dev, { top: 3 }), spots: { hook: { left: X(Math.sin(G.a) * G.L) - .3 * u, top: Y(Math.cos(G.a) * G.L) - .3 * u, width: .6 * u, height: .6 * u },
+    thing: { left: X(o.x - o.r), top: Y(digY(G, o) - o.r), width: o.r * 2 * u, height: o.r * 2.7 * u }, clock: { left: r.left + u * .1, top: r.top + u * .08, width: u * 1.3, height: u * .55 }, sum: { left: r.right - u * 1.8, top: r.top + u * .08, width: u * 1.7, height: u * .75 } } };
+} };
 /* 🍽 The swaying tray: six up, a seventh on its way */
 SHOTS["ch-tray"] = { async at(dev) {
   gcSeed(); diced(() => trayDeal()); await gameAt("ty");
