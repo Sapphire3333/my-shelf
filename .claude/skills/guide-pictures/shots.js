@@ -3633,6 +3633,28 @@ SHOTS["ch-dust"] = { async at(dev) {
   await gameAt("dust"); const t = need(".dust"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { num: $$(".dustc.open").find(e => e.textContent.trim()) || need(".dustc"), flag: need("[data-dustflag]"), left: need(".dusttop .hint") } };
 } };
+/* ♠️ Patience: a few moves in, two aces up */
+SHOTS["ch-patience"] = { async at(dev) {
+  diced(() => patDeal()); const s = arcSlot("pat"); for (let i = 0; i < 5; i++) patMove("stock"); [0, 13].forEach(c => { [s.stock, s.waste].concat(s.col).forEach(a => { const k = a.indexOf(c); if (k >= 0) a.splice(k, 1); }); s.found[Math.floor(c / 13)] = [c]; }); s.col.forEach((c, i) => { s.up[i] = Math.min(Math.max(1, s.up[i]), c.length); });
+  await gameAt("pat"); const t = need(".pat"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { stock: need('[data-pat="stock"]'), piles: need('[data-pat="f0"]'), col: need(".patcol .patc.last") } };
+} };
+/* 🔴 Four in a row, ⚫ Reversi, 🚢 The hidden series: each a few moves in */
+SHOTS["ch-four"] = { async at(dev) {
+  settings.boardLvl = "f"; diced(() => fourDeal()); const s = arcSlot("four"); [[38, 1], [39, 2], [31, 1], [37, 2], [32, 1], [40, 2], [24, 1], [30, 2]].forEach(([i, v]) => { s.b[i] = v; }); s.last = 30; s.n = 8;
+  await gameAt("four"); const t = need(".board"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { board: need(".fourg") } };
+} };
+SHOTS["ch-reversi"] = { async at(dev) {
+  settings.boardLvl = "f"; diced(() => { revDeal(); revPlay(19, 1); revStep(); revPlay(revMoves(arcSlot("rev").b, 1)[0], 1); revStep(); });
+  await gameAt("rev"); const t = need(".board"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { dot: need(".revc.can"), count: need(".board > .hint:last-child") } };
+} };
+SHOTS["ch-fleet"] = { async at(dev) {
+  settings.boardLvl = "f"; diced(() => { fleetDeal(); const s = arcSlot("fleet"); const hits = s.theirs.map((v, i) => v === 4 ? i : -1).filter(i => i >= 0); [hits[0], 3, hits[1], 44, hits[2], 20].forEach(i => { s.turn = 1; fleetShot(i, 1); if (!s.over) fleetStep(); }); s.turn = 1; });
+  await gameAt("fleet"); const t = need(".board"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { theirs: need(".fleetg:not(.small)"), mine: need(".fleetg.small") } };
+} };
 /* 🍽 The swaying tray: six up, a seventh on its way */
 SHOTS["ch-tray"] = { async at(dev) {
   gcSeed(); diced(() => trayDeal()); await gameAt("ty");
