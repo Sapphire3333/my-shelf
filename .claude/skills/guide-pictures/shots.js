@@ -2536,6 +2536,14 @@ SHOTS["ai-prompts"] = { async at(dev) {
   const els = [sw, need("#aiPrShelf .prhead"), need("#prLately"), $(".prline", st), $(".practs", st), ...rows.slice(0, dev === "ph" ? 1 : 3)];
   return libMain(dev, els, { show: need("[data-ktpr]", sw), find: need("#prFind"), line: need(".prlname", st), use: need("[data-prpin]", st), copy: need(".prcp", row), dots: need("[data-prdots]", row) });
 } };
+/* a chat's list open: what is used folded, the next one framed, 📋 and ⋯ */
+SHOTS["ai-used"] = { async at(dev) {
+  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; libKindOpen = true;
+  const b = books.find(x => x.id === "guide-as0"); promptUse = {}; PR.used.clear(); PR.ticks.clear(); promptUse[b.id] = [prsList(b)[0].id, 0, 1];
+  await aiPrOpen("guide-as0"); await wait(500); fabOff();
+  const st = need("#prs-guide-as0"), us = need(".prusedl", st), rows = $$(".prrow", st), row = rows[0]; await place(us, dev === "ph" ? 90 : 80); await wait(200);
+  return libMain(dev, [us, ...rows.slice(0, 2)], { copy: need(".prcp", row), dots: need("[data-prdots]", row) });
+} };
 /* the lower half of Claude's reading: the cover to make, ⧉ Copy, and ↻ for the chapters added since */
 SHOTS["ai-cover"] = { async at(dev) {
   const h = await aiAt("guide-as0", "#aiReadBox");
