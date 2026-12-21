@@ -2279,7 +2279,7 @@ SHOTS["mu-list"] = { async at(dev) {
   await musicAt(); fabOff();
   if (dev === "ph" && musicMoreOpen) { musicMoreOpen = false; musicDraw(); await wait(300); }
   const sh = need("#musicShelf");
-  const find = need("#musicFind", sh), sort = need('.mstrip [data-music="sort"]', sh), genre = $('[data-music="genre"]', sh), mood = $('[data-music="mood"]', sh), folder = vis($('[data-music="folder"]', sh));
+  const find = need("#musicFind", sh), pk = k => $('[data-music="pick"][data-id="' + k + '"]', sh), sort = pk("sort"), genre = pk("genre"), mood = pk("mood"), folder = vis(pk("folder"));
   const rows = $$(".mrow", sh).slice(0, 2), play = $('[data-music="play"]', rows[0]);
   await place(find, 30);
   const m = need("#main").getBoundingClientRect(), r = box([find, sort, genre, mood, ...rows].filter(Boolean), 0);
