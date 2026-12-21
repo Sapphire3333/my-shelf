@@ -3389,11 +3389,15 @@ SHOTS["ch-giant"] = { async at(dev) {
   /* some ticked by hand, so a line stands in it */
   [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 3, 16, 52, 77, 81].forEach(i => { sq[i].me = { d: dayBackOf(3) }; });
   quests.gbingo = { id: at, from, to: from.slice(0, 4) + "-12-31", n: 10, sq, at };
-  const mine = sq.findIndex((s, i) => !s.r && !s.me && i >= 70 && i % 10 < 3); GB.open = mine >= 0 ? mine : 0; gbCheck();
+  const mine = sq.findIndex((s, i) => !s.r && !s.me && i >= 40); sqOpenSet("gb", at, mine >= 0 ? mine : 0); settings.gbRow = Math.floor(Math.max(0, mine) / 10); gbCheck();
   await chBand(3, ".qgbingo"); const c = need(".qgbingo"), cell = c.closest(".qcell"); await place(cell, 20);
-  const sel = need(".gbcard .bgsq.sel", c), say = need(".gbsay", c), on = $$(".gbcard .bgsq.on", c).find(e => +e.dataset.gbsq > 50 && (dev !== "ph" || +e.dataset.gbsq % 10 < 3));
-  const r3 = $$(".gbcard .bgsq", c)[30]; await place(r3, 10); const x = cell.getBoundingClientRect(), y = r3.getBoundingClientRect();
-  return { clip: gameBox({ x: x.left, y: y.top + 2, w: x.width, h: x.bottom - y.top - 2 }, dev, { top: 0 }), spots: { sq: sel, tick: on, mine: need("[data-gbmine]", say), swap: need("[data-gbswap]", say) } };
+  const map = need(".gbmap", c); await place(map, 30); const w = cell.getBoundingClientRect(), y = map.getBoundingClientRect(), z = need(".gbwrap", c).getBoundingClientRect(), sh = need(".gbsheet", c); sh.style.display = "none";
+  return { clip: gameBox({ x: w.left, y: y.top - 26, w: w.width, h: z.bottom + 8 - y.top + 26 }, dev, { top: 0 }), spots: { map, tick: need(".gbm.on", c), sq: need(".gbtile.sel", c) } };
+} };
+SHOTS["ch-giantsq"] = { async at(dev) {
+  await SHOTS["ch-giant"].at(dev); const c = need(".qgbingo"), say = need(".gbsheet", c), near = need(".lnear", c); say.style.display = ""; say.style.position = "static"; await place(near, 20);
+  const w = c.closest(".qcell").getBoundingClientRect(), y = near.getBoundingClientRect(), z = say.getBoundingClientRect();
+  return { clip: gameBox({ x: w.left, y: y.top - 8, w: w.width, h: z.bottom + 14 - y.top + 8 }, dev, { top: 0 }), spots: { near: need("[data-lnear]", near), mine: need("[data-gbmine]", say), swap: need("[data-gbswap]", say) } };
 } };
 SHOTS["ch-giantask"] = { async at(dev) {
   signedIn(); delete quests.gbingo; await chBand(3, ".qgbingo"); const c = need(".qgbingo"), cell = c.closest(".qcell"), b = need("[data-gbask]", c); await place(cell, 20);
