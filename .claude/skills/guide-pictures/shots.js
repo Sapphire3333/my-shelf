@@ -921,8 +921,9 @@ SHOTS["ch-world"] = { async at(dev) {
   const day = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   quests.alw = quests.alw || {}; quests.alw.world = { from: day(30), round: 1 };
   [["guide-b1", 12], ["guide-b3", 8], ["guide-b5", 4]].forEach(([id, n]) => { const b = books.find(x => x.id === id); b.status = "finished"; b.readings = [{ id: "grw" + id, start: day(n + 5), end: day(n) }]; b.dateFinished = day(n); });
-  const { b, card } = await chBand(4, ".alw-world [data-ctylib]");
-  return { clip: box(card, dev === "ph" ? 6 : 14), spots: { worldread: need(".alw-world [data-ctyread]"), worldsay: need(".alw-world [data-ctyfill]"), worldlib: b } };
+  settings.wAll = 0; settings.wTab = "real"; settings.wStamp = null; settings.wPin = null; settings.wTk = 0;
+  const { card } = await chBand(4, ".alw-world"); $(".alw-world .wstamp:not(.blank)").click(); await wait(300); const c2 = need(".alw-world").closest(".qcell"); await place(c2, 20);
+  return { clip: box(c2, dev === "ph" ? 6 : 14), spots: { wtabs: $$(".alw-world [data-wtab]")[1], wstamp: need(".alw-world .wstamp"), worldsay: need(".alw-world [data-ctyfill]"), wtick: need(".alw-world .wtk b"), worldlib: need(".alw-world .wall summary") } };
 } };
 
 /* 🎲 Challenges → 🕹 Games: 📅 Today's boards, with a made-up fortnight behind it (no row of seven: a pack's note would cover it) */
