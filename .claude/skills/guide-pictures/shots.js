@@ -3524,8 +3524,8 @@ SHOTS["ch-wnx"] = { async at(dev) {
   const want = ["A Harbour of Small Lights", "Ember Road", "The Cinder Atlas", "A Field Guide to Quiet", "The Glass Orchard", "Six Winters North", "The Salt Ledger", "A Year of Small Boats"].map(idOf);
   want.forEach((id, i) => { const b = at_(id); b.summary = B[i % 4]; if (!b.genres.length) b.genres = ["Fantasy"]; b.status = "want"; });
   arcPut("wnx", { tree: [want, [want[0], want[2], want[5], want[7]]], next: [], done: false, winner: "", at: 5 }); await gameAt("wnx");
-  const a = dev === "ph" ? $$(".wnxc")[1] : need(".wnxpair"), t = need(".wnxtree"); await place(a, 14);
-  return { clip: gameBox([a, t], dev), spots: { pick: need("[data-wnx]", a), tree: $$(".wnxcol", t)[1] } };
+  const a = need(".wnxpair"), t = need(".wnxtree"); await place(a, 14);
+  return { clip: gameBox([a, t], dev), spots: { pick: need("[data-wnx]", a), tree: $$(".brcol", t)[1] } };
 } };
 
 /* 🚰 Pipes: a level's board before it is poured, and the three ways to be dealt one */
