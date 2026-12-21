@@ -3584,6 +3584,17 @@ SHOTS["ch-dig"] = { async at(dev) {
   return { clip: gameBox([cv], dev, { top: 3 }), spots: { hook: { left: X(Math.sin(G.a) * G.L) - .3 * u, top: Y(Math.cos(G.a) * G.L) - .3 * u, width: .6 * u, height: .6 * u },
     thing: { left: X(o.x - o.r), top: Y(digY(G, o) - o.r), width: o.r * 2 * u, height: o.r * 2.7 * u }, clock: { left: r.left + u * .1, top: r.top + u * .08, width: u * 1.3, height: u * .55 }, sum: { left: r.right - u * 1.8, top: r.top + u * .08, width: u * 1.7, height: u * .75 } } };
 } };
+/* ♦️ Last card: your turn, three that fit standing up */
+SHOTS["ch-lastcard"] = { async at(dev) {
+  const ids = gcSeed(), gs = ["Fantasy", "Mystery", "Adventure", "Horror"]; ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.genres = [gs[i % 4]]; b.status = "finished"; b.rating = [9, 8, 7, 6, 8, 9, 5, 7][i % 8]; });
+  for (let i = 0; i < 16; i++) books.push(Object.assign(blankBook("guide-cd" + i), { title: ["The Tin Lighthouse", "A Ledger of Rain", "Nine Quiet Doors", "The Paper Orchard"][i % 4] + (i > 3 ? " " + (1 + (i >> 2)) : ""), author: "Nell Ashgrove", status: "finished", pages: 220, rating: [8, 6, 9, 7][i % 4], genres: [gs[i % 4]] }));
+  diced(() => crdDeal()); const s = arcSlot("crd"), bk = (g, n, t) => ({ k: "b", g, n, id: "", t });
+  s.pile = [bk(0, 8, "Ember Road")]; s.col = 0; s.turn = 0; s.dir = 1;
+  s.hands[0] = [bk(0, 6, "The Cinder Atlas"), bk(2, 8, "Six Winters North"), bk(1, 9, "The Salt Ledger"), { k: "seq", g: 0 }, { k: "re", g: -1 }, bk(3, 5, "A Field Guide to Quiet"), { k: "dnf", g: 2 }]; s.hands[3] = s.hands[3].slice(0, 1); s.hands[1] = s.hands[1].slice(0, 4);
+  s.said = "<b>The Cat</b> played 8 " + s.suits[0] + ". <b>The Cat has one card left</b>."; await gameAt("crd");
+  const t = need(".crd"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { pile: need(".crdpile .crdcard.big"), fit: need(".crdcard.on"), draw: need(".crddraw"), opps: need(".crdopps") } };
+} };
 /* 🍽 The swaying tray: six up, a seventh on its way */
 SHOTS["ch-tray"] = { async at(dev) {
   gcSeed(); diced(() => trayDeal()); await gameAt("ty");
