@@ -2597,6 +2597,17 @@ SHOTS["ai-cover"] = { async at(dev) {
   const r = h.getBoundingClientRect(), top = Math.max(stuckTop(), bb, lb.getBoundingClientRect().top - 12);
   return aiPage(dev, [{ x: r.left, y: top, w: r.width, h: Math.min(r.bottom, stuckFoot()) - top }], { cover: lb, text: $("#aiCoverText", h), copy: $("[data-aicopy]", h), new: $("[data-airead]", h) });
 } };
+/* 🧵 PLOTLINES: a fandom of seven stories in three rows, one of them open */
+SHOTS["ai-plots"] = { async at(dev) {
+  aiSeed(); books = books.filter(b => kindOf(b) !== "ai"); const day = n => new Date(Date.now() - n * 864e5).toISOString(), mk = (id, title, model, ago, st, x) => books.push(Object.assign(blankBook(id), { title, model, kind: "ai", fandoms: ["The Salt Court"], status: st || "want", pages: String(80 + ago), chapters: [{ id: id + "c", title: "Chapter 1", text: "The lamp was lit.", words: 900, at: day(ago) }], created: Date.now() - ago * 864e5 }, x || {}));
+  mk("guide-pl1", "A Weir to Keep V3", "F5.2", 1); mk("guide-pl2", "A Weir to Keep V2", "O4.6", 20, "finished", { rating: 9 }); mk("guide-pl3", "A Weir to Keep", "S4.5", 60, "finished", { rating: 7 });
+  mk("guide-pl4", "Harbour Debt 2", "F5", 5); mk("guide-pl5", "Harbour Debt", "O4.5", 44, "finished"); mk("guide-pl6", "A Weir to Keep Retold", "F5", 9); mk("guide-pl7", "Nine Lanterns", "O4.6", 30, "finished");
+  plots = { "p:a weir to keep": { at: 1, crown: "guide-pl2" } }; PLV++; settings.plotOpen = ["a weir to keep"]; settings.plotAsk = false; settings.plotsOff = false; settings.aiTab = "";
+  await goTab("library"); await wait(300); libKindOpen = true; settings.kindGroup = Object.assign({}, settings.kindGroup || {}, { ai: "fandom" }); setKindTab("ai"); groupBy = "fandom"; layout = "list"; renderLibrary(); await wait(700); fabOff();
+  const line = need("#plLine"), row = need(".pv-row.open"), gh = need('.grouphead'); await place(line, dev === "ph" ? 70 : 60);
+  await wait(200); const all = $$(".pv-row").filter(e => e.getBoundingClientRect().top < innerHeight - 40);
+  return { clip: box([line, row, ...all], dev === "ph" ? 8 : 14), spots: { row: need(".pv-go", row), crown: need(".pv-cr.on", row), more: need("[data-plotmore]", row), line: need("[data-plottog]", line), ask: need("[data-plotask]", line), head: need(".grouphead .n") } };
+} };
 /* 🤖 the four tabs over the AI stories, Being written open, and the fandoms' circles under them */
 SHOTS["ai-top"] = { async at(dev) {
   aiSeed(); const day = n => new Date(Date.now() - n * 864e5).toISOString(), mk = (id, title, fd, n, ago, x) => books.push(Object.assign(blankBook(id), { title, kind: "ai", fandoms: [fd], status: "reading", pages: "90", chapters: Array.from({ length: n }, (_, i) => ({ id: id + i, title: "Chapter " + (i + 1), text: "The lamp was lit.", words: 900, at: day(ago + (n - 1 - i)) })), prompts: Array.from({ length: n }, (_, i) => ({ id: id + "p" + i, text: "Next: the weir in flood." })), created: Date.now() - (n + ago) * 864e5 }, x || {}));
