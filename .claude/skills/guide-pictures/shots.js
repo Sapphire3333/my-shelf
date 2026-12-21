@@ -3607,6 +3607,32 @@ SHOTS["ch-pond"] = { async at(dev) {
   const r = cv.getBoundingClientRect(), u = Math.min(r.width / CVG_W, r.height / POND_H), oy = (r.height - POND_H * u) / 2, box2 = (x, y, rr) => ({ left: r.left + r.width / 2 + (x - rr) * u, top: r.top + oy + (y - rr * .7) * u, width: rr * 2 * u, height: rr * 1.4 * u });
   return { clip: gameBox([cv], dev, { top: 3 }), spots: { you: box2(G.x, G.y, pondR(G.S)), small: box2(.9, 2.6, G.fish[0].r), big: box2(-1.5, 1.5, G.fish[1].r), bar: { left: r.left + r.width / 2 - u, top: r.top + u * .12, width: u * 2, height: u * .45 } } };
 } };
+/* ⚃ Dominoes: your turn, one tile for each end and one for both */
+SHOTS["ch-dominoes"] = { async at(dev) {
+  const ids = gcSeed(), gs = ["Fantasy", "Mystery", "Adventure", "Horror"]; ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.genres = [gs[i % 4]]; b.status = "finished"; b.rating = [9, 8, 7, 6, 8, 9, 5, 7][i % 8]; });
+  for (let i = 0; i < 16; i++) books.push(Object.assign(blankBook("guide-dm" + i), { title: ["The Tin Lighthouse", "A Ledger of Rain", "Nine Quiet Doors", "The Paper Orchard"][i % 4] + (i > 3 ? " " + (1 + (i >> 2)) : ""), author: "Nell Ashgrove", status: "finished", pages: 220, rating: [8, 6, 9, 7][i % 4], genres: [gs[i % 4]] }));
+  diced(() => domDeal()); const s = arcSlot("dom"), T = (g, n, t) => ({ g, n, id: "", t });
+  s.ends = [{ t: "n", v: 8, tile: T(1, 8, "Ember Road") }, { t: "g", v: 0, tile: T(0, 6, "The Salt Ledger") }]; s.count = 6; s.turn = 0;
+  s.hands[0] = [T(0, 9, "The Cinder Atlas"), T(2, 8, "Six Winters North"), T(0, 8, "Night Train"), T(3, 5, "A Field Guide to Quiet"), T(1, 7, "Quill and Ink"), T(2, 6, "The Orchard")]; s.hands[1] = s.hands[1].slice(0, 5);
+  s.said = "<b>The Owl</b> laid " + s.suits[0] + " · 6★ at the right end."; await gameAt("dom");
+  const t = need(".dom"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { ends: need(".domtable"), fit: need(".domtile.on"), owl: need(".dom .crdopp") } };
+} };
+/* 🐛 The bookworm: nine long, a page ahead and a book to the side */
+SHOTS["ch-worm"] = { async at(dev) {
+  gcSeed(); diced(() => wormDeal()); await gameAt("worm");
+  const cv = need("#wormCv"), G = WORMG; CVG.now = null; cancelAnimationFrame(CVG.raf);
+  G.on = true; G.body = [[7, 6], [6, 6], [5, 6], [4, 6], [4, 7], [4, 8], [3, 8], [2, 8], [2, 9]]; G.dir = [1, 0]; G.page = [10, 6]; G.book = { b: G.bk[0], at: [8, 10] }; G.bookT = 6; G.t = 1; G.said = ""; wormSaid(G);
+  await place(cv, 20); wormDraw(G, cv);
+  const r = cv.getBoundingClientRect(), c = Math.min(r.width / (WORM_C + 1), r.height / (WORM_R + 1)), ox = (r.width - WORM_C * c) / 2, oy = (r.height - WORM_R * c) / 2, cell = (x, y, k) => ({ left: r.left + ox + (x - (k || 0)) * c, top: r.top + oy + (y - (k || 0)) * c, width: c * (1 + 2 * (k || 0)), height: c * (1 + 2 * (k || 0)) });
+  return { clip: gameBox([cv], dev, { top: 3 }), spots: { worm: cell(7, 6, .3), page: cell(10, 6, .2), book: cell(8, 10, .2) } };
+} };
+/* 🕸 Dust in the stacks: a small floor half swept, one flag planted */
+SHOTS["ch-dust"] = { async at(dev) {
+  settings.dustSize = "s"; diced(() => { dustDeal(); dustTap(27); }); const s = arcSlot("dust"), f = s.mine.findIndex((m, i) => m && dustRound(s, i).some(j => s.open[j])); if (f >= 0) s.flags[f] = 1;
+  await gameAt("dust"); const t = need(".dust"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { num: $$(".dustc.open").find(e => e.textContent.trim()) || need(".dustc"), flag: need("[data-dustflag]"), left: need(".dusttop .hint") } };
+} };
 /* 🍽 The swaying tray: six up, a seventh on its way */
 SHOTS["ch-tray"] = { async at(dev) {
   gcSeed(); diced(() => trayDeal()); await gameAt("ty");
