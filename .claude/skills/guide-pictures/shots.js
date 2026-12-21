@@ -177,6 +177,26 @@ const careAt = async () => {
 
 /* the card something stands in: its tab brought up and the card opened, as a reader opens it */
 const careShow = async el => { if (el) { careShowFor(el); const c = CARE_CARDS.find(x => x[0] === (el.closest("[data-cc]") || { dataset: {} }).dataset.cc); if (c) careTabSet(c[1]); await wait(250); } return el; };
+/* 🔍 Search with the box empty: the nine doors, Tags open and narrowed */
+SHOTS["se-doors"] = { async at(dev) {
+  S.q = ""; S.filter = null; S.stages = []; S.pane = ""; S.door = "gen"; S.doorQ = "";
+  await goTab("search"); await wait(500); fabOff();
+  const doors = need(".srdoors"), bx = need("#srDoorBox");
+  await place(need("#sq"), 20);
+  const m = need("#main").getBoundingClientRect(), r = box([need("#sq"), doors, bx], 0);
+  return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { door: $('[data-srdoor="gen"]'), narrow: $("#srDoorQ"), pane: $('[data-srpane="stage"]') } };
+} };
+/* and with a word typed: the names, a title, Also in */
+SHOTS["se-typed"] = { async at(dev) {
+  const b = books.find(x => x.id === "guide-b0"); if (b) { b.quotes = ["<p>The lantern was still warm when she found it, and older than the lore about it.</p>"]; b.keywords = (b.keywords || []).concat("Lantern lore"); }
+  S.filter = null; S.stages = []; S.pane = ""; S.door = "";
+  await goTab("search"); const i = need("#sq"); i.value = dev === "ph" ? "lore" : "lantern";   /* a phone's picture has room for a word no title has */ i.dispatchEvent(new Event("input", { bubbles: true }));
+  await until(() => ALSO.done && $("[data-sralso]"), 6000); fabOff();
+  $$('[data-sralso][aria-expanded="true"]').forEach(x => x.click()); await wait(200);
+  await place(i, 20);
+  const m = need("#main").getBoundingClientRect(), els = [i, $("#sNames"), $("#sAlso")].filter(Boolean), r = box(els, 0);
+  return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { names: $("#sNames"), also: $("[data-sralso]"), pane: $('[data-srpane="stage"]') } };
+} };
 /* 🧰 Shelf care's import card */
 SHOTS["care-import"] = { async at(dev) {
   signedIn(); seedQueue();
