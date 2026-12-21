@@ -2053,7 +2053,7 @@ SHOTS["in-wrap"] = { async at(dev) {
   await insAt("year");
   need("[data-wrapy]").click(); await wait(900);
   const pg = need("#wrapPage");
-  return { clip: box(pg, 0), spots: { wpsave: $("#wpSave", pg), wpprint: $("#wpPrint", pg), wpx: $("#wpX", pg) } };
+  return { clip: box(pg, 0), spots: { wprooms: $(".wp-rooms", pg), wpsave: $("#wpSave", pg), wpprint: $("#wpPrint", pg), wpx: $("#wpX", pg) } };
 } };
 /* You, as a reader: the sentences and 🧰 Show me which */
 SHOTS["in-reader"] = { async at(dev) {
