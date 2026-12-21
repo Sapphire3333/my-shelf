@@ -3655,6 +3655,15 @@ SHOTS["ch-fleet"] = { async at(dev) {
   await gameAt("fleet"); const t = need(".board"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { theirs: need(".fleetg:not(.small)"), mine: need(".fleetg.small") } };
 } };
+/* 📖 The bindery: the grime half off, the cloth in hand. Its 3D engine is not in the repo: before retaking this one, put three.js 0.188's
+   build/three.module.js and three.core.js in a folder __three/ beside index.html (npm pack three), which the app is pointed at here */
+SHOTS["ch-bindery"] = { async at(dev) {
+  window.MEND_THREE = "/__three/three.module.js"; gcSeed(); diced(() => mendDeal()); const s = arcSlot("mend"); mendPick(0); s.jobs = ["wipe", "tape", "ears", "gild"]; MENDG = mendMake(s); mendTool("cloth");
+  await gameAt("mend"); for (let i = 0; i < 60 && !(MENDV && MENDV.canvas.isConnected); i++) await wait(200); if (!MENDV) throw new Error("the 3D engine did not load: is __three/ there?");
+  await wait(900); const G = MENDG; for (let y = .03; y <= .62; y += .05) for (let x = .03; x <= 1; x += .05) if (x + y < 1.25) mendStroke(G, "f", x, y, 1); MENDV.yaw = -.3; MENDV.spin = 0; mendDom(G); await wait(700);
+  const slot = need("#mendSlot"), t = need(".mend"); await place(slot, 20); await wait(400); const r = slot.getBoundingClientRect();
+  return { clip: gameBox([slot, need(".mendpose"), need(".mendtray"), need(".mendjobs")], dev, { top: 3 }), spots: { tray: need(".mendtray"), book: { left: r.left + r.width * .3, top: r.top + r.height * .25, width: r.width * .4, height: r.height * .45 }, table: { left: r.left + r.width * .04, top: r.top + r.height * .6, width: r.width * .22, height: r.height * .2 }, pose: need(".mendpose"), jobs: need(".mendjobs") } };
+} };
 /* 🍽 The swaying tray: six up, a seventh on its way */
 SHOTS["ch-tray"] = { async at(dev) {
   gcSeed(); diced(() => trayDeal()); await gameAt("ty");
