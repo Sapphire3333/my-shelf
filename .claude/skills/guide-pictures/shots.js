@@ -171,25 +171,24 @@ const careAt = async () => {
   await goTab("care"); await wait(400);
   const csv = await until(() => $("#csvBtn"), 6000);
   if (!csv) throw new Error("Shelf care's import card did not draw");
-  /* the import card is a fold under 📥 Adding, open by itself only while
-     something waits on the list: opened, as a reader opens it */
-  const fold = $("#impSec"); if (fold && !fold.open) { fold.open = true; await wait(300); }
+  /* every card is a line until it is pressed: the picture's own is opened by careShow */
   return csv;
 };
 
+/* the card something stands in: its tab brought up and the card opened, as a reader opens it */
+const careShow = async el => { if (el) { careShowFor(el); const c = CARE_CARDS.find(x => x[0] === (el.closest("[data-cc]") || { dataset: {} }).dataset.cc); if (c) careTabSet(c[1]); await wait(250); } return el; };
 /* 🧰 Shelf care's import card */
 SHOTS["care-import"] = { async at(dev) {
   signedIn(); seedQueue();
   const csv = await careAt();
-  const sec = csv.closest(".sec"), head = $(".heading", sec);
-  /* from the 📥 Adding line the card is folded under */
-  const grp = sec.previousElementSibling && sec.previousElementSibling.classList.contains("caregrp") ? sec.previousElementSibling : head;
+  await careShow(csv);
+  const sec = csv.closest(".sec"), head = $(".heading", sec), grp = dev === "ph" ? head : need(".caretabs");   /* a phone's picture has room for the card alone */
   await place(grp);
   const btns = ["#csvBtn", "#impPhoto", "#impPaste", "#impShop", "#impFicDir", "#ao3Mark", "#pageMark", "#chatMark"].map(x => $(x, sec)).filter(Boolean);
   const r = grp.getBoundingClientRect(), s = sec.getBoundingClientRect();
   const bottom = Math.max(...btns.map(b => b.getBoundingClientRect().bottom));
   const clip = box({ x: s.left, y: r.top, w: s.width, h: bottom - r.top }, dev === "ph" ? 6 : 14);
-  return { clip, spots: { adding: grp, fold: head, csv, photo: $("#impPhoto"), paste: $("#impPaste"), ficdir: $("#impFicDir"), ao3: $("#ao3Mark"), chat: $("#chatMark") } };
+  return { clip, spots: { adding: dev === "ph" ? null : grp, fold: head, csv, photo: $("#impPhoto"), paste: $("#impPaste"), ficdir: $("#impFicDir"), ao3: $("#ao3Mark"), chat: $("#chatMark") } };
 } };
 
 /* the import list, with rows waiting */
@@ -197,7 +196,7 @@ SHOTS["import-list"] = { async at(dev) {
   seedQueue();
   books.push(Object.assign(blankBook("guide-dup"), { title: "Ember Road", author: "Hollis Graye", status: "want" }));
   if (typeof markDupes === "function") markDupes();
-  await careAt();
+  await careShow(await careAt());
   if (typeof refreshImport === "function") refreshImport();
   await wait(500);
   const list = need("#impList");
@@ -210,7 +209,7 @@ SHOTS["import-list"] = { async at(dev) {
 
 /* 📚 Straight from Goodreads, under the import card's buttons */
 SHOTS["care-goodreads"] = { async at(dev) {
-  await careAt();
+  await careShow(await careAt());
   const add = need("#grAdd"), row = add.parentElement, say = $("#grSay");
   await place(row);
   const shelves = $$("[data-grshelf]", row);
@@ -220,7 +219,7 @@ SHOTS["care-goodreads"] = { async at(dev) {
 /* the ReadEra card on 🧰 Shelf care */
 SHOTS["care-readera"] = { async at(dev) {
   await careAt();
-  const re = need("#reBtn"), sec = re.closest(".sec");
+  const re = need("#reBtn"), sec = re.closest(".sec"); await careShow(re);
   await place(sec);
   return { clip: box(sec, dev === "ph" ? 6 : 14), spots: { re } };
 } };
@@ -1771,7 +1770,7 @@ const corrDriveStandIn = () => {
 /* 🧰 Shelf care → 📥 Corrections from a file with such a file loaded: ✓ Use, the 📥 Books from your Drive kind, its first rows */
 SHOTS["care-corrdrive"] = { async at(dev) {
   corrDriveStandIn();
-  await goTab("care"); await wait(500);
+  await goTab("care"); await wait(500); await careShow($("#corrBox"));
   const use = await until(() => $("#corrUse"), 5000); if (!use) throw new Error("the corrections file did not draw");
   fabOff();
   const kind = $$("#corrBox b").find(b => /^📥 Books from your Drive/.test(b.textContent.trim())); if (!kind) throw new Error("no 📥 Books from your Drive heading");
@@ -1782,7 +1781,7 @@ SHOTS["care-corrdrive"] = { async at(dev) {
 } };
 /* the import card's bookmarks row and the line under it: 📚 install the chat button */
 SHOTS["care-chatbtn"] = { async at(dev) {
-  await careAt();
+  await careShow(await careAt());
   const line = need("#chatUserLine"), mark = need("#chatMark"), row = mark.closest(".hrow2") || mark.parentElement;
   /* on a phone the bookmarks stand one under another: from the chat one down, so the line's end is in */
   await place(dev === "ph" ? mark : row, 20); fabOff();
@@ -1806,6 +1805,7 @@ const driveFilesNamed = () => {
 const careCard = async (dev, sel, spots) => {
   await careAt();
   const el = await until(() => $(sel), 4000); if (!el) throw new Error("not on Shelf care: " + sel);
+  await careShow(el);
   const card = el.closest(".sec") || el;
   await place(card, 20);
   const r = box(card, 0), mm = need("#main").getBoundingClientRect();
@@ -1895,7 +1895,8 @@ const careBits = async (dev, wantSel, els, spots) => {
   await careAt();
   const want = await until(() => $(wantSel), 6000);
   if (!want) throw new Error("Shelf care never drew " + wantSel);
-  const list = [].concat(els).map(e => typeof e === "string" ? $(e) : e).filter(Boolean);
+  const list = [];
+  for (const e of [].concat(els)) { const x = typeof e === "string" ? $(e) : e; if (x) { await careShow(x); list.push(x.closest("[data-cc]") || x); } }
   await place(list[0], 20);
   const r = box(list, 0), mm = need("#main").getBoundingClientRect();
   const out = {}; for (const k in spots) out[k] = typeof spots[k] === "string" ? $(spots[k]) : spots[k];
@@ -1907,6 +1908,7 @@ const addBook = (id, o) => { const b = Object.assign(blankBook(id), { created: D
 SHOTS["care-missing"] = { async at(dev) {
   await careAt();
   const gap = await until(() => $("[data-hubgap]"), 4000); if (!gap) throw new Error("What's missing has nothing to count");
+  await careShow(gap);
   const sec = gap.closest(".sec");
   await place(sec, 20);
   return { clip: box(sec, dev === "ph" ? 6 : 14), spots: { gap: $('[data-hubgap="cover"]') || gap, deep: $("[data-hubdgap]") } };
@@ -1918,6 +1920,7 @@ SHOTS["care-health"] = { async at(dev) {
   await careAt();
   const row = await until(() => $('#healthBox details.hlth[data-hlrow="noauth"]') || $("#healthBox details.hlth"), 6000);
   if (!row) throw new Error("Shelf health found nothing");
+  await careShow(row);
   row.open = true; await wait(300);
   const sec = need("#healthSec");
   await place(sec, 20);
