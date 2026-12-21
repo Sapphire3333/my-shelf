@@ -1022,6 +1022,20 @@ SHOTS["today-dia"] = { async at(dev) {
   const br = cv.getBoundingClientRect(); document.activeElement && document.activeElement.blur();
   return { clip: { x: 0, y: 0, w: Math.min(innerWidth, Math.round(br.right + 24)), h: innerHeight }, spots: { map: need('[data-bigsec="map"]', v), col: need(".bigsw.on", v), board: cv, here: need('[data-diafill="sec"],[data-diafill="free"]', v), whole: need('[data-diafill="all"]', v), say: need("#bigSay", v) } };
 } };
+/* ✂ A PICTURE CUT TO ITS SHAPE: a red fish-shaped kite on plain paper, cut by the slider */
+SHOTS["ch-dcut"] = { async at(dev) {
+  const c = document.createElement("canvas"); c.width = 800; c.height = 1200; const x = c.getContext("2d");
+  x.fillStyle = "#e9e1cf"; x.fillRect(0, 0, 800, 1200);
+  x.fillStyle = "#1f6f78"; x.beginPath(); x.moveTo(400, 760); x.lineTo(250, 1080); x.lineTo(400, 1010); x.lineTo(550, 1080); x.fill();
+  x.fillStyle = "#c0392b"; x.beginPath(); x.moveTo(400, 130); x.bezierCurveTo(760, 330, 660, 700, 400, 860); x.bezierCurveTo(140, 700, 40, 330, 400, 130); x.fill();
+  x.strokeStyle = "#f2b134"; x.lineWidth = 34; [360, 480, 600].forEach(y => { x.beginPath(); x.moveTo(205, y); x.quadraticCurveTo(400, y + 110, 595, y); x.stroke(); });
+  x.fillStyle = "#fff"; x.beginPath(); x.arc(400, 270, 52, 0, 7); x.fill(); x.fillStyle = "#22201c"; x.beginPath(); x.arc(400, 270, 24, 0, 7); x.fill();
+  settings.pdSize = "cosy"; settings.arcGame = "pd"; settings.pzCutTol = 48; await goTo("arc:pd"); await wait(700);
+  document.querySelectorAll(".golight").forEach(e => e.classList.remove("golight"));
+  dcuAsk(c.toDataURL("image/png"), { n: "The kite" }); await wait(900); fabOff();
+  const p = need("#dcuPanel"), r = p.getBoundingClientRect();
+  return { clip: { x: Math.max(0, Math.round(r.left) - 6), y: Math.max(0, Math.round(r.top) - 6), w: Math.round(Math.min(innerWidth, r.width + 12)), h: Math.round(Math.min(innerHeight - Math.max(0, r.top - 6), r.height + 12)) }, spots: { shape: need('[data-dcu="k:heart"]', p), much: need('[data-r="s"]', p), tool: need('[data-dcu="tool:go"]', p), dia: need('[data-r="dia"]', p), keep: need('[data-dcu="keep:1"]', p) } };
+} };
 SHOTS["ch-dia"] = { async at(dev) {
   const id = "guide-dia"; books.push(Object.assign(blankBook(id), { title: "The House Below the Moon", author: "A. N. Author", status: "read" }));
   slivKeys = new Set([...(slivKeys || []), id]); coverCache.set(id, diaScene(400, 600));
