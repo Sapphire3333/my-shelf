@@ -3491,9 +3491,9 @@ SHOTS["ch-spd"] = { async at(dev) {
   return { clip: gameBox([need("#spdLine"), b, need(".spdfoot")], dev), spots: { ring: $$('[data-spdpic="b"] > .spdrings .spdring').slice(-1)[0], glass: $$(".spdlens")[1], show: need("[data-spdhint]") } };
 } };
 SHOTS["ch-cm"] = { async at(dev) {
-  gcSeed(); arcPut("cm", { id: idOf("Night Trains to Nowhere"), picks: ["#1e3a8a", "#facc15"], over: false, won: false, at: 5 }); await gameAt("cm");
+  gcSeed(); arcPut("cm", { id: idOf("Night Trains to Nowhere"), picks: ["#1e3a8a", "#facc15"], ...(dev === "ph" ? { few: 1 } : {}), over: false, won: false, at: 5 }); await gameAt("cm");
   const gq = $$(".hint.gq").find(e => /The colours of/.test(e.textContent)), pal = need(".cmpal"), go = need("[data-cmdone]"); await place(gq, 20);
-  return { clip: gameBox([gq, pal, go], dev), spots: { pal: $$("[data-cmsw]")[12], picks: need(".cmpicks"), go } };
+  return { clip: gameBox([gq, pal, go], dev), spots: { pal: $$("[data-cmsw]")[dev === "ph" ? 7 : 12], picks: need(".cmpicks"), go } };
 } };
 
 /* 🔡 a board of one series, some words ringed, a first letter shown, the secret still to find; a small one on the phone, with five words and drawn smaller, so its list and buttons fit the picture */
