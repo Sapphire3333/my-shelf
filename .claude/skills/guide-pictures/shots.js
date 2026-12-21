@@ -827,7 +827,8 @@ SHOTS["ch-uproom"] = { async at(dev) {
 
 /* 🎲 Challenges → 🛍 Shop: gold bought with XP, the aisles, 👁 try it on, a price */
 SHOTS["ch-shop"] = { async at(dev) {
-  chRoomSet("shop"); await goTab("challenges"); window.scrollTo(0, 0); await wait(1000);
+  chRoomSet("shop"); await goTab("challenges"); window.scrollTo(0, 0); await wait(1000); fabOff();
+  if (dev === "ph") await place($('[data-chroom="shop"]'), 14);
   const gold = $("[data-goldbuy]"), aisle = $("[data-shoptab]"), tryOn = vis($("[data-shoptry]")), buy = vis($("[data-shopbuy]"));
   const els = [gold, aisle, tryOn, buy, $('[data-chroom="shop"]')].filter(e => e && e.getClientRects().length);
   const m = need("#main").getBoundingClientRect(), r = box(els, 0);
@@ -907,6 +908,7 @@ SHOTS["ch-year"] = { async at(dev) {
 /* 🎲 Challenges → 🕹 Games, its top: the rooms and 🔎 Find a game */
 SHOTS["ch-gtop"] = { async at(dev) {
   chRoomSet("games"); chGameSet(""); await goTab("challenges"); window.scrollTo(0, 0); await wait(1000); fabOff();
+  if (dev === "ph") await place(need('[data-chroom="reading"]'), 14);   /* ch-gtop: past a dated event's card */
   const g = need('[data-chroom="games"]'), find = need("#gFind"), r = box([need('[data-chroom="reading"]'), g, find], 0), m = need("#main").getBoundingClientRect();
   return { clip: box({ x: m.left, y: r.y, w: m.width, h: r.h }, dev === "ph" ? 6 : 14), spots: { games: g, find } };
 } };
