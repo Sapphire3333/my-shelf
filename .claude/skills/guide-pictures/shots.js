@@ -3421,9 +3421,9 @@ SHOTS["ch-c4end"] = { async at(dev) {
 /* 🚗 a drive of five legs, two of them pencilled */
 SHOTS["ch-gwy"] = { async at(dev) {
   gcSeed(); settings.gwySize = 5; diced(() => gwyDeal()); const s = arcSlot("gwy"), st = gwySteps(s); s.tr = s.way.slice(0, st[1].to + 1); questSave();
-  await gameAt("gwy"); const map = need("#gwyMap"), say = need(".gwyrad"), ans = need(".gwyans"), hint = need("[data-gwyhint]"); await place(dev === "ph" ? map : say, dev === "ph" ? 4 : 30); const end = s.tr[s.tr.length - 1];
+  await gameAt("gwy"); const map = need("#gwyMap"), say = need(dev === "ph" ? ".gwystrip" : ".gwyrad"), ans = need(".gwyans"), hint = need("[data-gwyhint]"); await place(dev === "ph" ? map : say, dev === "ph" ? 4 : 30); const end = s.tr[s.tr.length - 1];
   const c = need('[data-gwyc="' + end + '"]').getBoundingClientRect(), z = need(".gwyst"), half = c.width * .3;
-  return { clip: gameBox(dev === "ph" ? [map, say] : [map, say, ans, hint], dev, { top: 4 }), spots: { star: z, say: $$(".gwysay li")[2], corner: { x: c.x + c.width / 2 - half, y: c.y + c.height / 2 - half, w: half * 2, h: half * 2 }, ans, hint } };
+  return { clip: gameBox(dev === "ph" ? [map, say] : [map, say, ans, hint], dev, { top: 4 }), spots: { star: z, say: dev === "ph" ? say : $$(".gwysay li")[2], corner: { x: c.x + c.width / 2 - half, y: c.y + c.height / 2 - half, w: half * 2, h: half * 2 }, ans, hint } };
 } };
 /* 🏷 four covers, two of them priced by hand */
 SHOTS["ch-ptg"] = { async at(dev) {
