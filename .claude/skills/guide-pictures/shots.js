@@ -709,12 +709,13 @@ SHOTS["book-guess"] = { async at(dev) {
 
 /* the Reading card: the bar and the page, ⏱ Start, the sound, 🏃 Sprint, 📖 Read it here, ☁ From Drive; ▸ More for this book and ▸ readings under it */
 SHOTS["book-tools"] = { async at(dev) {
+  settings.rcMore = true;   /* its buttons stand behind the reading card's ⋯ */
   const pg = await bookAt("guide-b0");
   const card = need("#secReadCard");
   fabOff();
   const timer = vis($("#vTimer")), amb = vis($("#vAmb")), sprint = vis($("#vSprint")), read = vis($("#rdAdd")), drive = vis($("#rdDrive")), more = vis($("#vMore")), reads = vis($("#vReads"));
-  await place(card, 20);
-  const m = pg.getBoundingClientRect(), r = box([card, more, reads].filter(Boolean), 0);
+  await place(card, dev === "ph" ? 190 : 20);
+  const m = pg.getBoundingClientRect(), r = box([card, more, reads].filter(e => e && e.getClientRects().length && (dev !== "ph" || e === card)), 0);
   return { clip: box({ x: dev === "ph" ? m.left : r.x, y: r.y, w: dev === "ph" ? m.width : r.w, h: r.h }, dev === "ph" ? 4 : 14),
     spots: { timer, amb, sprint, read, drive, bm: vis($("#bmShot")), more, reads } };
 } };
@@ -761,10 +762,10 @@ SHOTS["book-more"] = { async at(dev) {
 
 /* ▸ 1 reading, open: its dates, + Add a reading */
 SHOTS["book-reads"] = { async at(dev) {
-  const pg = await bookAt("guide-b0");
+  const pg = await bookAt("guide-b0"); vTabFor(need("#vReads"));
   if (!/▾/.test(need("#vReads").textContent)) { need("#vReads").click(); await wait(500); }
   const reads = need("#vReads"), add = need("[data-radd]"), date = vis($("[data-rst]"));
-  await place(reads, 30);
+  await place(reads, dev === "ph" ? 190 : 30);
   const els = [reads, add, date].filter(Boolean);
   const m = pg.getBoundingClientRect(), r = box(els, 0);
   return { clip: box({ x: r.x, y: r.y, w: Math.max(r.w, Math.min(m.width, 560)), h: r.h }, dev === "ph" ? 6 : 14), spots: { reads, add, date } };
@@ -1117,12 +1118,13 @@ const readerSelect = async (words) => {
 const rdBar = () => need(".rdtop .rdbar"), rdFoot = () => need(".rdbottom");
 /* the book's page: 📖 Read it here, ⤓ Another file, ☁ From Drive */
 SHOTS["rd-open"] = { async at(dev) {
+  settings.rcMore = true;   /* its buttons stand behind the reading card's ⋯ */
   const b = books.find(x => x.id === "guide-b0"); b.readFile = { name: "the-lantern-keeper.epub", size: 120000 };
   const keep = CFG.googleClientId; CFG.googleClientId = "guide.apps.googleusercontent.com";
   try { drvLoadGis = async () => {}; } catch (e) {}
   const pg = await bookAt("guide-b0"); fabOff();
   const open = need("#rdOpen"), card = need("#secReadCard");
-  await place(card, dev === "ph" ? 30 : 40);
+  await place(card, dev === "ph" ? 190 : 40);
   const m = pg.getBoundingClientRect(), r = box(need("#secReadCard"), 0);
   CFG.googleClientId = keep;
   return { clip: box({ x: dev === "ph" ? m.left : r.x, y: r.y, w: dev === "ph" ? m.width : r.w, h: r.h }, dev === "ph" ? 6 : 14), spots: { open, add: vis($("#rdAdd")), drive: vis($("#rdDrive")) } };
@@ -3202,8 +3204,9 @@ SHOTS["book-ereader"] = { async at(dev) {
 
 /* a paper book's Reading card with the photo of its page */
 SHOTS["book-stopped"] = { async at(dev) {
+  settings.rcMore = true;   /* its buttons stand behind the reading card's ⋯ */
   const b = at_("guide-b0"), at = Date.now(); await dbPut("images", { key: bmKey("guide-b0"), data: artPage(140), v: at }); b.bmPhoto = { at, v: at, page: 140 };
-  await bookAt("guide-b0"); await wait(400); fabOff(); const c = need("#secReadCard"); await place(c, 20);
+  await bookAt("guide-b0"); await wait(400); fabOff(); const c = need("#secReadCard"); await place(c, dev === "ph" ? 190 : 20);
   return { clip: box(c, dev === "ph" ? 6 : 14), spots: { thumb: need(".bmthumb", c), again: need("#bmShot", c), x: need("#bmX", c), page: need("#vProg", c) } };
 } };
 
