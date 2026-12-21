@@ -1949,7 +1949,7 @@ SHOTS["care-missing"] = { async at(dev) {
   const gap = await until(() => $("[data-hubgap]"), 4000); if (!gap) throw new Error("What's missing has nothing to count");
   await careShow(gap);
   const sec = gap.closest(".sec");
-  await place(sec, 20);
+  await place(dev === "ph" ? gap : sec, 20);   /* on a phone the list is longer than the window: from its first number down */
   return { clip: box(sec, dev === "ph" ? 6 : 14), spots: { gap: $('[data-hubgap="cover"]') || gap, deep: $("[data-hubdgap]") } };
 } };
 
