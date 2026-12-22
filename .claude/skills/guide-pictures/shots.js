@@ -2598,6 +2598,15 @@ SHOTS["ai-places"] = { async at(dev) {
   const h = await aiAt("guide-as0", "#pmBox");
   return aiPage(dev, [h], { box: $("h3", h), map: need(".pmsvg", h), list: need(".pmlist", h) });
 } };
+/* 🎲 A story as a gamebook: the second passage, three choices */
+SHOTS["ai-gamebook"] = { async at(dev) {
+  aiSeed(); const b = at_("guide-as0"), N = (text, ch) => ({ text, choices: (ch || []).map(([label, to]) => ({ label, to })), end: !ch });
+  b.gamebook = { start: "s", n: 14, ends: 3, found: ["e1"], at: todayStr(), model: CLAUDE_SONNET, nodes: { s: N("The lamp has failed again.", [["Go up to it", "a"], ["Go to the harbourmaster", "e1"]]),
+    a: N("You climb the wall stair with the book under your arm. The lamp is cold, though you trimmed it at dusk, and out on the water you count eight lights where there should be nine.\n\nBelow you, on the quay, Teodor Vance is counting too. He has not seen you.", [["Call down to him", "e1"], ["Write the count in the book and say nothing", "e2"], ["Light the lamp again first", "s"]]), e1: N("He already knows."), e2: N("The book fills.") } };
+  settings.gmbAt = Object.assign({}, settings.gmbAt || {}, { [b.id]: ["s", "a"] });
+  const h = await aiAt("guide-as0", "#gmbBox");
+  return aiPage(dev, [h], { box: $("h3", h), text: need(".gmbtext", h), choice: need("[data-gmbgo]", h) });
+} };
 /* 🧵 Start a new chat */
 SHOTS["ai-newchat"] = { async at(dev) {
   const h = await aiAt("guide-as0", ".nchat");
