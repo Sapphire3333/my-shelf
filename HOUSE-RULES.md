@@ -53,7 +53,7 @@ and search the map before searching the file.
   browser (the bookmarklet) or a CSV. The bookmarklet reads the page it is
   pressed on. It asks AO3 for two things only, each at a slow pace and only
   when the reader starts it: their own Bookmarks list, page after page (EVERY
-  PAGE OF THE BOOKMARKS, BY ITSELF), and the works' own download files, saved
+  PAGE OF THE BOOKMARKS, BY ITSELF), and the works' own download files, saved or downloaded
   by the browser into its Downloads (THE FICS' OWN FILES, ASKED OF AO3). A
   work's words never pass through the app or into the cloud by that road.
 - A game is won from what the screen shows. It never asks to recall one book
