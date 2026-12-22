@@ -5,7 +5,7 @@ cloud. Each line is a fact about the app that a change must keep, or a routine
 every change follows. Where a line names a function or a design note, find it
 with `python -I tools/map.py NAME`: it prints the line where it stands in
 index.html, and how many lines a function runs, so the file is read from there
-and no further. index.html is 9.8 MB: never read it without a starting line,
+and no further. index.html is 12.9 MB: never read it without a starting line,
 and search the map before searching the file.
 
 ## How it is built
@@ -51,9 +51,11 @@ and search the map before searching the file.
   icon shortcuts.
 - AO3 is never fetched by the app; its works arrive through the reader's own
   browser (the bookmarklet) or a CSV. The bookmarklet reads the page it is
-  pressed on; the one thing it asks AO3 for is the reader's own Bookmarks list,
-  page after page at a slow pace, when they start it (EVERY PAGE OF THE
-  BOOKMARKS, BY ITSELF).
+  pressed on. It asks AO3 for two things only, each at a slow pace and only
+  when the reader starts it: their own Bookmarks list, page after page (EVERY
+  PAGE OF THE BOOKMARKS, BY ITSELF), and the works' own download files, saved
+  by the browser into its Downloads (THE FICS' OWN FILES, ASKED OF AO3). A
+  work's words never pass through the app or into the cloud by that road.
 - A game is won from what the screen shows. It never asks to recall one book
   out of a shelf of thousands.
 
