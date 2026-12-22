@@ -3726,6 +3726,16 @@ SHOTS["ch-fleet"] = { async at(dev) {
   await gameAt("fleet"); const t = need(".board"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { theirs: need(".fleetg:not(.small)"), mine: need(".fleetg.small") } };
 } };
+/* 🔖 Warmer, warmer: three dabs in, blue far from the bookmark and gold near it */
+SHOTS["ch-warmer"] = { async at(dev) {
+  gcSeed(); warmDeal(20261222); const s = arcSlot("warm"); s.tx = .74; s.ty = .3; await gameAt("warm");
+  const b = need("#warmBox"); await place(need("#warmRead"), 30); await wait(300);
+  const cv = need("canvas.foilcv", b), r = cv.getBoundingClientRect(), ev = (t, x, y) => cv.dispatchEvent(new PointerEvent(t, { clientX: r.left + r.width * x, clientY: r.top + r.height * y, bubbles: true, pointerId: 1 }));
+  [[.13, .8], [.36, .64], [.58, .46]].forEach(p => { ev("pointerdown", p[0], p[1]); ev("pointermove", p[0] + .06, p[1] - .045); ev("pointerup", p[0] + .06, p[1] - .045); });
+  await wait(400);
+  const mark = (l, t, w, h) => { const e = document.createElement("i"); e.style.cssText = "position:absolute;pointer-events:none;left:" + l + "%;top:" + t + "%;width:" + w + "%;height:" + h + "%"; b.appendChild(e); return e; };
+  return { clip: gameBox([need("#warmRead"), need("#warmBar"), b], dev, { top: 3 }), spots: { foil: mark(8, 10, 30, 22), rub: mark(54, 34, 15, 19), bar: need("#warmBar") } };
+} };
 /* 🗝 The library crawl: the first floor part seen, a book that can be read down and one that is bigger */
 SHOTS["ch-crawl"] = { async at(dev) {
   const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.pages = [220, 310, 420, 180, 540, 260, 640, 380][i % 8] + (i >> 3) * 30; });
