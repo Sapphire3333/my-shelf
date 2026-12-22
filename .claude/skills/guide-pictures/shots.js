@@ -1628,6 +1628,11 @@ const diaryStandIn = () => {
     note: [{ m: "The cover didn't change after I picked a new one", t: Date.now() - 3600e3, at: "14:02", v: "book", b: APP_VERSION, w: 412, h: 915, fs: 132, after: [[0, 0, "openBook"], [0, 0, "coverPick"]] }] };
 };
 /* ⚙ Settings → 🩺 If something is wrong → ⏱ Where the time goes: the head of the card */
+SHOTS["set-face"] = { async at(dev) {
+  settings.appFace = "atkinson"; applyLook(); await setGoTo("colours", "#setLooks"); await wait(600); fabOff();
+  const sec = need("#setLooks"); await until(() => !$(".golit"), 5000); await place(sec, 20);
+  return { clip: box([need(".heading", sec), need("#einkChk", sec).closest("label")], dev === "ph" ? 6 : 14), spots: { face: need("[data-face]", sec).parentElement, eink: need("#einkChk", sec).closest("label") } };
+} };
 SHOTS["set-time"] = { async at(dev) {
   diaryStandIn();
   await setGoTo("trouble", "#setTime"); await wait(600); fabOff();
