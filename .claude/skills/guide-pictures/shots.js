@@ -2172,6 +2172,15 @@ SHOTS["in-scripture"] = { async at(dev) { insSeed(); const bs = books.filter(b =
   bs[0].canvasText = "<p>The keeper's patience reads like grace: unearned, as in John 3:16. Mercy comes late in it; see Rom. 8:1.</p>"; bs[1].quotes = ["<p>No guilt is too old for mercy.</p>"]; bs[1].canvasText = "<p>Psalm 23 is under the whole book.</p>"; drawMemoDrop();
   SCR.kjv = { "John 3:16": "# For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life." }; settings.scrTr = "kjv"; SCR.scan = null; SCR.open.clear(); SCR.open.add(scrKey(scrFind("John 3:16")[0])); SCR.ref = "John"; SCR.theme = "mercy";
   return insCard(dev, "words", "#secScr", { refs: "#secScr details[data-scrg]", verse: "#secScr .scrv", tr: "#secScr .scrtr", words: "#secScr .scrlbl" }); } };
+/* 🏛 The library as a room, a spine pulled out. The 3D engine is fetched for this one from the same address the app uses */
+SHOTS["in-room3d"] = { async at(dev) { insSeed(); window.MEND_THREE = MEND_SRC[0];
+  const gs = ["Fantasy", "Mystery", "Adventure"]; for (let i = 0; i < 450; i++) books.push(Object.assign(blankBook("guide-rm" + i), { title: ["The Tin Lighthouse", "A Ledger of Rain", "Nine Quiet Doors", "The Paper Orchard", "Salt and Meridian"][i % 5] + " " + (i + 1), author: ["Nell Ashgrove", "Mira Vantwell", "Oskar Dellamere", "Ines Kowalczyk"][i % 4], status: "finished", pages: 140 + (i * 53) % 640, genres: [gs[i % 3]], rating: 6 + i % 5 }));
+  drawMemoDrop(); await goTab("insights"); await wait(400); lrOpen(); const o = need("#lrOver"); o.style.right = o.style.bottom = "auto"; o.style.width = (dev === "ph" ? innerWidth : Math.min(innerWidth, 1240)) + "px"; o.style.height = Math.min(innerHeight, dev === "ph" ? 640 : 640) + "px";
+  await until(() => LR.v, 30000); await wait(1500); fabOff();
+  const V = LR.v, st = need("#lrStage"); V.setOut(40); await wait(900);
+  const b = o.getBoundingClientRect(), r = st.getBoundingClientRect();
+  return { clip: { x: 0, y: 0, w: Math.round(b.width), h: Math.round(b.height) }, spots: { jump: need(".lrjump"), walk: { left: r.left + r.width * .15, top: r.top + r.height * .12, width: r.width * .7, height: r.height * .3 }, spine: need("#lrInfo") } };
+} };
 /* 🛂 Your passport */
 SHOTS["in-passport"] = { async at(dev) { return insCard(dev, "places", "#secPassport", { ppst: "#secPassport .ppst", ppturn: "#secPassport [data-ppturn]" }); } };
 /* 🗺 The atlas */
