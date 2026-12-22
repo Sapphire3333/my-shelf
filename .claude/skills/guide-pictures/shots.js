@@ -197,6 +197,15 @@ SHOTS["se-meaning"] = { async at(dev) {
   box2.innerHTML = meanHtml(); wireOpen(box2, false); hydrateCovers(box2); await wait(500); await place(box2, 20);
   return { clip: gameBox([box2], dev, { top: 3 }), spots: { box: need(".lbl", box2), row: need(".row", box2), why: need(".meansnip", box2) } };
 } };
+/* 🕸 The web of quotes: one quote in the middle, two linked with it */
+SHOTS["qt-web"] = { async at(dev) {
+  const B = id => books.find(x => x.id === id), a = B("guide-b0"), b = B("guide-b1"), c = B("guide-b2"); if (!a || !b || !c) throw new Error("the seed's books are not there");
+  a.quotes = ["<p>The lantern was still warm when she found it, and older than the lore about it.</p>"]; b.quotes = ["<p>What is kept lit is kept for someone.</p>"]; c.quotes = ["<p>A light nobody asked for is still a light.</p>"];
+  const k = x => quoteKey({ b: x, t: x.quotes[0] }); a.qLinks = [[k(a), k(b)], [k(a), k(c)]].map(p => p[0] < p[1] ? p : [p[1], p[0]]); delete b.qLinks; delete c.qLinks;
+  [b, c].forEach(x => { const mine = a.qLinks.filter(p => p[0].split("|")[0] === x.id); if (mine.length) { x.qLinks = mine; } }); a.qLinks = a.qLinks.filter(p => p[0].split("|")[0] === a.id); if (!a.qLinks.length) delete a.qLinks;
+  QL.at = k(a); QL.trail = []; QL.find = ""; await goTab("quotes"); const w = await until(() => $("#qlWeb"), 6000); fabOff(); await wait(400); await place(w, 14);
+  return { clip: gameBox([w], dev, { top: 3 }), spots: { here: need(".qlhere", w), linked: need("[data-qlgo]", w), find: need("#qlFind", w) } };
+} };
 /* and with a word typed: the names, a title, Also in */
 SHOTS["se-typed"] = { async at(dev) {
   const b = books.find(x => x.id === "guide-b0"); if (b) { b.quotes = ["<p>The lantern was still warm when she found it, and older than the lore about it.</p>"]; b.keywords = (b.keywords || []).concat("Lantern lore"); }
