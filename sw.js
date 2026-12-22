@@ -144,7 +144,9 @@ self.addEventListener("activate", e => {
        READ ON THE DEVICE in index.html. Minutes of work a new build must not undo. */
     /* "my-shelf-music" holds the songs fetched from Drive: see 🎵 MUSIC FROM YOUR DRIVE in
        index.html. Hundreds of megabytes a new build must not make the reader fetch again. */
-    const keep = [CACHE, SHARE, ART_CACHE, LIB_CACHE, NUDGE_CACHE, "my-shelf-ocr", "my-shelf-music"];
+    /* "transformers-cache" holds the language model of 🧭 SEARCH BY MEANING in index.html, put there by its
+       library: 25 MB a new build must not make the reader fetch again. */
+    const keep = [CACHE, SHARE, ART_CACHE, LIB_CACHE, NUDGE_CACHE, "my-shelf-ocr", "my-shelf-music", "transformers-cache"];
     const old = (await caches.keys()).filter(k => keep.indexOf(k) < 0);
     /* a library an older build's cache already holds moves across before that
        cache goes, so the build that brings LIB_CACHE has no gap of its own */
