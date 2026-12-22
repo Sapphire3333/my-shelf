@@ -3726,6 +3726,14 @@ SHOTS["ch-fleet"] = { async at(dev) {
   await gameAt("fleet"); const t = need(".board"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { theirs: need(".fleetg:not(.small)"), mine: need(".fleetg.small") } };
 } };
+/* 🗝 The library crawl: the first floor part seen, a book that can be read down and one that is bigger */
+SHOTS["ch-crawl"] = { async at(dev) {
+  const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.pages = [220, 310, 420, 180, 540, 260, 640, 380][i % 8] + (i >> 3) * 30; });
+  diced(() => crlDeal()); const s = arcSlot("crl"); for (let r = 2; r < s.h; r++) for (let c = 0; c < CRL_W; c++) s.seen[r * CRL_W + c] = 1; s.log = "The far door is at the top. Its key is somewhere on this floor.";
+  await gameAt("crl"); const g = need(".crlgrid"); await place(g, 30); await wait(300);
+  const small = $(".crlc.mon:not(.over)", g) || need(".crlc.mon", g), big = $(".crlc.mon.over", g) || small;
+  return { clip: gameBox([need(".crlhud"), g], dev, { top: 3 }), spots: { you: need(".crlc.me", g), book: small, big, hud: need(".crlhud"), door: need(".crlc.door", g) } };
+} };
 /* 🛎 Pinball: mid-game, two bumpers lit, the ball over the left flipper */
 SHOTS["ch-pinball"] = { async at(dev) {
   const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9, 7, 8, 10, 6, 8, 9, 7][i % 8]; });
