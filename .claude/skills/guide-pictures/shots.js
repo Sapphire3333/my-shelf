@@ -3736,6 +3736,19 @@ SHOTS["ch-warmer"] = { async at(dev) {
   const mark = (l, t, w, h) => { const e = document.createElement("i"); e.style.cssText = "position:absolute;pointer-events:none;left:" + l + "%;top:" + t + "%;width:" + w + "%;height:" + h + "%"; b.appendChild(e); return e; };
   return { clip: gameBox([need("#warmRead"), need("#warmBar"), b], dev, { top: 3 }), spots: { foil: mark(8, 10, 30, 22), rub: mark(54, 34, 15, 19), bar: need("#warmBar") } };
 } };
+/* 🌁 The foggy shelf: two patches wiped, one of the four found and lit */
+const fogSeed = () => { gcSeed(); ["The Salt Road", "Nine Lanterns", "Mirror Lake", "A Winter Ledger", "Paper Kites", "The Glass Orchard", "Low Tide at Noon", "Harbour Lights", "Fern and Flint", "Quiet Engines", "Marrow Hill", "Tin Stars", "The Slow Ferry", "Owl Post", "Green Ink", "Seven Bridges"].forEach((t, k) => { if (!books.find(x => x.title === t)) books.push(Object.assign(blankBook("guide-f" + k), { title: t, author: "Nell Ashgrove", status: "want", pages: 200 + k * 11 })); }); };
+SHOTS["ch-foggy"] = { async at(dev) {
+  fogSeed(); delete settings.fogBest; diced(() => fogDeal()); const s = arcSlot("fog"); s.want = [2, 6, 11, 15]; s.ms = 14000; await gameAt("fog");
+  const b = need("#fogBox"); await place(need(".fogwant"), 40); await wait(300);
+  const cv = need("canvas.foilcv", b), ev = (t, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(t, { clientX: r.left + r.width * x, clientY: r.top + r.height * y, bubbles: true, pointerId: 1 })); };
+  const mid = i => { const B = b.getBoundingClientRect(), r = need('[data-fogsp="' + i + '"]', b).getBoundingClientRect(); return [(r.left + r.width / 2 - B.left) / B.width, (r.top - B.top) / B.height, (r.bottom - B.top) / B.height]; };
+  const wipe = (i, to) => { const p = mid(i), q2 = mid(to), h = p[2] - p[1]; ev("pointerdown", p[0], p[1] + h * .1); for (const k of [.3, .5, .7, .92]) ev("pointermove", p[0] + (q2[0] - p[0]) * k, p[1] + h * k); for (const k of [.7, .4, .12]) ev("pointermove", q2[0], q2[1] + h * k); ev("pointerup", q2[0], q2[1] + h * .12); };
+  wipe(5, 7); const p = mid(6); ev("pointerdown", p[0], (p[1] + p[2]) / 2); ev("pointerup", p[0], (p[1] + p[2]) / 2);
+  wipe(12, 13); await wait(350);
+  const mark = (l, t, w, h) => { const e = document.createElement("i"); e.style.cssText = "position:absolute;pointer-events:none;left:" + l + "%;top:" + t + "%;width:" + w + "%;height:" + h + "%"; b.appendChild(e); return e; };
+  return { clip: gameBox([need(".fogwant"), need("#fogRead"), b], dev, { top: 3 }), spots: { want: need(".fogwant"), fog: mark(4, 8, 30, 20), spine: need('[data-fogsp="6"]', b), time: need("#fogRead") } };
+} };
 /* 🗝 The library crawl: the first floor part seen, a book that can be read down and one that is bigger */
 SHOTS["ch-crawl"] = { async at(dev) {
   const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.pages = [220, 310, 420, 180, 540, 260, 640, 380][i % 8] + (i >> 3) * 30; });
