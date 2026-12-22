@@ -193,7 +193,10 @@ def sweep(n):
 
 def show(name, out):
     print("== " + name)
-    print(json.dumps(out, ensure_ascii=False, indent=1))
+    # a failure's words may end on half an emoji (a check cuts its message by
+    # length): that half cannot be printed as it is, so it goes out escaped
+    try: print(json.dumps(out, ensure_ascii=False, indent=1))
+    except UnicodeEncodeError: print(json.dumps(out, ensure_ascii=True, indent=1))
 
 
 if not base: base = serve(root)
