@@ -3749,6 +3749,20 @@ SHOTS["ch-foggy"] = { async at(dev) {
   const mark = (l, t, w, h) => { const e = document.createElement("i"); e.style.cssText = "position:absolute;pointer-events:none;left:" + l + "%;top:" + t + "%;width:" + w + "%;height:" + h + "%"; b.appendChild(e); return e; };
   return { clip: gameBox([need(".fogwant"), need("#fogRead"), b], dev, { top: 3 }), spots: { want: need(".fogwant"), fog: mark(4, 8, 30, 20), spine: need('[data-fogsp="6"]', b), time: need("#fogRead") } };
 } };
+/* 🖌 The scratch board: the panel open, a few strokes in three widths */
+SHOTS["today-board"] = { async at(dev) {
+  gcSeed(); await goTab("overview"); await wait(600); sbdN = 2; settings.sbdNib = "mid"; sbdShow(); await wait(500); fabOff();
+  const d = need("#sbdPanel"), b = need("#sbdBox", d), ev = (t, x, y) => { const cv = need("canvas.foilcv", b), r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(t, { clientX: r.left + r.width * x, clientY: r.top + r.height * y, bubbles: true, pointerId: 1 })); };
+  const draw = pts => { ev("pointerdown", pts[0][0], pts[0][1]); pts.slice(1).forEach(p => ev("pointermove", p[0], p[1])); ev("pointerup", pts[pts.length - 1][0], pts[pts.length - 1][1]); };
+  const arc = (cx, cy, r, a0, a1, n) => { const o = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r * .8]); } return o; };
+  /* a sun over three hills, and a few birds */
+  draw(arc(.7, .25, .11, 0, 6.3, 28)); for (let k = 0; k < 8; k++) { const a = k * .785; draw([[.7 + Math.cos(a) * .15, .25 + Math.sin(a) * .12], [.7 + Math.cos(a) * .21, .25 + Math.sin(a) * .168]]); }
+  need('[data-sbdnib="broad"]', d).click(); draw(arc(.25, .95, .32, 3.4, 6.1, 20)); draw(arc(.72, 1.0, .36, 3.3, 6.0, 20));
+  need('[data-sbdnib="fine"]', d).click(); for (const [x, y] of [[.2, .22], [.34, .3], [.14, .36]]) draw([[x - .05, y - .02], [x - .025, y + .012], [x, y - .01], [x + .025, y + .012], [x + .05, y - .02]]);
+  need('[data-sbdnib="mid"]', d).click(); await wait(300);
+  const fx = document.getElementById("foilFx"); if (fx) fx.remove();
+  return { clip: box([d], 8), spots: { board: b, nib: need('[data-sbdnib="mid"]', d), fresh: need("#sbdNew", d) } };
+} };
 /* 🗝 The library crawl: the first floor part seen, a book that can be read down and one that is bigger */
 SHOTS["ch-crawl"] = { async at(dev) {
   const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.pages = [220, 310, 420, 180, 540, 260, 640, 380][i % 8] + (i >> 3) * 30; });
