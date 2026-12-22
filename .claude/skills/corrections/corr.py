@@ -495,7 +495,7 @@ class File:
                for s in (x.get("screen") or []) if isinstance(s, dict) and s.get("title")]
         return self._book("screen", book, story, {"to": to, "was": was, "why": why, "src": src, "doubt": doubt}, keep=("to", "was"))
 
-    def cover(self, book, urls, story=None, why=""):
+    def cover(self, book, urls, story=None, why="", swap=False):
         """Covers found for a book, a collection or a story (kind "cover", build 2026-11-16.2 on).
         urls: [{"url", "src", "w", "h", "label"}], best first; url is https (or a data:image URL),
         w × h the picture's own size as downloaded here (cover_look), and none of them grey. The
@@ -504,7 +504,10 @@ class File:
         (covMine), and unticked where it is theirs by its date alone. A book or story takes the
         first one better than theirs; a collection shows
         up to four, each with its `label` ("series art", "box set", "#1"), for them to choose.
-        Returns None when no url is usable."""
+        swap=True (build 2026-12-22.32 on): the book or story wears a good picture that was made for
+        another one, and this is its own; the app then gives a row though the cover is fine, showing
+        both, ticked, and such a file never goes in by itself. Never offered where they pasted or
+        chose the cover. Returns None when no url is usable."""
         keep = []
         for u in urls or []:
             url = str((u or {}).get("url") or "")
@@ -520,7 +523,10 @@ class File:
         if not keep:
             return None
         coll = story is None and book.get("type") == "collection"
-        return self._book("cover", book, story, {"urls": keep[:4 if coll else 3], "why": why})
+        extra = {"urls": keep[:4 if coll else 3], "why": why}
+        if swap and not coll:
+            extra["swap"] = True
+        return self._book("cover", book, story, extra)
 
     def coverat(self, book, u, story=None):
         """Where a cover came from (kind "coverat"): an address on Apple's or Amazon's
