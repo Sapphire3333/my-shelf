@@ -186,6 +186,17 @@ SHOTS["se-doors"] = { async at(dev) {
   const m = need("#main").getBoundingClientRect(), r = box([need("#sq"), doors, bx], 0);
   return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { door: $('[data-srdoor="gen"]'), narrow: $("#srDoorQ"), pane: $('[data-srpane="stage"]') } };
 } };
+/* 🧭 Search by meaning: three near books under a search no title answers, each with the line that matched (the rows are set by hand: no model is fetched for a picture) */
+SHOTS["se-meaning"] = { async at(dev) {
+  aiSeed(); settings.meanOn = true; delete settings.meanOff; MEAN.ex = async () => ({ data: new Float32Array(MEAN_D), dims: [1, MEAN_D] }); MEAN.got = true; meanGo = async () => {};
+  S.filter = null; S.stages = []; S.pane = ""; S.door = "";
+  await goTab("search"); const i = need("#sq"); i.value = "who keeps the light"; i.dispatchEvent(new Event("input", { bubbles: true }));
+  const box2 = await until(() => $("#sMean"), 6000); fabOff(); await wait(400);
+  const pick = (id, src, snip) => ({ b: books.find(x => x.id === id), s: .4, src, snip });
+  MEAN.rows = [pick("guide-as0", "ch3", "Ilse trimmed the wick and set the lamp back in its iron cradle, and counted the boats again from the wall."), pick("guide-b0", "blurb", "A keeper counts the boats in each night, until one night there is a boat too many."), pick("guide-b2", "quote", "The lantern was still warm when she found it.")].filter(r => r.b);
+  box2.innerHTML = meanHtml(); wireOpen(box2, false); hydrateCovers(box2); await wait(500); await place(box2, 20);
+  return { clip: gameBox([box2], dev, { top: 3 }), spots: { box: need(".lbl", box2), row: need(".row", box2), why: need(".meansnip", box2) } };
+} };
 /* and with a word typed: the names, a title, Also in */
 SHOTS["se-typed"] = { async at(dev) {
   const b = books.find(x => x.id === "guide-b0"); if (b) { b.quotes = ["<p>The lantern was still warm when she found it, and older than the lore about it.</p>"]; b.keywords = (b.keywords || []).concat("Lantern lore"); }
@@ -2137,6 +2148,11 @@ SHOTS["in-finish"] = { async at(dev) {
 SHOTS["in-drawn"] = { async at(dev) { return insCard(dev, "time", "#secTimeline", { tlmove: "#secTimeline [data-tlmove]", tlzoom: "#secTimeline [data-tlzoom]", tlview: "#secTimeline [data-tlview]", tlbig: "#secTimeline [data-tlbig]" }); } };
 /* 🗓 What you read, and when */
 SHOTS["in-period"] = { async at(dev) { return insCard(dev, "time", "[data-insby]", { insby: "[data-insby]", insWhen: "#insWhen" }); } };
+/* 🕰 Your shelf on a day: sixty days back */
+SHOTS["in-onaday"] = { async at(dev) { insSeed(); const T = todayStr(), ago = n => tmAdd(T, -n), ms = d => new Date(d + "T12:00").getTime();
+  books.filter(b => !isColl(b)).slice(0, 14).forEach((b, i) => { b.created = ms(ago(400 - i * 22)); if (i < 5) { b.status = "finished"; b.dateFinished = ago(190 - i * 28); b.readings = [{ id: "g" + i, start: ago(205 - i * 28), end: ago(190 - i * 28) }]; b.rating = [8, 9, 7, 8.5, 6][i]; }
+    else if (i < 7) { b.status = "reading"; b.pages = "360"; b.readings = [{ id: "g" + i, start: ago(75 - i), end: "", open: true }]; b.progLog = [{ d: ago(72), p: 40 + i * 9 }, { d: ago(63), p: 118 + i * 20 }, { d: ago(20), p: 300 }]; } else { b.status = "want"; b.readings = []; } });
+  drawMemoDrop(); TM_DAY = ago(60); return insCard(dev, "time", "#secTm", { slide: "#tmSlide", tiles: "#secTm .tmtiles", rows: "#secTm .tmrow" }); } };
 /* 🛂 Your passport */
 SHOTS["in-passport"] = { async at(dev) { return insCard(dev, "places", "#secPassport", { ppst: "#secPassport .ppst", ppturn: "#secPassport [data-ppturn]" }); } };
 /* 🗺 The atlas */
