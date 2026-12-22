@@ -3726,6 +3726,16 @@ SHOTS["ch-fleet"] = { async at(dev) {
   await gameAt("fleet"); const t = need(".board"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { theirs: need(".fleetg:not(.small)"), mine: need(".fleetg.small") } };
 } };
+/* 🛎 Pinball: mid-game, two bumpers lit, the ball over the left flipper */
+SHOTS["ch-pinball"] = { async at(dev) {
+  const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9, 7, 8, 10, 6, 8, 9, 7][i % 8]; });
+  diced(() => pnbDeal()); await gameAt("pnb");
+  const cv = need("#pnbCv"), G = PNBG; CVG.now = null; cancelAnimationFrame(CVG.raf);
+  Object.assign(G, { on: true, score: 1240, lit: [1, 0, 1, 0, 0], balls: 2, mult: 2, said: "", ball: { x: -.5, y: 5.6, vx: 0, vy: 0 } }); pnbSaid(G);
+  await place(cv, 20); await wait(300); pnbDraw(G, cv); const r = cv.getBoundingClientRect(), u = Math.min(r.width / CVG_W, r.height / PNB_H), ox = r.left + (r.width - CVG_W * u) / 2, oy = r.top + (r.height - PNB_H * u) / 2;
+  const sq = (x, y, w, h) => ({ left: ox + (x + CVG_W / 2) * u, top: oy + y * u, width: w * u, height: h * u });
+  return { clip: gameBox([cv], dev, { top: 3 }), spots: { flip: sq(-1.5, PNB_H - 1.6, 3, 1.1), bump: sq(-.4, 1.35, .8, .8), bar: sq(-1.2, .1, 2.4, .45), balls: sq(-CVG_W / 2 + .7, .55, .8, .35) } };
+} };
 /* 📖 The bindery: the grime half off, the cloth in hand. Its 3D engine is not in the repo: before retaking this one, put three.js 0.188's
    build/three.module.js and three.core.js in a folder __three/ beside index.html (npm pack three), which the app is pointed at here */
 SHOTS["ch-bindery"] = { async at(dev) {
