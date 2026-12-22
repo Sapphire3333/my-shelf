@@ -2545,6 +2545,17 @@ SHOTS["ai-reading"] = { async at(dev) {
   const lbls = $$(".lbl", h), lb = t => lbls.find(l => l.textContent.startsWith(t));
   return aiPage(dev, [h], { box: $("h3", h), whole: $(".tasteprof", h), bych: $("details summary", h), differs: lb("What makes"), cast: lb("Who is in it"), setting: lb("Where and when"), cover: lb("A cover"), copy: $("[data-aicopy]", h), new: $("[data-airead]", h) });
 } };
+/* 📓 The story bible: a slip marked To fix, the folds under it (one slip, so a phone shows the folds too) */
+SHOTS["ai-bible"] = { async at(dev) {
+  aiSeed(); const b = at_("guide-as0"); settings.sbPicky = 2;
+  b.bible = { at: todayStr(), model: CLAUDE_SONNET, n: 8, of: 8, words: 7200, cut: 0,
+    slips: [{ k: 1, t: "How many boats there are", a: [1, "Nine boats went out and she wrote nine in the book", 1], b: [5, "the eleventh boat had not come back either", 1], note: "Nine boats in chapter 1, at least eleven by chapter 5." },],
+    cast: [{ name: "Ilse Marrow", facts: "keeps the lamp (ch. 1); writes everything down (ch. 1); left-handed (ch. 4)" }, { name: "Teodor Vance", facts: "the harbourmaster (ch. 2); counts one short (ch. 2)" }],
+    places: [{ name: "Saltmere", facts: "a harbour town on a cold coast (ch. 1)" }], time: [{ ch: 1, what: "The lamp fails for the third night." }, { ch: 2, what: "Teodor arrives with his own count." }, { ch: 5, what: "The fog closes the harbour." }], threads: [{ name: "The letter", state: "unopened since chapter 3" }] };
+  b.bibleMarks = { [sbKey("How many boats there are")]: "f" };
+  const h = await aiAt("guide-as0", "#sbBox");
+  return aiPage(dev, [h], { box: $("h3", h), slip: need(".sbslip", h), mark: need("[data-sbmark]", h), picky: need(".sbpicky", h) });
+} };
 /* 🧵 Start a new chat */
 SHOTS["ai-newchat"] = { async at(dev) {
   const h = await aiAt("guide-as0", ".nchat");
