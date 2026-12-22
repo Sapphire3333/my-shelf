@@ -19006,11 +19006,42 @@ const metaSigOf=(v,key)=>{try{return strHash(canonJson(leanQuiet(key,v)));}catch
 /* per list, [the hash of this device's copy as plain text, the cloud's fingerprint]
    when pullAll last found the two the same */
 const PULL_SAME={};
+/* ┌─ THE LIST OF LISTS IS ASKED FOR A PAGE AT A TIME ───────────────────────────┐
+   │ The cloud answers a question with a thousand rows and stops, and the meta │
+   │ table is not a few dozen lists: every bin entry, every 🐞 report, its      │
+   │ answer and its screen, every chat the 📚 button left is a row of its own.  │
+   │ Past a thousand of them, the pull's one question for every key and stamp  │
+   │ (metaPullRows) came back short, in whatever order the cloud chose, and a  │
+   │ key that was not in the answer read as a key the cloud does not hold: its │
+   │ list was never fetched, so a change on one device never reached the       │
+   │ other; this device's copy of it was sent up again at every pull           │
+   │ (the newcomers' check found "nothing there"); and a chat waiting in       │
+   │ inbox:<id> was not seen by any copy. The same trap the books' own listing │
+   │ fell in, and is noted at, in pullAll.                                     │
+   │ metaPaged asks any such question by key, META_PAGE rows a time, until a   │
+   │ page comes back short, and gives every row. A client that cannot order    │
+   │ and range (the smoke's older stand-in) is asked once, as before. The      │
+   │ values of the lists that moved are asked for META_ASK keys a time, so a   │
+   │ copy catching up on many is neither cut at a thousand nor sent an address │
+   │ too long to carry. The 🐞 list's own read (bugFetch) goes the same way.    │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+const META_PAGE=1000,META_ASK=150;
+async function metaPaged(make){
+  const all=[];
+  for(let from=0;;from+=META_PAGE){
+    let qq=make();const paged=typeof qq.order==="function"&&typeof qq.range==="function";
+    if(paged)qq=qq.order("key",{ascending:true}).range(from,from+META_PAGE-1);
+    const {data,error}=await qq;
+    if(error||!Array.isArray(data))return {data:null,error:error||new Error("the cloud gave no answer")};
+    for(const r of data)all.push(r);
+    if(!paged||data.length<META_PAGE)return {data:all,error:null};
+  }
+}
 /* {rows: the lists fetched, has: every key the cloud holds with its stamp (null the old way), error} */
 async function metaPullRows(s,uid){
   const L=metaLeanFor(uid);
   if(L.ok!==false){
-    const {data:heads,error}=await s.from("meta").select("key,at").eq("user_id",uid);
+    const {data:heads,error}=await metaPaged(()=>s.from("meta").select("key,at").eq("user_id",uid));   /* every key, not the first thousand — see THE LIST OF LISTS IS ASKED FOR A PAGE AT A TIME */
     if(!error&&Array.isArray(heads)){
       L.ok=true;
       const has=new Map(heads.map(h=>[h.key,+h.at||0]));
@@ -19021,15 +19052,18 @@ async function metaPullRows(s,uid){
       if(META_TIMED.some(k=>want.has(k))&&has.has("metaTimes"))want.add("metaTimes");
       if(want.has("metaTimes"))META_TIMED.forEach(k=>{if(has.has(k))want.add(k);});
       if(!want.size)return {rows:[],has,error:null};
-      const {data:rows,error:e2}=await s.from("meta").select("key,value,at").eq("user_id",uid).in("key",[...want]);
-      return {rows:e2?null:(rows||[]),has,error:e2||null};
+      const keys=[...want],rows=[];
+      for(let i=0;i<keys.length;i+=META_ASK){
+        const {data,error:e2}=await s.from("meta").select("key,value,at").eq("user_id",uid).in("key",keys.slice(i,i+META_ASK));
+        if(e2)return {rows:null,has,error:e2};
+        for(const r of data||[])rows.push(r);}
+      return {rows,has,error:null};
     }
     if(!metaAtMissing(error))return {rows:null,has:null,error:error||new Error("the cloud gave no answer")};
     L.ok=false;
   }
   /* a cloud without at: everything comes down but the screens, which a stand-in client without .not drops here instead */
-  let qq=s.from("meta").select("key,value").eq("user_id",uid);if(typeof qq.not==="function")qq=qq.not("key","like","screen:%").not("key","like","bug%");
-  const {data,error}=await qq;
+  const {data,error}=await metaPaged(()=>{let qq=s.from("meta").select("key,value").eq("user_id",uid);if(typeof qq.not==="function")qq=qq.not("key","like","screen:%").not("key","like","bug%");return qq;});
   return {rows:Array.isArray(data)?data.filter(r=>!(r&&(String(r.key).indexOf("screen:")===0||bugKey(r.key)))):data,has:null,error};
 }
 /* what this device now holds of each: the cloud's stamp and its value's fingerprint.
@@ -24881,6 +24915,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-22.10",nogo:1,noguide:"a fault in the sync put right; no control was added, moved or renamed",lines:["<b>☁ A sync reads every list again.</b> Every bin entry, every 🐞 report and every chat sent with the 📚 button is a small list of its own in your cloud, and once a cloud holds more than a thousand of them a sync read only the first thousand. What fell past that line never arrived: a chat sent from claude.ai could wait for days, and a list changed on one device could stay as it was on the other, while this device sent its own copy up again at every sync. Each sync now reads them all, a page at a time.","The first sync on each device after this build may take a little longer: it fetches what it had been missing."]},
   {v:"2026-12-22.9",go:["lib:aitop"],guide:["ai|gamebook"],lines:["<b>🎲 Play an AI story as a gamebook.</b> On an AI story's page, under ✨ With Claude, <b>🎲 Make the gamebook</b> has Claude tell the story again with you making its main character's choices: a dozen or two passages, paths that part and join, and several endings to find.","<b>↶ Back a passage</b> takes a choice back. The price is on the button before you press, and your story is never changed."]},
   {v:"2026-12-22.8",go:["lib:aitop"],guide:["ai|places"],lines:["<b>🗺 The places in one book.</b> On a book's page, under ✨ With Claude, <b>🗺 Map its places</b> has Claude list where the story goes, in order, from the blurb and your notes, or from an AI story's own text. The real places stand on a map, numbered and joined; invented ones are listed without a pin.","The price is on the button before you press. A pin is a good guess, not a survey, and nothing on the book is changed: Set in stays yours."]},
   {v:"2026-12-22.7",go:["el:insights:#secScr"],guide:["ins|scripture"],lines:["<b>📖 Scripture in your words.</b> Write a reference the usual way in a note, a list, a quote or an AI story (John 3:16, 1 Cor 13:4-7, Rom. 8:1) and the app finds it. On the book's page, <b>📖 Scripture in it</b> lists them; press one and its verses open, in the King James Version or the World English Bible, both in the public domain and fetched once.","In ✨ Insights → ✍ Your words, every reference on your shelf stands in the Bible's order with the books of yours that cite it, and <b>a concordance of your own words</b> counts grace, mercy, forgiveness, guilt and more across what you wrote, with the lines. Add words of your own."]},
@@ -30540,7 +30575,7 @@ async function bugFlush(){
 /* the reports and answers newer than the last look, this device's and the others' */
 async function bugFetch(){
   if(!bugCloudOn())return false;await bugLoad();
-  let got=null;try{got=await SYNC.supa.from("meta").select("key,value,at").eq("user_id",SYNC.user.id).like("key","bug%").gt("at",BUGR.at);}catch(e){return false;}
+  let got=null;try{got=await metaPaged(()=>SYNC.supa.from("meta").select("key,value,at").eq("user_id",SYNC.user.id).like("key","bug%").gt("at",BUGR.at));}catch(e){return false;}
   if(!got||got.error||!Array.isArray(got.data))return false;
   for(const row of got.data){const k=String(row.key),v=row.value;if(!bugKey(k)||!v||typeof v!=="object")continue;
     BUGR.at=Math.max(BUGR.at,+row.at||0);const id=k.slice(k.indexOf(":")+1);
