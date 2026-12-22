@@ -2591,6 +2591,13 @@ SHOTS["ai-bible"] = { async at(dev) {
   const h = await aiAt("guide-as0", "#sbBox");
   return aiPage(dev, [h], { box: $("h3", h), slip: need(".sbslip", h), mark: need("[data-sbmark]", h), picky: need(".sbpicky", h) });
 } };
+/* 🗺 The places in one book: five stops, four on the map, one invented */
+SHOTS["ai-places"] = { async at(dev) {
+  aiSeed(); const b = at_("guide-as0");
+  b.placeMap = { at: todayStr(), model: CLAUDE_SONNET, note: "The three ports are sure; Saltmere is the story's own.", stops: [{ name: "Saltmere", real: false, lat: null, lon: null, what: "The lamp fails for the third night." }, { name: "Bergen", real: true, lat: 60.39, lon: 5.32, what: "Teodor's count is first made here." }, { name: "Lerwick", real: true, lat: 60.15, lon: -1.14, what: "A boat is seen that should not be." }, { name: "Tórshavn", real: true, lat: 62.01, lon: -6.77, what: "The letter is posted." }, { name: "Bergen", real: true, lat: 60.39, lon: 5.32, what: "The count is taken again." }] };
+  const h = await aiAt("guide-as0", "#pmBox");
+  return aiPage(dev, [h], { box: $("h3", h), map: need(".pmsvg", h), list: need(".pmlist", h) });
+} };
 /* 🧵 Start a new chat */
 SHOTS["ai-newchat"] = { async at(dev) {
   const h = await aiAt("guide-as0", ".nchat");
