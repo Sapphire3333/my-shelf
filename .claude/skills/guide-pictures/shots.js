@@ -3680,7 +3680,7 @@ SHOTS["ch-dig"] = { async at(dev) {
   await place(cv, 20); digDraw(G, cv);
   const r = cv.getBoundingClientRect(), u = Math.min(r.width / CVG_W, r.height / (1.2 + DIG_DEEP)), X = v => r.left + r.width / 2 + v * u, Y = v => r.top + 1.2 * u + v * u, o = G.things.find(t => t.kind === "book" && t.tier === 0) || G.things[0];
   return { clip: gameBox([cv, need(".digbigb")], dev, { top: 3 }), spots: { hook: { left: X(Math.sin(G.a) * G.L) - .3 * u, top: Y(Math.cos(G.a) * G.L) - .3 * u, width: .6 * u, height: .6 * u },
-    thing: { left: X(o.x - o.r), top: Y(digY(G, o) - o.r), width: o.r * 2 * u, height: o.r * 2.7 * u }, clock: { left: r.left + u * .1, top: r.top + u * .08, width: u * 1.3, height: u * .55 }, sum: { left: r.right - u * 1.8, top: r.top + u * .08, width: u * 1.7, height: u * .75 }, big: need(".digbigb") } };
+    thing: { left: X(o.x - o.r), top: Y(digY(G, o) - o.r), width: o.r * 2 * u, height: o.r * 2.7 * u }, order: { left: r.left + u * .08, top: r.top + u * 1.24, width: u * 1.35, height: u * .3 }, clock: { left: r.left + u * .1, top: r.top + u * .08, width: u * 1.3, height: u * .55 }, sum: { left: r.right - u * 1.8, top: r.top + u * .08, width: u * 1.7, height: u * .75 }, big: need(".digbigb") } };
 } };
 /* ♦️ Last card: your turn, three that fit standing up */
 SHOTS["ch-lastcard"] = { async at(dev) {
