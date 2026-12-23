@@ -3915,6 +3915,12 @@ SHOTS["ch-bindinside"] = { async at(dev) {
   const slot = need("#mendSlot"); await place(slot, 20); await wait(400); const r = slot.getBoundingClientRect();
   return { clip: gameBox([slot, need("#mendSay")], dev, { top: 3 }), spots: { inside: { left: r.left + r.width * .3, top: r.top + r.height * .2, width: r.width * .5, height: r.height * .55 } } };
 } };
+/* the books mended so far */
+SHOTS["ch-bindshelf"] = { async at(dev) {
+  const ids = gcSeed(); slotClose("arc", "mend"); settings.mendDone = ids.slice(); settings.mendBook = {}; ids.forEach((id, i) => { settings.mendBook[id] = { at: Date.parse("2026-11-0" + (1 + i % 9) + "T12:00") + i * 864e5, j: ["wipe", "tape", "trim", "gild"], st: 1 + i % 3 }; }); settings.mendBook[ids[2]].p = [["s", 11]];
+  MEND_SHELF = true; MEND_SPINE = ids[2]; await gameAt("mend"); const t = need(".mendshelf"), g = need(".mendtell"); await place(t, 40); await wait(300);
+  const r = { clip: gameBox([t, g], dev, { top: 3 }), spots: { shelf: t } }; MEND_SHELF = false; return r;
+} };
 /* 🍽 The swaying tray: six up, a seventh on its way */
 SHOTS["ch-tray"] = { async at(dev) {
   gcSeed(); diced(() => trayDeal()); await gameAt("ty");
