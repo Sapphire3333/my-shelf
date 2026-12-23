@@ -25327,6 +25327,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-23.40",go:["lib:drive"],noguide:"three faults put right, the card works as its page says",lines:["<b>📥 New in your Drive sees what arrived, however much else changed.</b> When a computer's backup had put thousands of other things in your Drive, the app listed all of it afresh and then said nothing was new. New book files are shown now, and the line under the search names them.","<b>＋ Want to read gets the title and the author the right way round.</b> A file called Title - Author made a book named after its writer. The folder, the authors on your shelf and the way your other files are named say which is which.","<b>🔗 A file named with its number in front</b>, the way 🗂 Sort your Drive writes it, is the sure one for its book."]},
   {v:"2026-12-23.39",go:["tab:library"],noguide:"a fault put right, nothing new to learn",lines:["<b>▤ The worktable keeps the cell you are typing in.</b> When the screen drew itself again, say for news from your other device, the open cell shut and lost what you had typed. It stays open now, with your words and the cursor where they were."]},
   {v:"2026-12-23.37",go:["tab:challenges"],guide:["chal|play"],lines:["<b>🕹 The games deal the books inside your collections too.</b> The dig, Dominoes, Last card, Spine stack, the pond, Pinball, the crawl, Higher or lower, Odd one out, the guessing games, the vault and more dealt only books that stand alone. Now a story in a collection comes up like any other, with its own mark, length and cover."]},
   {v:"2026-12-23.36",go:["ficdrive"],guide:["add|ficfiles"],lines:["<b>📁 Which folder are the fics in? can be searched.</b> The list stopped at the first 300 folders of your Drive, so one further down could not be chosen. Type part of its name; each one found says the folder it is in."]},
@@ -54654,9 +54655,14 @@ async function drvFolderFiles(again,onProg){
   /* the folders under the chosen one, with their names, for the ☁ Drive tab */
   const named=dirs.filter(d=>seen.has(d.id)&&d.id!==f.id).map(d=>({id:d.id,name:d.name,p:(d.parents||[]).find(y=>seen.has(y))||f.id}));
   /* the arrivals noted so far stay, for the files still there */
-  const here=new Set(files.map(x=>x.id)),news=was&&was.id===f.id?(was.news||[]).filter(x=>x&&here.has(x[0])):[];
+  const mine=was&&was.id===f.id,here=new Set(files.map(x=>x.id));let news=mine?(was.news||[]).filter(x=>x&&here.has(x[0])):[];
+  /* and what a whole listing finds that the list before it did not hold is an arrival too. More than DRV_CHG_PAGES of
+     changes anywhere in the Drive, a computer's backup say, bring the look here, and a new file was then in the list and
+     in no news. Only what Drive got since that list: a folder moved in with all it holds is not a thousand arrivals */
+  const fresh=[];if(mine){const had=new Set((was.files||[]).concat(was.out||[]).map(x=>x.id)),since=((was.at||0)-DRV_CHG_SLACK)/60000,now=Math.round(Date.now()/60000),in0=new Set(news.map(x=>x[0]));
+    files.forEach(x=>{if(!had.has(x.id)&&(x.t||0)>since&&!in0.has(x.id)){fresh.push(x);news.push([x.id,now]);}});news=news.slice(-DRV_NEWS_MAX);}
   drvFilesMemo=drvLeaveApply({id:f.id,at:Date.now(),looked:looked.length,dirs:named,files,tok,news,
-    said:{full:true,ms:Date.now()-t0,n:dirs.length+looked.length,why}});
+    said:{full:true,ms:Date.now()-t0,n:dirs.length+looked.length,why,added:fresh.length,names:fresh.slice(0,3).map(x=>x.name)}});
   drvListSave(drvFilesMemo);drvNewSumSave();
   ownAutoSoon();   /* see ⌛ KEEPS ITSELF RIGHT */
   return drvFilesMemo.files;
@@ -54751,6 +54757,31 @@ function drvNewMeta(name){
   /* a title that came out as what is in front of the dash is a file named "Title - Author" */
   return {title:String(base.title||"").replace(/\s+[-–]\s+aka\b.*$/i,"").trim(),author:author.trim(),alt:base.alt||"",series,num};
 }
+/* ---- WHICH SIDE OF THE DASH IS THE AUTHOR ----
+   "One Lamp - Ann Doe.epub" was read as a book called Ann Doe by One Lamp: a name with one dash was always taken as
+   author first. drvNewTurn asks, in this order: the folder it stands in, when that is named as one of the sides; which
+   side is an author on the shelf; and, when neither says, the way the Drive's other names go (drvNameWay counts those
+   with a shelf's author on one side). "Surname, First - Title" is never turned. */
+const drvAuthors=()=>careKeep("drvAuthors","",()=>{const s=new Set(),add=a=>{if(a)authorParts(String(a)).forEach(x=>{const k=softFold(x);if(k)s.add(k);});};
+  books.forEach(b=>{if(!b)return;add(b.author);(b.entries||[]).forEach(en=>{if(en)add(en.author);});});return s;});
+const drvIsAuthor=(x,S)=>{const c=String(x||"").match(/^([^,]+),\s*([^,]+)$/),t=c?c[2]+" "+c[1]:String(x||"");return authorParts(t).some(p=>S.has(softFold(p)));};
+const DRV_WAY=new WeakMap();
+function drvNameWay(){
+  const m=drvFilesMemo;if(!m||!Array.isArray(m.files))return "";if(DRV_WAY.has(m))return DRV_WAY.get(m);
+  const S=drvAuthors();let first=0,last=0;
+  for(const x of m.files){const p=String(x.name||"").replace(/\.[a-z0-9]{2,5}$/i,"").split(/\s+[-–]\s+/);if(p.length!==2)continue;
+    const a=drvIsAuthor(p[0],S),z=drvIsAuthor(p[1].replace(/\s*\([^)]*\)\s*$/,""),S);if(a!==z){if(a)first++;else last++;}}
+  const w=last>=5&&last>first*2?"title":first>=5&&first>last*2?"author":"";DRV_WAY.set(m,w);return w;
+}
+function drvNewTurn(meta,f){
+  const a=meta.alt,t=meta.title;if(!a||a.indexOf(",")>=0||!t)return meta;
+  const S=drvAuthors(),seg=t.split(/\s+[-–]\s+/),au=seg[seg.length-1],c=au.match(/^([^,]+),\s*([^,]+)$/);
+  const turned=()=>Object.assign({},meta,{title:[a,...seg.slice(0,-1)].join(" - "),author:c?c[2].trim()+" "+c[1].trim():au.trim(),alt:""});
+  const dir=softFold(((((drvFilesMemo&&drvFilesMemo.dirs)||[]).find(x=>f&&x.id===f.p))||{}).name||"");
+  if(dir&&dir===softFold(au))return turned();if(dir&&dir===softFold(a))return meta;
+  const A=drvIsAuthor(a,S),T=drvIsAuthor(au,S);if(A!==T)return T?turned():meta;
+  return drvNameWay()==="title"?turned():meta;
+}
 function drvNewIsFic(f){
   if(!ficsOn()||drvNotFic.has(f.id)||!/\.(epub|x?html?)$/i.test(f.name))return false;
   const by=new Map(((drvFilesMemo&&drvFilesMemo.dirs)||[]).map(d=>[d.id,d]));
@@ -54758,7 +54789,7 @@ function drvNewIsFic(f){
   return false;
 }
 function drvNewSort(f){
-  const meta=drvNewMeta(f.name),not=settings.drvConnNot||{};
+  const meta=drvNewTurn(drvNewMeta(f.name),f),not=settings.drvConnNot||{};
   const hit=drvShelfMatch(meta);
   if(hit){const key=hit.en?hit.b.id+"|"+hit.en.id:hit.b.id,has=hit.en?entFileHolder(hit.b,hit.en):(hit.b.driveFile||hit.b.readFile);
     const r={key,b:hit.b,en:hit.en,title:(hit.en||hit.b).title};
@@ -54921,9 +54952,9 @@ function drvSaidHtml(m){
   const s=m&&m.said;if(!s||!(Date.now()-(m.at||0)<86400000))return "";
   const secs=s.ms>=950?`${(s.ms/1000).toFixed(s.ms<9500?1:0)} s`:"under a second";
   const keep=drvListKept?"":` <b>This device had no room to keep the list, so it will be read again next time.</b>`;
-  if(s.full)return `<div class="hint" id="dsSaid" style="margin:0 0 8px">The last look listed your whole Drive (${(s.n||0).toLocaleString()} items, ${secs})${s.why==="moved"?", because a folder was moved or removed, or Drive had lost its place":""}. ${m.tok?"The next one asks Drive only what changed.":"Drive gave no place to ask from, so the next one lists it all again."}${keep}</div>`;
-  const bits=[s.added?`${s.added.toLocaleString()} new`:"",s.gone?`${s.gone.toLocaleString()} gone`:"",s.moved?`${s.moved.toLocaleString()} renamed or moved`:""].filter(Boolean);
   const names=s.added&&(s.names||[]).length?` New: ${s.names.map(n=>esc(n)).join(" · ")}${s.added>s.names.length?` and ${(s.added-s.names.length).toLocaleString()} more`:""}.`:"";
+  if(s.full)return `<div class="hint" id="dsSaid" style="margin:0 0 8px;overflow-wrap:anywhere">The last look listed your whole Drive (${(s.n||0).toLocaleString()} items, ${secs})${s.why==="moved"?", because a folder was moved or removed, or too much had changed to go through it one by one":""}.${names} ${m.tok?"The next one asks Drive only what changed.":"Drive gave no place to ask from, so the next one lists it all again."}${keep}</div>`;
+  const bits=[s.added?`${s.added.toLocaleString()} new`:"",s.gone?`${s.gone.toLocaleString()} gone`:"",s.moved?`${s.moved.toLocaleString()} renamed or moved`:""].filter(Boolean);
   return `<div class="hint" id="dsSaid" style="margin:0 0 8px;overflow-wrap:anywhere">The last look asked Drive only what changed${s.since?` since ${esc(drvAgo(s.since)).replace(/^just now$/,"a moment ago")}`:""} (${secs}): ${bits.length?bits.join(", "):"nothing new, nothing gone"}.${names}${keep}</div>`;
 }
 const drvListSay=(p,fname)=>p.stage==="changes"
@@ -58019,7 +58050,9 @@ function drvConnectFindNow(files,only){
      its words stand in one of the pieces (p.pieces). */
   const pieces=s=>{const l=String(s).split(";");return l.length>1?l.map(x=>new Set(words(x))):null;};
   const pool=files.filter(f=>!held.has(f.id)).map(f=>{const nm=siteless(f.name),bare=unpar(unbr(nm));
-    return {f,all:new Set(words(nm)),core:words(bare),segs:bare.split(SEP).map(words),parts:parts(nm),pieces:pieces(unbr(nm))};});
+    /* "04 The Low Door - Ann Doe", the shape 🗂 Sort your Drive writes: the number in front is the book's place, no word of its title */
+    const lead=(nm.match(/^\s*(\d{1,3})\s+(?=[^\d\s-–])/)||[])[1]||"";
+    return {f,all:new Set(words(nm)),core:words(bare),segs:bare.split(SEP).map(words),parts:parts(nm),pieces:pieces(unbr(nm)),lead,led:lead?parts(nm.replace(/^\s*\d{1,3}\s+/,"")):null};});
   /* "Name: Title #25", "Title (Series #2)": the title without its series is the title too */
   const forms=t=>{const out=[],seen=new Set(),put=x=>{const w=words(x),k=w.join(" ");if(w.length&&!seen.has(k)){seen.add(k);out.push(w);}};
     const bare=x=>String(x).replace(/\s*\([^)]*\)\s*$/,"").replace(/\s*#\s*\d+(\.\d+)?\s*$/,"").trim();
@@ -58058,14 +58091,15 @@ function drvConnectFindNow(files,only){
            credits: "Doe, Jane_ Roe, Sam" names the illustrator beside her */
         const credit=new Set();p.segs.forEach(s=>{if(aw.some(w=>s.includes(w))&&!tw.some(w=>s.includes(w)))s.forEach(w=>credit.add(w));});
         /* a lone letter is an author's initial, not another word of the title */
-        const rest=p.core.filter(w=>w.length>1&&!tw.includes(w)&&!aw.includes(w)&&!credit.has(w));
+        const led=!!p.led&&auOk&&!tw.includes(p.lead)&&p.led.has(tw.join(" "));
+        const rest=p.core.filter(w=>w.length>1&&!tw.includes(w)&&!aw.includes(w)&&!credit.has(w)&&!(led&&w===p.lead));
         /* "Series and the Title", "Series Book 3 - Title": the series and the words
            joining it to the title leave nothing over; the joining words alone do */
         const ser=rest.some(w=>sw.has(w));
         const left=rest.filter(w=>!sw.has(w)&&!(ser&&DRV_JOIN.has(w))).length;
-        const whole=wholeKeys.some(k=>p.parts.has(k));
+        const whole=led||wholeKeys.some(k=>p.parts.has(k));
         /* a number outside brackets may be a volume: two sure files must agree on it */
-        const nums=p.core.filter(w=>/^\d+$/.test(w)&&!tw.includes(w)&&!credit.has(w)).join(" ");
+        const nums=p.core.filter(w=>/^\d+$/.test(w)&&!tw.includes(w)&&!credit.has(w)&&!(led&&w===p.lead)).join(" ");
         /* no author in the name, but the whole of a long title that carries its own
            series' name, and nothing else: "Kit-Moss-and-the-Curse-of-the-Silver-Gull.epub"
            for that story in Kit Moss. Four words is where a title stops being one
