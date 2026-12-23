@@ -2946,7 +2946,7 @@ SHOTS["lib-writeups"] = { async at(dev) {
   WU.open = true; WU.said = "";
   WU.text = "The Lantern Keeper, Retold\nBlurb: Ilse Marrow keeps a lamp that will not stay lit, in a town that has stopped asking why.\nWhat sets it apart: Nobody leaves. The weather is the villain.\nCover: A green-black sea at night, one lit window in a squat stone tower.\n\nSalt and Meridian: The Strait\nBlurb: A navigator who cannot swim crosses the strait that swallowed her father.\nWhat sets it apart: Told in bearings and tide tables.\nCover: Pale chart paper, a single red bearing line.";
   await goTo("lib:writeups"); await wait(900); WU.rows = wuMatch(wuParse(WU.text)); renderLibrary(); await wait(600); fabOff();
-  const card = need("#wuCard"); await place(card, dev === "ph" ? 20 : 16);
+  const card = need("#wuCard"); await (dev === "ph" ? place(card, 20) : place(need("[data-wuopen]"), 8));
   return libMain(dev, [need("[data-wuopen]"), card], { btn: need("[data-wuopen]"), box: need("#wuText"), list: need(".wurows"), file: need("#wuCard [data-wufile]") });
 } };
 
