@@ -3702,13 +3702,15 @@ SHOTS["ch-dominoes"] = { async at(dev) {
   const t = need(".dom"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { ends: need(".domtable"), fit: need(".domtile.on"), owl: need(".dom .crdopp") } };
 } };
+/* a square of the worm's floor, k of a square wider all round */
+const wormCell = cv => { const r = cv.getBoundingClientRect(), c = Math.min(r.width / (WORM_C + 1), r.height / (WORM_R + 1)), ox = (r.width - WORM_C * c) / 2, oy = (r.height - WORM_R * c) / 2; return (x, y, k) => ({ left: r.left + ox + (x - (k || 0)) * c, top: r.top + oy + (y - (k || 0)) * c, width: c * (1 + 2 * (k || 0)), height: c * (1 + 2 * (k || 0)) }); };
 /* 🐛 The bookworm: nine long, a page ahead and a book to the side */
 SHOTS["ch-worm"] = { async at(dev) {
   gcSeed(); diced(() => wormDeal()); await gameAt("worm");
   const cv = need("#wormCv"), G = WORMG; CVG.now = null; cancelAnimationFrame(CVG.raf);
   G.on = true; G.body = [[7, 6], [6, 6], [5, 6], [4, 6], [4, 7], [4, 8], [3, 8], [2, 8], [2, 9]]; G.dir = [1, 0]; G.page = [10, 6]; G.book = { b: G.bk[0], at: [8, 10] }; G.bookT = 6; G.t = 1; G.said = ""; wormSaid(G);
   await place(cv, 20); wormDraw(G, cv);
-  const r = cv.getBoundingClientRect(), c = Math.min(r.width / (WORM_C + 1), r.height / (WORM_R + 1)), ox = (r.width - WORM_C * c) / 2, oy = (r.height - WORM_R * c) / 2, cell = (x, y, k) => ({ left: r.left + ox + (x - (k || 0)) * c, top: r.top + oy + (y - (k || 0)) * c, width: c * (1 + 2 * (k || 0)), height: c * (1 + 2 * (k || 0)) });
+  const cell = wormCell(cv);
   return { clip: gameBox([cv], dev, { top: 3 }), spots: { worm: cell(7, 6, .3), page: cell(10, 6, .2), book: cell(8, 10, .2) } };
 } };
 /* 🕸 Dust in the stacks: a small floor half swept, one flag planted */
@@ -3716,6 +3718,22 @@ SHOTS["ch-dust"] = { async at(dev) {
   settings.dustSize = "s"; diced(() => { dustDeal(); dustTap(27); }); const s = arcSlot("dust"), f = s.mine.findIndex((m, i) => m && dustRound(s, i).some(j => s.open[j])); if (f >= 0) s.flags[f] = 1;
   await gameAt("dust"); const t = need(".dust"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { num: $$(".dustc.open").find(e => e.textContent.trim()) || need(".dustc"), flag: need("[data-dustflag]"), left: need(".dusttop .hint") } };
+} };
+/* 🐛 ... the fourth room with its door open, and a title half spelled */
+SHOTS["ch-wormroom"] = { async at(dev) {
+  gcSeed(); settings.wormWay = "run"; diced(() => wormDeal()); await gameAt("worm");
+  const cv = need("#wormCv"), G = WORMG; CVG.now = null; cancelAnimationFrame(CVG.raf);
+  Object.assign(G, { on: true, paused: "", won: true, room: 4, door: true, body: [[6, 2], [5, 2], [4, 2], [3, 2], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7], [6, 8], [6, 9], [5, 9], [4, 9], [3, 9], [2, 9]], dir: [1, 0], went: [1, 0], page: [9, 9], t: 1, said: "" }); wormSaid(G);
+  const say = need(".wormsay"); await place(say, 20); wormDraw(G, cv);
+  const cell = wormCell(cv); return { clip: gameBox([say, cv], dev, { top: 3 }), spots: { door: cell(6, -.5, .1), hole: cell(12.5, 7, .1) } };
+} };
+SHOTS["ch-wormspell"] = { async at(dev) {
+  gcSeed(); settings.wormWay = "spell"; diced(() => wormDeal()); await gameAt("worm");
+  const cv = need("#wormCv"), G = WORMG, S = G.spell; CVG.now = null; cancelAnimationFrame(CVG.raf);
+  S.list = [{ id: S.id, t: "The Paper Fox" }]; S.i = 0; wormWord(G); S.at = 5; S.tiles = [{ ch: "A", at: [10, 5] }, { ch: "L", at: [3, 11] }, { ch: "S", at: [9, 11] }];
+  Object.assign(G, { on: true, paused: "", body: [[7, 5], [6, 5], [5, 5], [4, 5], [4, 6], [4, 7], [4, 8]], dir: [1, 0], went: [1, 0], t: 1, said: "" }); wormSaid(G);
+  const say = need(".wormsay"); await place(say, 20); wormDraw(G, cv); delete settings.wormWay;
+  return { clip: gameBox([say, cv], dev, { top: 3 }), spots: { word: need(".wormword"), letter: wormCell(cv)(10, 5, .2) } };
 } };
 /* 🏠 the house of Dust in the stacks: nine rooms clean, one dusty again */
 SHOTS["ch-dusthouse"] = { async at(dev) {
