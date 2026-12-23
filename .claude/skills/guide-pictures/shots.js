@@ -3200,6 +3200,19 @@ SHOTS["book-player"] = { async at(dev) {
   return { clip: box([card, fab], dev === "ph" ? 4 : 10), spots: { fab, left: need("#abLeft", card), bar: need('[data-ab="seek"]', card), part: vis($('[data-ab="page"]', card)), find: vis($('[data-ab="find"]', card)), list: need('[data-ab="list"]', card), sleep: need("[data-mpsleep]", card), rate: need("[data-lvrate]", card) } };
 } };
 
+/* 🎧 Audiobooks, a tab of the Library: two ready, one being made, two waiting; the helper's file and Drive are invented */
+SHOTS["lib-audio"] = { async at(dev) {
+  fabOff(); musicSeed(); const now = Date.now(), F = (p, n, l) => Array.from({ length: n }, (x, i) => ({ f: p + i, t: "Part " + (i + 1), s: 9e6, l }));
+  listenBook({ lvAt: { id: "abk:gw", c: 2, t: 754, at: now }, abk: { id: "abk:gw", name: "x", note: 1, files: F("gwf", 6, 1580) } });
+  Object.assign(at_("guide-b0"), { abk: { id: "abk:gx", name: "x", note: 1, files: F("gxf", 9, 1420) } });
+  Object.assign(at_("guide-b1"), { abk: { id: "abk:gy", name: "x", note: 1, of: 14, files: F("gyf", 7, 1500) } });
+  const b = i => at_("guide-b" + i), q_ = (i, m) => ({ name: b(i).title, file: "", story: b(i).id, author: b(i).author, voice: "", w: 9000, mins: m });
+  AB.mk = { at: now, running: true, stops: false, now: { name: b(1).title, file: "", story: b(1).id, author: b(1).author, voice: "Ann", chapter: 8, of: 14, title: "Part 8", part: 40, pct: 54, left: 107, ready: now + 107 * 6e4 }, waiting: [q_(2, 243), q_(3, 507)] };
+  drvTok = "x"; drvExp = now + 36e5; abMaking = async () => {}; AB.has = false;
+  await goTab("library"); setKindTab("audio"); await wait(600);
+  const sh = need("#abShelf"), tab = need('.kindtabs [data-kt="audio"]'), H = $$(".abh", sh), it = $$(".abit", sh); await place(tab, 14);
+  return { clip: dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([tab.closest(".kindtabs"), sh], 12), spots: { tab, ready: vis(H[0]), listen: vis($('[data-ab="listen"]', it[0])), made: vis(H[1]), wait: vis(H[2]), look: vis($('[data-ab="look"]', sh)) } };
+} };
 /* 🧠 Test yourself, a question answered; and the fold after two goes */
 const TYQ = [["Why does the keeper write down the number of boats each night?", ["To know who has not come back", "To charge them for the light", "Because the harbour master asks", "To keep herself awake"], 0, "She marks the ones missing at dawn, and nobody has asked her to."]];
 const playOnly = (dev, sec, sel) => { if (dev !== "ph") $$(".vplay > *", $("#edPage")).forEach(e => { if (e.tagName !== "SUMMARY" && !e.querySelector(sel) && !e.matches(sel)) e.style.display = "none"; }); else $$(":scope > *", sec).forEach(e => { if (!e.querySelector(sel) && !e.matches(sel)) e.style.display = "none"; }); };
