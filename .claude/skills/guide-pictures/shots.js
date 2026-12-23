@@ -3725,6 +3725,12 @@ SHOTS["ch-patience"] = { async at(dev) {
   await gameAt("pat"); const t = need(".patbox"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { stock: need('[data-pat="stock"]'), piles: need('[data-pat="f0"]'), col: need(".patcol .patc.last"), alt: vis($(".patc:not(.patstock) > u")), hint: need("[data-pathint]"), undo: need("[data-patundo]") } };
 } };
+/* ⛰ Three peaks, a run in */
+SHOTS["ch-peaks"] = { async at(dev) {
+  diced(() => tpkDeal()); const s = arcSlot("tpk"); for (let i = 0; i < 12; i++) { const n = s.t.findIndex((c, n) => tpkOpen(s.gone, n) && tpkFits(c, tpkTop(s))); tpkTap(n >= 0 ? n : "pack"); }
+  await gameAt("tpk"); const t = need(".patbox"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { open: need(".tpkhills button.patc"), pack: need('[data-tpk="pack"]'), undo: need("[data-tpkundo]") } };
+} };
 /* 🔴 Four in a row, ⚫ Reversi, 🚢 The hidden series: each a few moves in */
 SHOTS["ch-four"] = { async at(dev) {
   settings.boardLvl = "f"; diced(() => fourDeal()); const s = arcSlot("four"); [[38, 1], [39, 2], [31, 1], [37, 2], [32, 1], [40, 2], [24, 1], [30, 2]].forEach(([i, v]) => { s.b[i] = v; }); s.last = 30; s.n = 8;
