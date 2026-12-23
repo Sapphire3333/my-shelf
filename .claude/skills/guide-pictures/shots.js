@@ -3708,12 +3708,12 @@ SHOTS["ch-digcab"] = { async at(dev) {
 SHOTS["ch-lastcard"] = { async at(dev) {
   const ids = gcSeed(), gs = ["Fantasy", "Mystery", "Adventure", "Horror"]; ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.genres = [gs[i % 4]]; b.status = "finished"; b.rating = [9, 8, 7, 6, 8, 9, 5, 7][i % 8]; });
   for (let i = 0; i < 16; i++) books.push(Object.assign(blankBook("guide-cd" + i), { title: ["The Tin Lighthouse", "A Ledger of Rain", "Nine Quiet Doors", "The Paper Orchard"][i % 4] + (i > 3 ? " " + (1 + (i >> 2)) : ""), author: "Nell Ashgrove", status: "finished", pages: 220, rating: [8, 6, 9, 7][i % 4], genres: [gs[i % 4]] }));
-  diced(() => crdDeal()); const s = arcSlot("crd"), bk = (g, n, t) => ({ k: "b", g, n, id: "", t });
+  diced(() => crdDeal()); const s = arcSlot("crd"), bk = (g, n, t) => { const l = ids.map(id => books.find(z => z.id === id)).filter(z => z && z._cover !== null), b = l.find(z => z.title === t) || l[(n * 3 + g) % l.length]; return { k: "b", g, n, id: b ? b.id : "", t: b ? b.title : t }; };
   s.pile = [bk(0, 8, "Ember Road")]; s.col = 0; s.turn = 0; s.dir = 1;
   s.hands[0] = [bk(0, 6, "The Cinder Atlas"), bk(2, 8, "Six Winters North"), bk(1, 9, "The Salt Ledger"), { k: "seq", g: 0 }, { k: "re", g: -1 }, bk(3, 5, "A Field Guide to Quiet"), { k: "dnf", g: 2 }]; s.hands[3] = s.hands[3].slice(0, 1); s.hands[1] = s.hands[1].slice(0, 4);
-  s.said = "<b>The Cat</b> played 8 " + s.suits[0] + ". <b>The Cat has one card left</b>."; await gameAt("crd");
+  s.bub = { 1: "Drew a card", 2: "Played ⇄ Plot twist", 3: "Played 8 " + s.suits[0] }; s.talk = { 3: "One left. Purr." }; settings.crdRec = { n: 19, w: 6, run: 1, top: 3 }; await gameAt("crd");
   const t = need(".crd"); await place(t, 14);
-  return { clip: gameBox([t], dev, { top: 3 }), spots: { pile: need(".crdpile .crdcard.big"), fit: need(".crdcard.on"), draw: need(".crddraw"), opps: need(".crdopps") } };
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { pile: need(".crdpile"), fit: need(".crdt .k-hc.k-on"), draw: need(".k-acts [data-crdtake]"), opps: need(".crdopp.k-top") } };
 } };
 /* 🐟 The pond: you at 260 pages, three to eat and two to keep away from */
 SHOTS["ch-pond"] = { async at(dev) {
