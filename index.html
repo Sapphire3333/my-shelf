@@ -25515,6 +25515,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-23.55",go:["el:main:#fabAudio"],noguide:"a fault mended, nothing new to press",lines:["<b>🎧 An audiobook no longer says it plays while it is silent.</b> A chapter is several megabytes, and until it has come the button shows ⏳ and the line under it how much is here; a press stops it. Pressing another chapter lets the first one's fetch go, where they used to run side by side and slow each other down. If the sound stands still it begins again from the same place, and says so if that didn't help."]},
   {v:"2026-12-23.54",go:["arc:dust","tab:ach"],guide:["chal|dust"],lines:["<b>🏠 A whole house to sweep, in Dust in the stacks.</b> Sixteen rooms, from the cellar to the owl loft, each with its own size and shape, some with bookcases standing in them. The next opens when one is clean, and each morning the room you swept longest ago is dusty again. The whole house clean on one day is a medal. And under the dust of every clean floor lies a book: the one that has waited longest on your Want to read."]},
   {v:"2026-12-23.53",go:["arc:dust","el:challenges:.gdaily"],guide:["chal|dust","chal|play"],lines:["<b>🕸 No floor of Dust in the stacks needs a guess any more.</b> Each is laid so that the numbers settle every square. Off Small, your first slip is forgiven: the bunny hops away and the floor goes on. After a loss the floor shows the number that gave the square away, and one lost past halfway still pays a part. <b>💡 Show me one</b> rings a square you can be sure of and says why. The dust can be light, usual or thick, each floor has a record, and there is <b>📅 a floor of the day</b> with one try."]},
   {v:"2026-12-23.52",go:["arc:dust"],guide:["chal|dust"],lines:["<b>🕸 Dust in the stacks looks like a floor.</b> There are wooden boards under the dust now. A square not swept is grey fluff that puffs away when you sweep it, a number stands in a chalk ring, a flag is a red bookmark, and the bunnies have ears and eyes. A row of spines stands along the wall, and the sun falls across the boards."]},
@@ -31075,8 +31076,10 @@ function bugCtx(){
   let fs=100;try{fs=settings.fontScale||100;}catch(e){}
   /* the puzzle's state, from the reader — see WHAT THE PUZZLE DID, FOR A REPORT */
   let pz=null;try{pz=bpzReport();}catch(e){}
+  /* and the player's last doings: numbers and its own words, no title — see ONE FETCH AT A TIME */
+  let au=null;try{const L=MP.log||[];if(L.length)au={state:MP.state,kind:MP.kind,i:MP.i,need:!!MP.need,t:Math.round(MP.el&&MP.el.currentTime||0),d:Math.round(MP.el&&MP.el.duration||0),vol:MP.el&&MP.el.volume!=null?+(+MP.el.volume).toFixed(2):null,on:L.slice(-1)[0][0],log:L.slice(-16).map(x=>[appDiaryHm(x[0])+":"+String(new Date(x[0]).getSeconds()).padStart(2,"0"),x[1],x[2]])};}catch(e){}
   return Object.assign({t:Date.now(),v:appDiaryView(),b:window.APP_VERSION||"",w:window.innerWidth,h:window.innerHeight,fs,
-    after:tr.slice(-BUG_TRAIL).map(x=>[appDiaryHm(x[0]),x[1],x[2]])},pz?{pz}:{});
+    after:tr.slice(-BUG_TRAIL).map(x=>[appDiaryHm(x[0]),x[1],x[2]])},pz?{pz}:{},au?{au}:{});
 }
 /* a note in your own words, kept as written — see TELL CLAUDE */
 function appDiaryNote(m,ctx){
@@ -55817,7 +55820,8 @@ function mpEl(){
   if(TEST_RUN){MP.el={paused:true,currentTime:0,duration:0,src:"",play(){this.paused=false;return Promise.resolve();},pause(){this.paused=true;}};return MP.el;}
   const a=new Audio();a.preload="auto";
   a.addEventListener("ended",()=>mpEnded());
-  a.addEventListener("playing",()=>{if(MP.t0){MP.took=(performance.now()-MP.t0)/1000;MP.t0=0;}MP.state="play";mpAlone();mpPaint();});
+  a.addEventListener("playing",()=>{if(MP.t0){MP.took=(performance.now()-MP.t0)/1000;MP.t0=0;}if(a.paused||MP.state==="load"&&a.src!==MP.url)return;   /* the one before, still on its way out */
+    mpNote("sounds",Math.round(a.currentTime)+" loud "+a.volume.toFixed(2));MP.state="play";mpAlone();mpPaint();});
   a.addEventListener("pause",()=>{if(MP.state==="play"&&!a.ended){MP.state="pause";if(MP.kind==="lv")lvMark(true);mpPaint();}});
   a.addEventListener("timeupdate",()=>mpTick());
   a.addEventListener("durationchange",()=>mpTick());
@@ -55843,16 +55847,46 @@ async function mpBlob(f,pressed){
   /* the index spoke for a song the browser has since let go of */
   if(musicKept()[f.id]){const k=Object.assign({},musicKept());delete k[f.id];musicKeptSave(k);}
   if(MP.pre&&MP.pre.id===f.id){const b=MP.pre.blob;MP.pre=null;MP.preId="";return {blob:b,from:"ahead"};}
-  const blob=await drvDownload(mpDrivePath(f.id),f.s,(got,total)=>{MP.pct=total?Math.min(99,Math.round(got/total*100)):null;mpTick();});
+  const blob=await mpFetch(f,(got,total)=>{MP.pct=total?Math.min(99,Math.round(got/total*100)):null;mpTick();});
   await musicCachePut(f.id,blob);
   return {blob,from:"drive"};
 }
+/* ---- ONE FETCH AT A TIME, AND WHAT THE PLAYER DID ----
+   A chapter is ten megabytes and more, so on a phone it is a while before it sounds. Each press on
+   another one used to begin its own fetch beside the ones still running, the next chapter's fetch-ahead
+   among them, and every one slowed the rest; meanwhile the button already said ⏸, so it looked as if it
+   played with no sound. mpFetch keeps one fetch a file (MP_DL): asked for again, the one on its way is
+   waited for; and mpOnly lets go of every other when something else is started or it is stopped.
+   mpWatch looks every MP_WATCH ms while the player says it plays: an element that has stopped is said to
+   have, and one whose clock stands still for MP_STILL ms is begun again from there, once, then said.
+   MP.log keeps the last things that happened (mpNote), and a 🐞 note carries them (au). */
+const MP_DL=new Map(),MP_WATCH=2000,MP_STILL=7000;
+function mpNote(w,x){const L=MP.log=MP.log||[];L.push([Date.now(),w,x==null?"":String(x).slice(0,60)]);if(L.length>30)L.shift();}
+function mpFetch(f,onProg){
+  let d=MP_DL.get(f.id);
+  if(!d){const ac=typeof AbortController==="function"?new AbortController():null;d={ac,on:onProg||null};
+    d.p=drvDownload(mpDrivePath(f.id),f.s,(g,t)=>{if(d.on)d.on(g,t);},ac?ac.signal:undefined).finally(()=>{if(MP_DL.get(f.id)===d)MP_DL.delete(f.id);});MP_DL.set(f.id,d);}
+  if(onProg)d.on=onProg;return d.p;
+}
+function mpOnly(id){MP_DL.forEach((d,k)=>{if(k===id)return;MP_DL.delete(k);d.on=null;d.p.catch(()=>{});if(d.ac)try{d.ac.abort();}catch(e){}});}
+let mpSeenT=-1,mpSeenAt=0,mpTried="";
+function mpWatch(){
+  const a=MP.el;if(!a||MP.state!=="play"||MP.i<0){mpSeenAt=0;return;}
+  const t=+a.currentTime||0,now=Date.now();
+  if(a.paused&&!a.ended){MP.state="pause";mpNote("stopped by itself",Math.round(t));mpPaint();return;}
+  if(!mpSeenAt||t!==mpSeenT){mpSeenT=t;mpSeenAt=now;return;}
+  if(now-mpSeenAt<MP_STILL)return;
+  mpSeenAt=0;const key=MP.q[MP.i]+"|"+Math.round(t);mpNote("stood still",Math.round(t)+" ready "+a.readyState);
+  if(mpTried===key){MP.state="pause";MP.need=true;MP.err="No sound comes from this one. Press ▶ to try again.";try{a.pause();}catch(e){}mpPaint();return;}
+  mpTried=key;if(MP.kind==="lv")MP.lvSeek=t;else MP.songAt={id:MP.q[MP.i],t};mpStart(MP.i,true);
+}
+setInterval(()=>{if(!TEST_RUN)mpWatch();},MP_WATCH);
 async function mpStart(i,pressed){
   if(!MP.q.length)return;
   const my=++MP.tok,a=mpEl();
   MP.i=((i%MP.q.length)+MP.q.length)%MP.q.length;MP.err="";MP.pct=null;MP.took=null;MP.from="";MP.sleepSaid="";
   if(MP.sleepAt&&Date.now()>=MP.sleepAt)MP.sleepAt=0;   /* a timer run out while paused does not stop what is pressed next */
-  const f=mpSong();try{a.pause();}catch(e){}
+  const f=mpSong();try{a.pause();}catch(e){}mpOnly(f.id);mpSeenAt=0;mpNote("start",(MP.i+1)+(MP.lvSeek?" at "+Math.round(MP.lvSeek):""));
   /* the tab shows the folder's songs only, and the folder has not been opened on this visit: a press opens it,
      and Drive is not asked in its place — see WHICH SONGS THE TAB SHOWS */
   if((!f.lv||f.drv)&&!pressed&&musicShowNow()==="dir"&&musicDirHas(f.id)&&!musicDirReady(f.id)&&!musicKept()[f.id]){
@@ -55863,6 +55897,7 @@ async function mpStart(i,pressed){
   try{
     const got=await mpBlob(f,pressed);if(my!==MP.tok)return;
     if(MP.url)try{URL.revokeObjectURL(MP.url);}catch(e){}
+    mpNote("fetched",got.from+" "+(got.blob?(got.blob.size/1048576).toFixed(1)+" MB":"")+" "+((performance.now()-MP.t0)/1000).toFixed(1)+" s");
     MP.url=got.src||URL.createObjectURL(got.blob);MP.from=got.from;a.src=MP.url;
     /* a new src puts the speed back to the default: set after it, and the place a reading was left at */
     try{const r=MP.kind==="lv"?lvRate():1;a.defaultPlaybackRate=r;a.playbackRate=r;}catch(e){}
@@ -55878,7 +55913,7 @@ async function mpStart(i,pressed){
     mpMeta();mpPaint();mpAhead();
     if(lyrCan(f))lyrWant(f);   /* see 🎤 THE WORDS OF WHAT IS PLAYING */
   }catch(e){
-    if(my!==MP.tok)return;
+    if(my!==MP.tok)return;mpNote("failed",e&&(e.name+" "+e.message));
     MP.state="pause";MP.t0=0;MP.need=true;
     MP.err=e&&e.name==="NotAllowedError"?"Press ▶ to play.":((e&&e.message)||"The song couldn't be fetched");mpPaint();
   }
@@ -55894,7 +55929,7 @@ async function mpAhead(){
   if(!f||musicDirReady(id)||(musicShowNow()==="dir"&&musicDirHas(id))||musicKept()[id]||(MP.pre&&MP.pre.id===id)||MP.going===id)return;
   MP.going=id;
   try{
-    const blob=await drvDownload(mpDrivePath(id),f.s);
+    const blob=await mpFetch(f);
     MP.preId=id;
     if(!(await musicCachePut(id,blob)))MP.pre={id,blob};
     if(libMusicMode&&view==="library")musicMarks();
@@ -55902,7 +55937,7 @@ async function mpAhead(){
   if(MP.going===id)MP.going="";
 }
 function mpToggle(){
-  if(MP.i<0||MP.state==="load")return;
+  if(MP.i<0)return;if(MP.state==="load"){mpPause();return;}   /* a press on ⏳ lets the fetch go */
   const a=mpEl();
   if(MP.need||!MP.url){mpStart(MP.i,true);return;}
   if(a.paused){MP.err="";MP.sleepSaid="";if(MP.sleepAt&&Date.now()>=MP.sleepAt)MP.sleepAt=0;Promise.resolve(a.play()).then(()=>{mpAlone();if(TEST_RUN){MP.state="play";mpPaint();}}).catch(()=>mpStart(MP.i,true));}
@@ -55938,13 +55973,13 @@ function mpPlay(ids,at,kind,quiet,book,mood){if(!ids||!ids.length)return;
 /* silent at once, so what is asked next (rain, a sleep timer) finds it so; ▶ carries on from there */
 function mpPause(){
   if(MP.i<0||!mpLive())return;
-  if(MP.state==="load"){MP.tok++;MP.need=true;MP.t0=0;}
+  mpNote("paused",MP.state);if(MP.state==="load"){MP.tok++;MP.need=true;MP.t0=0;if(MP.lvSeek==null)MP.lvSeek=0;mpOnly("");}
   MP.state="pause";try{mpEl().pause();}catch(e){}
   mpPaint();
 }
 function mpStop(){
   const a=mpEl();try{a.pause();}catch(e){}
-  MP.tok++;MP.q=[];MP.i=-1;MP.state="";MP.err="";MP.kind="";MP.book="";MP.mood="";MP.open=false;AB.open=false;MP.pre=null;MP.preId="";MP.going="";MP.need=false;
+  mpOnly("");MP.tok++;MP.q=[];MP.i=-1;MP.state="";MP.err="";MP.kind="";MP.book="";MP.mood="";MP.open=false;AB.open=false;MP.pre=null;MP.preId="";MP.going="";MP.need=false;
   if(MP.url){try{URL.revokeObjectURL(MP.url);}catch(e){}MP.url="";}
   try{if(a.removeAttribute){a.removeAttribute("src");a.load();}}catch(e){}
   mpPaint();
@@ -55964,7 +55999,7 @@ const mpTime=t=>{t=Math.max(0,Math.round(+t||0));return Math.floor(t/60)+":"+Str
 function mpSay(){
   const f=mpSong();if(!f)return "";
   if(MP.err)return "⚠ "+MP.err;
-  if(MP.state==="load")return f.lv&&!f.drv?"⏳ Asking archive.org…":"⏳ Fetching from Drive…"+(MP.pct!=null?" "+MP.pct+"%":"");
+  if(MP.state==="load")return f.lv&&!f.drv?"⏳ Asking archive.org…":"⏳ Fetching from Drive…"+(MP.pct!=null?" "+MP.pct+"%"+(f.s?" of "+Math.max(1,Math.round(f.s/1048576))+" MB.":""):"")+(f.lv?" It starts by itself.":"");
   const mb=f.s?(f.s/1048576).toFixed(1)+" MB":"";
   const how=MP.from==="stream"?"🎧 LibriVox, from archive.org":f.lv&&!f.drv&&MP.from==="kept"?"🎧 LibriVox, kept on this device: no wait":MP.from==="folder"?"📲 From your folder on this device: nothing fetched":MP.from==="kept"?"✓ From this device: no wait":MP.from==="ahead"?"Fetched while the last song played: no wait"
     :MP.took!=null?`⏱ ${MP.took.toFixed(1)} s to the first sound${mb?" · "+mb+" from Drive":""}`:"";
@@ -55996,7 +56031,7 @@ function mpNowHtml(){
     <div class="mps" id="mpSay">${esc(mpSay())}</div>
     <div class="mpbar" data-mp="seek" title="Press to jump"><i id="mpFill"></i></div>
     <div class="mptm"><span id="mpNow">${mpTime(a.currentTime)}</span><span class="mpouts">${outBtn}${renBtn}${binBtn}</span><span id="mpDur">${d?mpTime(d):""}</span></div>${songRenBox(f,"mp")}
-    <div class="mpbtn"><button data-mp="prev" aria-label="The song before">⏮</button><button data-mp="toggle" class="pp" aria-label="${live?"Pause":"Play"}">${live?"⏸":"▶"}</button><button data-mp="next" aria-label="The next song">⏭</button><button data-mp="stop" aria-label="Stop">✕</button></div>
+    <div class="mpbtn"><button data-mp="prev" aria-label="The song before">⏮</button><button data-mp="toggle" class="pp" aria-label="${live?MP.state==="load"?"Being fetched: press to stop":"Pause":"Play"}">${live?MP.state==="load"?"⏳":"⏸":"▶"}</button><button data-mp="next" aria-label="The next song">⏭</button><button data-mp="stop" aria-label="Stop">✕</button></div>
     ${mpCtlHtml()}
     ${mf?songOpenHtml(f)+`<div class="mpsimrow"><button class="linkbtn" data-mp="mix"${MIX.busy?" disabled":""} title="A queue of your own songs like this one, after it: the ones Last.fm calls alike, its artist's, and the ones sharing its genre and moods">🔀 Mix from this song</button>${lyrNameOf(f).a?` · <button class="linkbtn" data-mp="sim" aria-expanded="${LFM.simOpen}" title="Songs like this one, from Last.fm: the ones you have play from here">🎶 Songs like this one ${LFM.simOpen?"▴":"▾"}</button>`:""}</div>`+mixHtml():""}`;
 }
@@ -133069,7 +133104,7 @@ function abkLenOf(fs){
 }
 let abkLenAt=0;
 function abkLength(a){
-  const d=a&&a.duration;if(!(isFinite(d)&&d>0)||MP.i<0)return;
+  const d=a&&a.duration;if(!(isFinite(d)&&d>0)||MP.i<0||MP.state==="load")return;   /* while one is fetched the element still holds the last */
   const f=MP.lv.files[MP.i];if(!f||Math.abs((f.l||0)-d)<1)return;
   f.l=Math.round(d);
   const now=Date.now();if(now-abkLenAt<2000)return;abkLenAt=now;
@@ -133516,7 +133551,8 @@ document.addEventListener("change",e=>{const t=e.target;if(!(t&&t.matches))retur
    │ chapter there is, Drive is asked for new ones (abMore, abGrow); with    │
    │ none, the place kept is the chapter to come (c the count, t 0), not     │
    │ the end. The next chapter of your own is fetched while one plays        │
-   │ (mpAhead). An audiobook's chapters are no songs: abChap says so to the  │
+   │ (mpAhead), one fetch at a time and ⏳ until it sounds (ONE FETCH AT A     │
+   │ TIME). An audiobook's chapters are no songs: abChap says so to the  │
    │ songs' list, Shuffle, the counts and the asking for genres (songOff).   │
    └──────────────────────────────────────────────────────────────────────────┘ */
 const abOn=()=>MP.kind==="lv"&&!!MP.lv&&MP.i>=0;
@@ -133575,14 +133611,14 @@ function abNowHtml(){
   const n=abNow();
   if(!n)return `<div class="hint mpidle">Nothing listened to yet. <b>▶ Listen</b> is on a book's page, under <b>Where to read it</b>: the free readings of old books, and your own audiobooks from Drive.</div>`;
   const fs=n.files||[],f=fs[n.c],live=n.on&&mpLive(),d=abDur(n),many=fs.length>1||n.of>1||!n.files;
-  const say=AB.said||(n.on?(MP.err?"⚠ "+MP.err:MP.state==="load"?mpSay():MP.sleepSaid||""):"");
+  const say=AB.said||(n.on?(MP.err?"⚠ "+MP.err:MP.state==="load"?mpSay():MP.sleepSaid||(abVol()<=0?"🔇 The loudness is all the way down.":"")):"");
   const btn=(k,t,l,c)=>`<button type="button" data-ab="${k}"${c?` class="${c}"`:""} title="${l}" aria-label="${l}">${t}</button>`,j=t=>`<span class="abj">${t}</span>`;
   return `<div class="abtop">${abCovHtml(n.key)}<div class="abt"><b>${esc(n.title)}</b>${n.by?`<span>${esc(n.by)}</span>`:""}${many||f?`<div>${many?`${n.word} ${n.c+1}${n.of?` of ${n.of}`:""}<br>`:""}${f&&many?esc(f.t):""}</div>`:""}</div></div>
     <div class="mps" id="abSay"${say?"":" hidden"}>${esc(say)}</div>
     <div class="mpbar" data-ab="seek" title="Press to jump"><i id="abFill" style="width:${d?Math.min(100,n.t/d*100).toFixed(1):0}%"></i></div>
     <div class="mptm"><span id="abPos">${mpTime(n.t)}</span><span id="abDur">${d?mpTime(d):""}</span></div>
     <div class="mps" id="abLeft">${esc(abLeftSay(n))}</div>
-    <div class="mpbtn">${many?btn("prev","⏮",`Back to the start of this ${n.word.toLowerCase()}, then the one before`):""}${btn("back",j("↺ "+AB_BACK),`Back ${AB_BACK} seconds`)}${btn("toggle",live?"⏸":"▶",live?"Pause":"Play","pp")}${btn("on",j(AB_ON+" ↻"),`On ${AB_ON} seconds`)}${many?btn("next","⏭",`The next ${n.word.toLowerCase()}`):""}</div>
+    <div class="mpbtn">${many?btn("prev","⏮",`Back to the start of this ${n.word.toLowerCase()}, then the one before`):""}${btn("back",j("↺ "+AB_BACK),`Back ${AB_BACK} seconds`)}${btn("toggle",live?MP.state==="load"?"⏳":"⏸":"▶",live?MP.state==="load"?"Being fetched: press to stop":"Pause":"Play","pp")}${btn("on",j(AB_ON+" ↻"),`On ${AB_ON} seconds`)}${many?btn("next","⏭",`The next ${n.word.toLowerCase()}`):""}</div>
     <div class="mpctl"><label class="mpvol" title="How loud an audiobook is, on its own"><span aria-hidden="true">🔈</span><input type="range" min="0" max="100" step="5" value="${Math.round(abVol()*100)}" data-abvol aria-label="How loud"></label>
       ${mpSleepHtml()}<select class="mpsleep" data-lvrate aria-label="How fast">${LV_RATES.map(r=>`<option value="${r}"${r===lvRate()?" selected":""}>${r===1?"🎧 1× as read":"🎧 "+r+"×"}</option>`).join("")}</select></div>`;
 }
