@@ -3209,6 +3209,13 @@ SHOTS["set-gvoice"] = { async at(dev) {
   const r = dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([pg, need("#abShelf")], 12), go = need("#gvGo"); gvKeySet("");
   return { clip: r, spots: { pages: need('[data-abpage="google"]'), left: need(".gvleft", box_), voice: need(".gvvs", box_), pick: need(".gvpick"), go } };
 } };
+/* 🎧 Make this an audiobook, opened: both ways */
+SHOTS["book-ways"] = { async at(dev) {
+  fabOff(); const b = Object.assign(blankBook("guide-gw"), { title: "The Lantern Keeper", author: "Maren Holloway", status: "reading", pages: "220" }); b.chapters = Array.from({ length: 14 }, (x, i) => ({ id: "gw" + i, title: "Part " + (i + 1), text: "She set the lamp on the sill and waited for the ferry to answer. ".repeat(330) })); books.push(b);
+  settings.gvUse = { [gvMonth() + "|best|guide"]: 212400 }; settings.gvVoice = "en-GB-Chirp3-HD-Aoede"; CFG.googleClientId = "x.apps.googleusercontent.com"; drvTok = "x"; drvExp = Date.now() + 36e5; gvKeySet("guide_" + "x".repeat(30)); abkSeen = true; abkOpen.add("guide-gw");
+  settings.bookEdit = false; await openBook("guide-gw"); await wait(900); const row = need(".abkmake"); await place(row, 60);
+  const out = { clip: box(row, dev === "ph" ? 8 : 14), spots: { ways: need('[data-abk="ways"]', row), google: need('[data-abk="google"]', row), cost: need(".abways > .hint:not(.abwayv)", row) } }; setTimeout(() => gvKeySet(""), 3000); return out;
+} };
 /* the bar at the foot, the window shut */
 SHOTS["book-playbar"] = { async at(dev) {
   await playerAt(""); abCard(false); await wait(500); const b = need("#abBar"), r = b.getBoundingClientRect(), ph = dev === "ph";
