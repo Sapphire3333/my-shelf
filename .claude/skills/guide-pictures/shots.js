@@ -3201,6 +3201,11 @@ SHOTS["book-player"] = { async at(dev) {
   const card = await playerAt(""), fab = need("#fabAudio"), g = v => need('.abgrid [data-v="' + v + '"]', card);
   return { clip: box([card, fab], dev === "ph" ? 4 : 10), spots: { fab, left: need("#abLeft", card), bar: need('[data-ab="seek"]', card), say: need("#abSay", card), play: need(".abkeys .pp", card), chs: g("chapters"), find: g("find"), snd: g("sound"), read: g("read"), others: g("books") } };
 } };
+/* the bar at the foot, the window shut */
+SHOTS["book-playbar"] = { async at(dev) {
+  await playerAt(""); abCard(false); await wait(500); const b = need("#abBar"), r = b.getBoundingClientRect(), ph = dev === "ph";
+  return { clip: ph ? { x: 0, y: r.top - 150, w: innerWidth, h: innerHeight - r.top + 150 } : { x: innerWidth - 620, y: innerHeight - 300, w: 620, h: 300 }, spots: { pbar: need('[data-ab="bar"]', b), pbarx: need('[data-ab="off"]', b) } };
+} };
 /* 🔎 Find my place, with three places found in invented words */
 SHOTS["book-find"] = { async at(dev) {
   const W = ["The ferry came in at dusk with one lantern lit.", "She set the lamp on the sill and waited for the ferry to answer.", "When she set the lamp down again the room had gone cold.", "He said she set the lamp there every night since the wreck."];
