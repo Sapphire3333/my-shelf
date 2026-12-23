@@ -16288,6 +16288,7 @@ function picLookAt(ctx,w,h){
   }
   return {clear:clear/n,dark:dark/n};
 }
+let COV_RAW=[];   /* the last pictures made into covers, as they came: see AN AI STORY'S COVER, AT FULL SIZE */
 const picFail=(err,plain)=>alert(err&&err.picEmpty?err.message:plain);
 function compressImage(file,maxDim=1000,quality=.82){
   return new Promise((res,rej)=>{
@@ -16310,6 +16311,7 @@ function compressImage(file,maxDim=1000,quality=.82){
         ctx.fillStyle="#fff";ctx.fillRect(0,0,width,height);
         const out=c.toDataURL("image/jpeg",quality);
         log.out=`kept ${width} × ${height}`;picInSave(log);
+        if(maxDim===COVER_MAX&&file&&file.arrayBuffer)COV_RAW=[{data:out,file},...COV_RAW].slice(0,6);
         res(out);};
       img.onerror=e=>{log.out="refused — the browser couldn't open it";picInSave(log);rej(e);};
       img.src=r.result;};
@@ -16447,6 +16449,7 @@ const st=(s,m)=>db.transaction(s,m).objectStore(s);
    (storeFullNote), whichever caller swallowed it. */
 const dbPut=(s,v)=>new Promise((res,rej)=>{
   if(s==="books")drawMemoDrop();   /* see A DRAW READS THE SHELF ONCE */
+  if(COV_RAW.length&&v&&v.data&&(s==="covers"||s==="images"))covBigKeep(s,v);   /* see AN AI STORY'S COVER, AT FULL SIZE */
   const tx=db.transaction(s,"readwrite");let g=null;
   const fail=()=>{const e=tx.error||(g&&g.error)||new Error("write failed");storeFullNote(e);rej(e);};
   tx.oncomplete=()=>{if(s==="covers"&&v&&v.id!=null)coverKeysTouch(v.id,true);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();try{fmBaseSet(v);}catch(e){}}tabSay({t:"put",s,k:v&&(v.id!=null?v.id:(v.k!=null?v.k:v.key))});res(true);};
@@ -18880,7 +18883,91 @@ async function cdrFetch(say){
 /* by itself: a device that waits for some, while Drive is open; the computer's own run */
 async function cdrTick(){
   if(CDR.wait.size&&cdrTok()&&navigator.onLine&&!TEST_RUN){await cdrFetch().catch(()=>0);cdrAskPaint();}
-  return cdrRun();
+  const n=await cdrRun();return n||aicRun();
+}
+/* ┌─ AN AI STORY'S COVER, AT FULL SIZE ───────────────────────────────────────┐
+   │ A cover is cut to COVER_MAX when it is given, and an AI story's has no    │
+   │ shop that holds a better one. So the picture itself goes into Drive as    │
+   │ well, a file each: CDR_NAME / AIC_NAME / fandom / plotline / title        │
+   │ (aicPlan; a story told once stands straight under its fandom, one in a    │
+   │ collection under the collection). The packs above still hold the small    │
+   │ copy, and that is what every device fetches.                              │
+   │ THE PICTURE AS GIVEN. compressImage remembers its last few (COV_RAW), and │
+   │ dbPut, writing the cover made from one onto an AI story, keeps it in meta │
+   │ "covBig:<key>" with the hash of the small copy it belongs to (covBigKeep) │
+   │ until it has reached Drive whole; one that no longer belongs is dropped.  │
+   │ WHO WRITES. In the hour after ☁ Put it in Drive: the computer the backups │
+   │ go from sends every AI story's cover, at COVER_MAX where it has no better,│
+   │ and any device sends the ones it was itself given.                        │
+   │ WHAT IS THERE is asked of Drive: each file carries {shelfCov:"ai", k: its │
+   │ key, v: coverV, big}. A new cover goes over the old file, a new title,    │
+   │ fandom or plotline renames and moves it, and a story deleted from the     │
+   │ shelf leaves its picture where it is. Drive is only asked when the plan   │
+   │ changed, or once in AIC_WEEK (meta aiCovSig).                             │
+   └───────────────────────────────────────────────────────────────────────────┘ */
+const AIC_NAME="AI stories",AIC_WEEK=7*864e5,AIC={on:false,say:"",nap:0};
+const aicClean=s=>stripHtml(String(s||"")).replace(/[\\/:*?"<>|\u0000-\u001f]+/g," ").replace(/\s+/g," ").trim().replace(/[. ]+$/,"").slice(0,90);
+function aicPlan(){
+  const L=[],seen=new Map();
+  for(const [key,x,c] of covAll()){const b=c||x;if(kindOf(b)!=="ai")continue;
+    const vs=c?[]:plVersions(b),fd=((x.fandoms&&x.fandoms.length?x.fandoms:b.fandoms)||[])[0],dir=[aicClean(fd)||"No fandom"];
+    const sub=c?aicClean(c.title):vs.length?aicClean(plName(plKeyOf(b),vs)):"";if(sub)dir.push(sub);
+    L.push({key,x,v:+x.coverV||0,dir,name:aicClean(x.title)||"Untitled",model:aicClean(aiModelOf(x)||"")});}
+  /* two of one name in one folder: the model tells them apart, else a number */
+  for(const r of L){const at=n=>r.dir.join("/")+"/"+n.toLowerCase();let n=r.name;if(seen.has(at(n))&&r.model)n=r.name+" ("+r.model+")";for(let i=2;seen.has(at(n));i++)n=r.name+" "+i;seen.set(at(n),1);r.name=n;}
+  return L;
+}
+async function covBigKeep(s,v){
+  const key=String(s==="covers"?v.id:v.key),raw=COV_RAW.find(r=>r.data===v.data);if(!raw)return;
+  const id=key.split("|")[0],b=typeof cur!=="undefined"&&cur&&cur.id===id?cur:books.find(x=>x.id===id);if(!b||kindOf(b)!=="ai")return;
+  try{const u8=new Uint8Array(await raw.file.arrayBuffer()),type=cdrType(u8);if(type)await dbPut("meta",{k:"covBig:"+key,blob:new Blob([u8],{type}),of:strHash(v.data),at:Date.now()});}catch(e){}
+}
+async function aicFolder(memo,parent,name){
+  const k=parent+"/"+name;if(memo.has(k))return memo.get(k);
+  const qy=`'${drvQ(parent)}' in parents and name='${drvQ(name)}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+  const j=await (await drvEditCall(DRV_API+"files?pageSize=10&q="+encodeURIComponent(qy)+"&fields="+encodeURIComponent("files(id,name)"))).json();
+  const id=((j.files||[]).find(x=>x.name===name)||await (await drvEditCall(DRV_API+"files?fields=id,name",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,parents:[parent],mimeType:"application/vnd.google-apps.folder"})})).json()).id;
+  memo.set(k,id);return id;
+}
+async function aicRun(hand){
+  if(AIC.on||CDR.on||DRV_BK||(TEST_RUN&&!hand)||!drvEditAlive()||!navigator.onLine||Date.now()<AIC.nap||!jobsHeard())return 0;
+  AIC.on=true;let n=0;
+  try{
+    const P=aicPlan(),keys=new Set(P.map(r=>r.key)),bigs=new Set((await dbAllKeys("meta")).map(String).filter(k=>k.startsWith("covBig:")).map(k=>k.slice(7)));
+    for(const k of [...bigs])if(!keys.has(k)){await dbDel("meta","covBig:"+k);bigs.delete(k);}
+    const all=bkDrvOn()&&histDev()==="computer",L=all?P:P.filter(r=>bigs.has(r.key));if(!L.length)return 0;
+    const sig=strHash(JSON.stringify([Math.floor(Date.now()/AIC_WEEK),L.map(r=>[r.key,r.v,r.dir,r.name]),[...bigs].sort()])),last=await dbGet("meta","aiCovSig").catch(()=>null);
+    if(last&&last.v===sig)return 0;
+    const d=cdrSum(),top=await drvOwnFolder(d&&d.f?{id:d.f}:null,CDR_NAME),memo=new Map(),root=await aicFolder(memo,top.id,AIC_NAME),have=new Map();let tok="",left=0,big=0;
+    do{const j=await (await drvEditCall(DRV_API+"files?pageSize=1000&q="+encodeURIComponent("trashed=false and appProperties has { key='shelfCov' and value='ai' }")+"&fields="+encodeURIComponent("nextPageToken,files(id,name,parents,appProperties)")+(tok?"&pageToken="+encodeURIComponent(tok):""))).json();
+      (j.files||[]).forEach(f=>{const a=f.appProperties;if(a&&a.shelfCov==="ai"&&a.k)have.set(a.k,f);});tok=j.nextPageToken||"";}while(tok);
+    for(let i=0;i<L.length;i++){
+      if(!drvEditAlive()||!navigator.onLine||DRV_BK){left+=L.length-i;break;}
+      const r=L[i],h=have.get(r.key),a=(h&&h.appProperties)||{};let B=null;
+      if(bigs.has(r.key)){const k=await covAtRec(r.key),m=await dbGet("meta","covBig:"+r.key);
+        if(m&&m.blob&&k&&k.data&&strHash(k.data)===m.of)B=m.blob;else{await dbDel("meta","covBig:"+r.key);bigs.delete(r.key);}}
+      const send=!h||a.v!==String(r.v)||(B&&a.big!=="1");let blob=B;
+      if(send&&!blob){const k=await covAtRec(r.key);if(k&&k.data&&(k.v==null||k.v===r.v))blob=dataURLtoBlob(k.data);else if(!h){left++;continue;}}
+      const name=r.name+"."+(send&&blob?({"image/webp":"webp","image/png":"png"}[blob.type]||"jpg"):(/\.(\w{3,4})$/.exec((h&&h.name)||"")||[0,"jpg"])[1]);
+      let to=root;for(const p of r.dir)to=await aicFolder(memo,to,p);
+      AIC.say=`Putting your AI stories' covers into your Drive: ${i.toLocaleString()} of ${L.length.toLocaleString()}.`;if(i%5===0)cdrPaint();
+      if(send&&blob){const f=await drvUpload(blob,name,to,"",null,0,{mime:blob.type||"image/jpeg",props:{shelfCov:"ai",k:r.key,v:String(r.v),big:B?"1":"0"},fields:"id,name,size,sha256Checksum",id:h?h.id:undefined});
+        if(!(await cdrWhole(f,blob)))throw new Error("a cover didn't arrive whole");
+        n++;if(B){await dbDel("meta","covBig:"+r.key);bigs.delete(r.key);}}
+      if(B||a.big==="1"&&!send)big++;
+      const from=h&&h.parents||[];
+      if(h&&(from[0]!==to||(h.name!==name&&!send)))await drvSortCall("files/"+encodeURIComponent(h.id)+"?supportsAllDrives=true&fields=id"+(from[0]!==to?`&addParents=${encodeURIComponent(to)}`+(from.length?`&removeParents=${encodeURIComponent(from.join(","))}`:""):""),"PATCH",{name});
+    }
+    if(!left)await dbPut("meta",{k:"aiCovSig",v:strHash(JSON.stringify([Math.floor(Date.now()/AIC_WEEK),L.map(r=>[r.key,r.v,r.dir,r.name]),[...bigs].sort()]))});
+    if(all){settings.aiCov={f:root,n:L.length-left,big};saveSettings();}
+    AIC.say="";if(n&&!TEST_RUN)bannerNote(`🤖 ${n===1?"An AI story's cover":n.toLocaleString()+" AI stories' covers"} went into your Drive, in “${CDR_NAME}” → “${AIC_NAME}”.`,9000);
+  }catch(e){AIC.nap=Date.now()+10*60000;AIC.say="Drive didn't take the AI stories' covers ("+String((e&&e.message)||e).slice(0,80)+"); it goes on by itself in ten minutes.";}
+  finally{AIC.on=false;cdrPaint();}
+  return n;
+}
+function aicLine(){
+  const s=settings.aiCov;if(AIC.say)return "🤖 "+esc(AIC.say);
+  return s&&s.n?`🤖 ${s.n===1?"One AI story's cover is":s.n.toLocaleString()+" AI stories' covers are"} there as pictures of their own too, by fandom and plotline${s.big?`, ${s.big.toLocaleString()} at the size you gave`:""}. <a href="https://drive.google.com/drive/folders/${encodeURIComponent(s.f)}" target="_blank" rel="noopener">Open the folder</a>`:"";
 }
 const CDR_ASK="myShelf.cdrAsk";
 function cdrAskPaint(){
@@ -18902,8 +18989,8 @@ function cdrLine(){
   if(d&&d.n)return `🖼 ${N(d.n)} covers are in your Drive's folder “${CDR_NAME}”, ${fmtBytes(d.size||0)}${out}. A new cover stays in the cloud for 30 days, so every device can fetch it there; after that it is in your Drive and on your devices.${CDR.wait.size?` ${N(CDR.wait.size)} ${CDR.wait.size===1?"isn't":"aren't"} on this device yet.`:""}`;
   return histDev()==="computer"&&bkDrvOn()?`🖼 Your covers go into your Drive too, by themselves, in the hour after you press <b>☁ Put it in Drive</b>.`:"";
 }
-const cdrHtml=()=>{const l=SYNC.on&&SYNC.user?cdrLine():"";return !l?"":`<div class="hint hrow2" style="margin:6px 0 0;gap:8px;align-items:center;flex-wrap:wrap"><span id="cdrLine" style="flex:1 1 220px;min-width:0">${l}</span>${CDR.wait.size?`<button class="btn smallbtn" data-cdrgo>☁ Fetch ${CDR.wait.size===1?"it":"them"}</button>`:""}</div>`;};
-function cdrPaint(){const l=document.getElementById("cdrLine");if(l)l.innerHTML=cdrLine();if(CDR.prog)cdrBarPaint();}
+const cdrHtml=()=>{const l=SYNC.on&&SYNC.user?cdrLine()+(aicLine()?"<br>"+aicLine():""):"";return !l?"":`<div class="hint hrow2" style="margin:6px 0 0;gap:8px;align-items:center;flex-wrap:wrap"><span id="cdrLine" style="flex:1 1 220px;min-width:0">${l}</span>${CDR.wait.size?`<button class="btn smallbtn" data-cdrgo>☁ Fetch ${CDR.wait.size===1?"it":"them"}</button>`:""}</div>`;};
+function cdrPaint(){const l=document.getElementById("cdrLine");if(l)l.innerHTML=cdrLine()+(aicLine()?"<br>"+aicLine():"");if(CDR.prog)cdrBarPaint();}
 const cdrBarHtml=()=>{const p=CDR.prog;return !p?"":`<div style="flex:1 1 260px;min-width:0">${drvBarHtml(`🖼 Putting your covers into Drive: <b>${p.n.toLocaleString()}</b> of ${p.of.toLocaleString()}. Leave the app open; a refresh stops it until the next ☁ Put it in Drive.`,p.n/p.of*100)}</div>`;};
 function cdrBarPaint(){const l=q("#bkDrvLine");if(l)l.innerHTML=bkDrvLineInner();bkDrvAskPaint();}
 document.addEventListener("click",async e=>{const t=e.target.closest&&e.target.closest("[data-cdrgo],[data-cdrnot]");if(!t)return;e.preventDefault();
@@ -24229,6 +24316,7 @@ const GUIDE=[
        ["now","Once it is on, the box says when each last went. <b>☁ Put today's in now</b> sends today's without waiting; <b>Stop</b> turns it off, and the files already there stay."],
        ["go","A browser lets the app into your Drive for an hour after a press. When a copy is due and that hour isn't running, 🏠 Today shows <b>☁ Put it in Drive</b>, and on any other screen a small strip at the foot asks the same, with <b>Not today</b> to put it off until tomorrow."],
        [null,"<b>Your covers live there too.</b> In that same hour the computer puts each cover into the folder <b>Shelf covers</b>, some hundreds in one zip with their books' names on them. A bar on 🏠 Today, or in the strip at the foot of any other screen, says how far it is; leave the app open until it is through, since a refresh stops it until the next ☁ Put it in Drive. Once a cover is there and has stood in the cloud for 30 days, it leaves the cloud, which is how the free gigabyte stays roomy. What each device keeps stays as it is. <b>⚙ Settings → 🛟 Backups and room → Books to read here</b> says how many are in your Drive. Leave the folder where it is: a cover deleted from it is put there again."],
+       [null,"<b>An AI story's cover goes there at full size as well</b>, a picture of its own in <b>Shelf covers → AI stories → its fandom → its plotline</b>, under the story's title. A picture you give a story from now on is kept as you gave it; the ones already on your shelf go in at the size the app has, 1,000 pixels. Your devices keep fetching the small copy, so nothing gets fuller. A new title, fandom or plotline renames the picture and moves it; delete a story and its picture stays."],
        [null,"A device that lacks such a cover, a new phone say, shows a strip at the foot: <b>☁ Fetch them</b> opens Google's window once and brings them all; <b>Not today</b> puts it off until tomorrow."],
        [null,"To rebuild a shelf, bring in the newest daily file and the newest pictures file, in either order, with <b>⭱ Import backup file</b>. While backups go to your Drive, nothing is saved into Downloads."]],
      show:{open:"setBk",ring:[["[data-bkdrvon],[data-bkdrvgo=now]",2]]}},
@@ -25172,6 +25260,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-23.24",go:["el:settings:#secBookFiles"],guide:["set|bkdrive"],lines:["<b>🖼 Your AI stories' covers, in your Drive at full size.</b> In the hour after you press <b>☁ Put it in Drive</b>, each one goes into <b>Shelf covers → AI stories → its fandom → its plotline</b> as a picture of its own. One you add from now on is kept exactly as you gave it; those already here go in at 1,000 pixels. The phone still fetches only the small copy."]},
   {v:"2026-12-23.23",go:["lib:aitop"],guide:["ai|plots"],lines:["<b>⇄ Two versions of a plot, side by side.</b> Open a plotline's row in Library → 🤖 AI stories, or one version's own page, and press <b>⇄ Two side by side</b>. Pick any two: the model, the dates, the length, your mark, and what one has that the other hasn't. <b>✨ What is different?</b> has Claude read both and say it in up to five lines, which stay with the plot. The price is on the button."]},
   {v:"2026-12-23.22",go:["lib:aitop"],guide:["ai|plots"],lines:["<b>🧵 A plot's own songs, and one cover for its versions.</b> In Library → 🤖 AI stories, ⋯ on a plotline's row has <b>🎵 Its songs</b>. A version with no songs of its own offers the plot's first, then its fandom's. And a version with no cover wears another version's now, with its own title across the foot: the crowned one's if it has one, else the newest's."]},
   {v:"2026-12-23.21",go:["arc:tq"],guide:["chal|play"],lines:["<b>❓ Twenty questions: put a record right.</b> When a round is over, every question stands beside the book with the answer and what your record says. <b>That's not right</b> opens the book in ✎ Edit at the very box, so a missing page count or a wrong genre is mended there and then."]},
