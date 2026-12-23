@@ -3682,6 +3682,13 @@ SHOTS["ch-dig"] = { async at(dev) {
   return { clip: gameBox([cv, need(".digbigb")], dev, { top: 3 }), spots: { hook: { left: X(Math.sin(G.a) * G.L) - .3 * u, top: Y(Math.cos(G.a) * G.L) - .3 * u, width: .6 * u, height: .6 * u },
     thing: { left: X(o.x - o.r), top: Y(digY(G, o) - o.r), width: o.r * 2 * u, height: o.r * 2.7 * u }, order: { left: r.left + u * .08, top: r.top + u * 1.24, width: u * 1.35, height: u * .3 }, clock: { left: r.left + u * .1, top: r.top + u * .08, width: u * 1.3, height: u * .55 }, sum: { left: r.right - u * 1.8, top: r.top + u * .08, width: u * 1.7, height: u * .75 }, big: need(".digbigb") } };
 } };
+/* 🗄 the dig's cabinet, half filled; and a spark on a book in the pit */
+SHOTS["ch-digcab"] = { async at(dev) {
+  const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9.5, 8, 6.5, 5, 10, 7.5, 8.5, 4][i % 8]; });
+  const by = k => ids.filter(id => digTier(books.find(b => b.id === id).rating) === k); settings.digCab = { d: by(0).slice(0, 3), g: by(1).slice(0, 7), s: by(2).slice(0, 2), c: by(3).slice(0, 1) }; settings.digView = "cab"; slotClose("arc", "dig");
+  await gameAt("dig"); await wait(500); const r = $$(".digrow"); await place(r[0], 60);
+  return { clip: gameBox([$(".digcab .hint"), r[dev === "ph" ? 1 : 2]], dev, { top: 3 }), spots: { row: need(".digrowh", r[0]), shelf: need(".digshelf", r[0]) } };
+} };
 /* ♦️ Last card: your turn, three that fit standing up */
 SHOTS["ch-lastcard"] = { async at(dev) {
   const ids = gcSeed(), gs = ["Fantasy", "Mystery", "Adventure", "Horror"]; ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.genres = [gs[i % 4]]; b.status = "finished"; b.rating = [9, 8, 7, 6, 8, 9, 5, 7][i % 8]; });
