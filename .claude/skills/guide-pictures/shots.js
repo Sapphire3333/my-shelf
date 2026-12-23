@@ -3779,9 +3779,9 @@ SHOTS["ch-revfoes"] = { async at(dev) {
   return { clip: gameBox([t, g], dev, { top: 3 }), spots: { foes: need('[data-revfoe="3"]') } };
 } };
 SHOTS["ch-fleet"] = { async at(dev) {
-  settings.boardLvl = "f"; diced(() => { fleetDeal(); const s = arcSlot("fleet"); const hits = s.theirs.map((v, i) => v === 4 ? i : -1).filter(i => i >= 0); [hits[0], 3, hits[1], 44, hits[2], 20].forEach(i => { s.turn = 1; fleetShot(i, 1); if (!s.over) fleetStep(); }); s.turn = 1; });
-  await gameAt("fleet"); const t = need(".board"); await place(t, 14);
-  return { clip: gameBox([t], dev, { top: 3 }), spots: { theirs: need(".fleetg:not(.small)"), mine: need(".fleetg.small") } };
+  settings.boardLvl = "f"; diced(() => { fleetDeal(); const s = arcSlot("fleet"); const hits = s.theirs.map((v, i) => v === 4 ? i : -1).filter(i => i >= 0), big = s.theirs.indexOf(1); [hits[0], 3, hits[1], 44, hits[2], 20, big, 58, 23, 12].forEach(i => { if (s.at1[i]) return; s.turn = 1; fleetShot(i, 1); if (!s.over) { s.turn = 2; fleetStep(); } }); s.turn = 1; });
+  await gameAt("fleet"); const t = need(".brdbox"); await place(t, 14); await wait(500);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { theirs: need(".fleetw:not(.small) .fleetg"), mine: need(".fleetw.small .fleetg"), list: need(".fleetlists") } };
 } };
 /* 🔖 Warmer, warmer: three dabs in, blue far from the bookmark and gold near it */
 SHOTS["ch-warmer"] = { async at(dev) {
