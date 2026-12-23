@@ -3190,14 +3190,14 @@ SHOTS["book-abk"] = { async at(dev) {
 } };
 /* the 🎧 window holding a reading, paused, its chapters open (nothing is ever played) */
 SHOTS["book-player"] = { async at(dev) {
-  listenBook({ lvAt: { id: "gread1", c: 2, t: 754, at: Date.now() } }); musicSeed(); await goTab("library"); await wait(400);
+  listenBook({ progress: 141, lvAt: { id: "abk:gw", c: 2, t: 754, at: Date.now() } }); musicSeed(); await goTab("library"); await wait(400);
   const L = [["The Village and Its Weathercock", 1482], ["The First Lie", 1710], ["What the Ferryman Saw", 1634], ["A Cold Easter", 1398], ["The Vane Turns", 1805], ["Saltmere in Snow", 1522]];
-  MP.lv = { key: "guide-lv", id: "gread1", title: "The Weathercock of Saltmere", by: "Augusta Pellwyn", files: L.map((x, i) => ({ f: "s" + i, t: x[0], l: x[1], s: 1e7 })), abk: false };
+  MP.lv = { key: "guide-lv", id: "abk:gw", title: "The Weathercock of Saltmere", by: "Augusta Pellwyn", files: L.map((x, i) => ({ f: "s" + i, t: x[0], l: x[1], s: 1e7 })), abk: true, note: true, of: 6 }; LYR.open = false;
   MP.kind = "lv"; MP.q = L.map((t, i) => "lv:" + i); MP.i = 2; MP.state = "pause"; settings.abCh = true; settings.lvVol = 100;
   try { const a = mpEl(); a.duration = 1634; a.currentTime = 754; } catch (e) {}
   updateFab(true); abCard(true); await wait(400);
   const card = need("#abCard"), fab = need("#fabAudio");
-  return { clip: box([card, fab], dev === "ph" ? 4 : 10), spots: { fab, left: need("#abLeft", card), bar: need('[data-ab="seek"]', card), list: need('[data-ab="list"]', card), sleep: need("[data-mpsleep]", card), rate: need("[data-lvrate]", card) } };
+  return { clip: box([card, fab], dev === "ph" ? 4 : 10), spots: { fab, left: need("#abLeft", card), bar: need('[data-ab="seek"]', card), part: vis($('[data-ab="page"]', card)), find: vis($('[data-ab="find"]', card)), list: need('[data-ab="list"]', card), sleep: need("[data-mpsleep]", card), rate: need("[data-lvrate]", card) } };
 } };
 
 /* 🧠 Test yourself, a question answered; and the fold after two goes */
