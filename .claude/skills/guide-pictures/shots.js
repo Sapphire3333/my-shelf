@@ -3757,9 +3757,9 @@ SHOTS["ch-peaks"] = { async at(dev) {
 } };
 /* 🔴 Four in a row, ⚫ Reversi, 🚢 The hidden series: each a few moves in */
 SHOTS["ch-four"] = { async at(dev) {
-  settings.boardLvl = "f"; diced(() => fourDeal()); const s = arcSlot("four"); [[38, 1], [39, 2], [31, 1], [37, 2], [32, 1], [40, 2], [24, 1], [30, 2]].forEach(([i, v]) => { s.b[i] = v; }); s.last = 30; s.n = 8;
-  await gameAt("four"); const t = need(".board"); await place(t, 14);
-  return { clip: gameBox([t], dev, { top: 3 }), spots: { board: need(".fourg") } };
+  settings.boardLvl = "f"; settings.fourFirst = 2; diced(() => fourDeal()); const s = arcSlot("four"); [[38, 1], [39, 2], [31, 1], [37, 2], [32, 1], [40, 2], [24, 1], [30, 2]].forEach(([i, v]) => { s.b[i] = v; }); s.last = 30; s.n = 8; s.mv = [3, 4, 3, 2, 4, 5, 3, 2];
+  await gameAt("four"); const t = need(".brdbox"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { board: need(".fourg"), back: need("[data-fourback]") } };
 } };
 SHOTS["ch-reversi"] = { async at(dev) {
   settings.boardLvl = "f"; diced(() => { revDeal(); revPlay(19, 1); revStep(); revPlay(revMoves(arcSlot("rev").b, 1)[0], 1); revStep(); });
