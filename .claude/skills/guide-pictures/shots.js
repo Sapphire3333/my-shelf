@@ -3717,6 +3717,12 @@ SHOTS["ch-dust"] = { async at(dev) {
   await gameAt("dust"); const t = need(".dust"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { num: $$(".dustc.open").find(e => e.textContent.trim()) || need(".dustc"), flag: need("[data-dustflag]"), left: need(".dusttop .hint") } };
 } };
+/* 🏠 the house of Dust in the stacks: nine rooms clean, one dusty again */
+SHOTS["ch-dusthouse"] = { async at(dev) {
+  const t = questToday(); settings.dustView = "house"; settings.dustHouse = { day: t, at: Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => [i, dayBack(t, 9 - i)])), dust: { 0: 1 }, whole: [] };
+  await gameAt("dust"); const h = need(".dusthouse"), g = need("[data-dustsweep]"); await place(h, 14);
+  return { clip: gameBox([h, g], dev, { top: 3 }), spots: { house: need(".dustrooms"), sweep: g } };
+} };
 /* ♠️ Patience: a few moves in, two aces up */
 SHOTS["ch-patience"] = { async at(dev) {
   diced(() => patDeal()); const s = arcSlot("pat"); for (let i = 0; i < 5; i++) patMove("stock"); [0, 13].forEach(c => { [s.stock, s.waste].concat(s.col).forEach(a => { const k = a.indexOf(c); if (k >= 0) a.splice(k, 1); }); s.found[Math.floor(c / 13)] = [c]; }); s.col.forEach((c, i) => { s.up[i] = Math.min(Math.max(1, s.up[i]), c.length); });
