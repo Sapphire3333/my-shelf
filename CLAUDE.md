@@ -38,6 +38,12 @@ change done there is carried all the way out without asking first:
 Once a branch's pull request is merged, the branch starts again from main
 before the next change.
 
+What to build next stands on a private artifact page titled "My Shelf: the
+to-do list": find it by listing the account's artifacts, read it whole, its
+fold "For the chat that builds" too, and take the first row of "A chat in the
+cloud can do these". Bug reports are read and answered with the My Shelf
+connector's tools (`reports_list`, `report_open`, `report_answer`).
+
 ## On their computer
 
 Unchanged: commit, never push, and end the message on the `git push` block
