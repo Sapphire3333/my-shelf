@@ -3761,6 +3761,10 @@ SHOTS["ch-four"] = { async at(dev) {
   await gameAt("four"); const t = need(".brdbox"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { board: need(".fourg"), back: need("[data-fourback]") } };
 } };
+SHOTS["ch-fourladder"] = { async at(dev) {
+  slotClose("arc", "four"); settings.fourWay = "ladder"; settings.fourLadder = { at: 3, top: 3, w: 1, l: 0 }; await gameAt("four"); const t = need(".fourlad"), g = need("[data-fourplay]"); await place(t, 14);
+  return { clip: gameBox([t, g], dev, { top: 3 }), spots: { ladder: need(".fourrung.here") } };
+} };
 SHOTS["ch-reversi"] = { async at(dev) {
   settings.boardLvl = "f"; diced(() => { revDeal(); revPlay(19, 1); revStep(); revPlay(revMoves(arcSlot("rev").b, 1)[0], 1); revStep(); });
   await gameAt("rev"); const t = need(".board"); await place(t, 14);
