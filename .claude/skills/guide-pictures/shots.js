@@ -3774,6 +3774,10 @@ SHOTS["ch-revboards"] = { async at(dev) {
   slotClose("arc", "rev"); settings.boardLvls = { rev: "g" }; settings.revOpt = { holes: true, marks: true }; await gameAt("rev"); const t = need(".brdlvls"), g = need('[data-arcdeal="rev"]'); await place(t, 14);
   return { clip: gameBox([t, need(".revopts"), g], dev, { top: 3 }), spots: { boards: need(".revopts") } };
 } };
+SHOTS["ch-revfoes"] = { async at(dev) {
+  slotClose("arc", "rev"); settings.revWay = "foes"; settings.revFoes = { 0: { w: 4, l: 0, d: 0 }, 1: { w: 2, l: 1, d: 0 }, 2: { w: 3, l: 2, d: 1 }, 3: { w: 1, l: 2, d: 0 } }; await gameAt("rev"); const t = need(".fourlad"), g = need("[data-revplay]"); await place(t, 14);
+  return { clip: gameBox([t, g], dev, { top: 3 }), spots: { foes: need('[data-revfoe="3"]') } };
+} };
 SHOTS["ch-fleet"] = { async at(dev) {
   settings.boardLvl = "f"; diced(() => { fleetDeal(); const s = arcSlot("fleet"); const hits = s.theirs.map((v, i) => v === 4 ? i : -1).filter(i => i >= 0); [hits[0], 3, hits[1], 44, hits[2], 20].forEach(i => { s.turn = 1; fleetShot(i, 1); if (!s.over) fleetStep(); }); s.turn = 1; });
   await gameAt("fleet"); const t = need(".board"); await place(t, 14);
