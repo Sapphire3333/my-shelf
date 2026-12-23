@@ -3693,7 +3693,7 @@ SHOTS["ch-dig"] = { async at(dev) {
 /* 🏔 the mine, partly built */
 SHOTS["ch-digmine"] = { async at(dev) {
   const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9.5, 8, 6.5, 5][i % 4]; });
-  settings.digMine = { box: 7340, day: 2, cart: 1, lamp: 1, ice: 1, city: 0, at: "", runs: 14 }; settings.digView = "mine"; slotClose("arc", "dig"); await gameAt("dig"); await wait(400);
+  settings.digMine = { was: 7340, day: 2, cart: 1, lamp: 1, ice: 1, city: 0, at: "", runs: 14 }; settings.digView = "mine"; slotClose("arc", "dig"); await gameAt("dig"); await wait(400);
   const pic = need(".digmine"), o = $$(".digcab .digoffer"); await place(pic, 60);
   return { clip: gameBox([pic, o[dev === "ph" ? 2 : 4]], dev, { top: 3 }), spots: { pic, box: need(".digcab .digpurse"), day: o[0], shaft: vis(o[3]) } };
 } };
