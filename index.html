@@ -20932,6 +20932,7 @@ function jobsPlan(t0){
   const m=60000;
   return [
     ["Drive's new files",10*m,FREE_START+6000,()=>drvNewTick()],
+    ["Audiobooks finished",10*m,FREE_START+9000,()=>abReadyTick()],
     ["corrections on Drive",m,FREE_START+9000,()=>corrDrvTick()],
     ["questions on a book three months finished",30*m,4*m,()=>qzAutoTick()],
     ["films' and series' details",5*m,m,()=>{if(!OSC.busy)oscAskSoon(1000);}],
@@ -23298,6 +23299,7 @@ const GUIDE=[
        ["made","<b>Being made now</b>: which chapter the helper is at, a bar for the whole book, about how long it still takes and when it should be ready. <b>▶</b> plays what is ready so far."],
        ["wait","<b>Waiting their turn</b>, in the order the helper takes them, with how long each will be to listen to."],
        [null,"The helper leaves a small note on your Drive every few minutes, so the list can be a little behind. <b>↻ Look again</b> asks for the newest. A computer that is off or asleep is said to be, with when it was last heard from."],
+       [null,"When one is finished, a line under <b>Needs a look</b> on 🏠 Today says so, with <b>▶ Listen</b>. It stays until you press it or <b>✕</b>, and one press is enough for all your devices."],
        [null,"An audiobook is tied to its book by the title and the author in the file's name. One whose book isn't on your shelf under that name says so."]],
      show:{go:"lib:audio",ring:[['[data-kt="audio"]',1],['#abShelf [data-ab="listen"]',2]]}},
     {id:"free",t:"🎧 Listen free to an old book",sub:"read aloud by volunteers",pics:["book-free"],
@@ -25405,6 +25407,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-23.45",go:["tab:overview"],guide:["book|allaudio"],lines:["<b>🎧 Today says when an audiobook is finished.</b> When the Book to audiobook helper has made the last chapter, <b>Needs a look</b> on Today has a line with the title, how long it is and <b>▶ Listen</b>. It stays until you press it."]},
   {v:"2026-12-23.44",go:["lib:audio"],guide:["book|allaudio"],lines:["<b>🎧 All your audiobooks in one list.</b> It is a tab of the Library, and behind <b>‹ All audiobooks</b> in the 🎧 window. First the ones ready to listen to, each with where you are and how much is left. Under them, what the Book to audiobook helper on your computer is doing: the one <b>being made now</b> with its chapter, a bar and when it should be ready, and the ones <b>waiting their turn</b>. One still being made can be listened to as far as it goes."]},
   {v:"2026-12-23.43",go:["guide:map:book|listening"],guide:["book|listening"],lines:["<b>📖 Read part of it already?</b> An audiobook can begin where your reading stopped. In the 🎧 window, your marked page says about which chapter it is, and a press goes there. Or type a few words you remember and press <b>Find it</b>: it looks through the words of every chapter and starts at that sentence. The words work for audiobooks made by the Book to audiobook helper."]},
   {v:"2026-12-23.42",go:["guide:map:book|listening"],guide:["book|listening","book|free","book|audiobook","song|words"],lines:["<b>🎧 Audiobooks have a window of their own.</b> A 🎧 button stands in the corner once you have something to listen to, apart from your songs. It has the book and its cover, how much is left in the chapter and in the book, <b>↺ 15</b> and <b>30 ↻</b> for a sentence missed, and <b>☰ Chapters</b>: every chapter with its length, a tick on the ones behind you, and a press to go to any of them. An audiobook and a song never play together, each keeps its place, and an audiobook's chapters no longer stand among your songs."]},
@@ -103093,6 +103096,7 @@ async function renderHub(part){
      when every row is empty (CSS, :has) — so an empty day has no card. */
   const attnHtml=`<div class="sec attn" id="secAttn"><div class="heading"><h2 class="serif">Needs a look</h2></div><div class="hcard attncard">
     <div id="nxToday">${nxTodayInner()}</div>
+    <div id="abReady">${today?(()=>{try{return abReadyInner();}catch(e){return "";}})():""}</div>
     <div id="drvNewLine">${today?drvNewLineInner():""}</div>
     <div id="copiesLine">${today?(()=>{try{return copiesLineInner();}catch(e){return "";}})():""}</div>
     <div id="corrDrvLine">${today?(()=>{try{return corrDrvLineInner();}catch(e){return "";}})():""}</div>
@@ -133052,6 +133056,32 @@ async function abListen(key){
   if(r){if(at&&at.id===r.id&&!at.end)abPlay(key,r.id,at.c,at.t);else abPlay(key,r.id,0,0);}
   else if(at)abPlay(key,at.id,at.end?0:at.c,at.end?0:at.t);
 }
+/* ┌─ 🎧 AN AUDIOBOOK IS FINISHED ────────────────────────────────────────────┐
+   │ A line in Today's Needs a look (#abReady, abReadyInner) for each        │
+   │ audiobook the helper on the computer has made to its last chapter since │
+   │ the last look, until ▶ Listen or ✕ is pressed: settings.abTold holds    │
+   │ the folders already said, by Drive's id, and goes with the settings, so │
+   │ a press on one device is enough. The first time there is such a list    │
+   │ here, what is finished already is taken as said. New chapters are       │
+   │ looked for every ten minutes by the clock of the app's own jobs         │
+   │ (abReadyTick, abkFresh), only while Google's sign-in holds.             │
+   └──────────────────────────────────────────────────────────────────────────┘ */
+function abReadyList(){
+  const m=musicLoad();if(!m||!m.notes||!settings)return [];
+  const have=new Map();m.files.forEach(f=>{if(f.p&&m.notes[f.p])have.set(f.p,(have.get(f.p)||0)+1);});
+  const whole=Object.keys(m.notes).filter(d=>{const n=m.notes[d];return n&&n.ch.length>=n.of&&(have.get(d)||0)>=n.of;});
+  if(!settings.abTold){if(!Object.keys(m.notes).length)return [];settings.abTold={};whole.forEach(d=>{settings.abTold[d]=1;});saveSettings();return [];}
+  return whole.filter(d=>!settings.abTold[d]).map(d=>{const n=m.notes[d],dir=(m.dirs||{})[d]||"",key=abTie(n,dir),h=key&&abkHold(key),s=abSaid(n.fi||n.nm||dir);
+    return {d,key:h&&!(h.x.abk&&h.x.abk.off)?key:"",title:(h&&h.x.title)||s.t,n:n.of,secs:n.ch.reduce((a,c)=>a+(+c[2]||0),0)};});
+}
+function abReadyInner(){
+  return abReadyList().slice(0,4).map(x=>`<div class="snap" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;padding:6px 10px"><span style="flex:1 1 140px;min-width:0">🎧 <b>${esc(x.title)}</b> is ready to listen to: ${x.n===1?"one chapter":x.n+" chapters"}${x.secs?`, ${esc(lvHours(x.secs))}`:""}.</span>${x.key?`<button class="btn smallbtn" data-abready="${esc(x.d)}" data-abkkey="${esc(x.key)}">▶ Listen</button>`:`<button class="btn smallbtn" data-abready="${esc(x.d)}" data-go="lib:audio">See it</button>`}<button class="kwwhy tdbtn" data-abready="${esc(x.d)}" title="Put this away" aria-label="Put this away">✕</button></div>`).join("");
+}
+function abReadyDraw(){const e=q("#abReady");if(e)try{e.innerHTML=abReadyInner();}catch(x){}}
+async function abReadyTick(){try{const n=await abkFresh();if(n){AB.tie=null;abReadyDraw();if(abShelfSeen())abShelfDraw();}}catch(e){}}
+document.addEventListener("click",e=>{const t=e.target&&e.target.closest&&e.target.closest("[data-abready]");if(!t)return;
+  e.preventDefault();settings.abTold=Object.assign({},settings.abTold,{[t.dataset.abready]:1});saveSettings();
+  const key=t.dataset.abkkey,go=t.dataset.go;abReadyDraw();if(key)abListen(key);else if(go)goTo(go);});
 /* ┌─ 📖 READ PART OF IT ALREADY? ────────────────────────────────────────────┐
    │ Under the player in the 🎧 window (#abPart, abPartDraw; folded or open  │
    │ as it was left, settings.abPart, open unless shut): two ways to begin   │
