@@ -3907,6 +3907,14 @@ SHOTS["ch-bindery"] = { async at(dev) {
   const slot = need("#mendSlot"), t = need(".mend"); await place(slot, 20); await wait(400); const r = slot.getBoundingClientRect();
   return { clip: gameBox([slot, need(".mendpose"), need(".mendtray"), need(".mendjobs")], dev, { top: 3 }), spots: { tray: need(".mendtray"), book: { left: r.left + r.width * .3, top: r.top + r.height * .25, width: r.width * .4, height: r.height * .45 }, table: { left: r.left + r.width * .04, top: r.top + r.height * .6, width: r.width * .22, height: r.height * .2 }, pose: need(".mendpose"), near: need(".mendover"), jobs: need(".mendjobs") } };
 } };
+/* the same book open, a page to mend */
+SHOTS["ch-bindinside"] = { async at(dev) {
+  window.MEND_THREE = "/__three/three.module.js"; gcSeed(); diced(() => mendDeal()); const s = arcSlot("mend"); mendPick(0); s.jobs = ["wipe", "paste", "corner", "title", "gild"]; s.ji = 1; s.wear = { paste: .5, corner: "b" }; s.why = "Lent, and lent again."; MENDG = mendMake(s); mendTool("glue"); settings.mendNear = true;
+  await gameAt("mend"); for (let i = 0; i < 60 && !(MENDV && MENDV.canvas.isConnected); i++) await wait(200); if (!MENDV) throw new Error("the 3D engine did not load: is __three/ there?");
+  await wait(600); if (!MENDV.openT) MENDV.pose("open"); MENDV.zoomT = .55; await wait(1500); const G = MENDG; for (let u = 0; u < .5; u += .04) mendStroke(G, "i", G.j.a[0] + (G.j.b[0] - G.j.a[0]) * u, G.j.a[1] + (G.j.b[1] - G.j.a[1]) * u, 1); mendDom(G); await wait(700);
+  const slot = need("#mendSlot"); await place(slot, 20); await wait(400); const r = slot.getBoundingClientRect();
+  return { clip: gameBox([slot, need("#mendSay")], dev, { top: 3 }), spots: { inside: { left: r.left + r.width * .3, top: r.top + r.height * .2, width: r.width * .5, height: r.height * .55 } } };
+} };
 /* 🍽 The swaying tray: six up, a seventh on its way */
 SHOTS["ch-tray"] = { async at(dev) {
   gcSeed(); diced(() => trayDeal()); await gameAt("ty");
