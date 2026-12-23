@@ -3716,6 +3716,12 @@ SHOTS["ch-lastcard"] = { async at(dev) {
   return { clip: gameBox([t], dev, { top: 3 }), spots: { pile: need(".crdpile"), fit: need(".crdt .k-hc.k-on"), draw: need(".k-acts [data-crdtake]"), opps: need(".crdopp.k-top") } };
 } };
 /* 🐟 The pond: you at 260 pages, three to eat and two to keep away from */
+SHOTS["ch-crdtables"] = { async at(dev) {
+  const ids = gcSeed(), gs = ["Fantasy", "Mystery", "Adventure", "Horror"]; ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.genres = [gs[i % 4]]; b.status = "finished"; b.rating = 9 - i % 5; });
+  for (let i = 0; i < 16; i++) books.push(Object.assign(blankBook("guide-ct" + i), { title: "The Tin Lighthouse " + (i + 1), author: "Nell Ashgrove", status: "finished", pages: 220, rating: 6 + i % 4, genres: [gs[i % 4]] }));
+  slotClose("arc", "crd"); settings.crdWay = "tab"; settings.crdTabs = { 0: { w: 4, l: 3 }, 1: { w: 3, l: 5 }, 2: { w: 1, l: 2 } }; settings.crdTab = 2; await gameAt("crd"); const t = need(".wormways"), g = need('[data-arcdeal="crd"]'); await place(t, 14);
+  return { clip: gameBox([t, g], dev, { top: 3 }), spots: { tables: need('[data-crdtab="2"]') } };
+} };
 SHOTS["ch-pond"] = { async at(dev) {
   const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.pages = [120, 640, 180, 420, 90, 760, 230, 310][i % 8] + (i >> 3) * 17; });
   diced(() => pondDeal()); await gameAt("pond");
