@@ -3901,7 +3901,7 @@ SHOTS["ch-pinball"] = { async at(dev) {
 /* 📖 The bindery: the grime half off, the cloth in hand. Its 3D engine is not in the repo: before retaking this one, put three.js 0.188's
    build/three.module.js and three.core.js in a folder __three/ beside index.html (npm pack three), which the app is pointed at here */
 SHOTS["ch-bindery"] = { async at(dev) {
-  window.MEND_THREE = "/__three/three.module.js"; gcSeed(); diced(() => mendDeal()); const s = arcSlot("mend"); mendPick(0); s.jobs = ["wipe", "tape", "ears", "gild"]; MENDG = mendMake(s); mendTool("cloth");
+  window.MEND_THREE = "/__three/three.module.js"; gcSeed(); diced(() => mendDeal()); const s = arcSlot("mend"); mendPick(0); s.jobs = ["wipe", "tape", "stamp", "ears", "trim", "gild"]; s.why = "Lent, and lent again."; s.wear = { tape: [{ a: [.2, .3], b: [.52, .22] }, { a: [.55, .72], b: [.84, .8] }], ears: [[.98, .02], [.98, .98]], stamp: [.35, .6, -.3], trim: "r" }; MENDG = mendMake(s); mendTool("cloth");
   await gameAt("mend"); for (let i = 0; i < 60 && !(MENDV && MENDV.canvas.isConnected); i++) await wait(200); if (!MENDV) throw new Error("the 3D engine did not load: is __three/ there?");
   await wait(900); const G = MENDG; for (let y = .03; y <= .62; y += .05) for (let x = .03; x <= 1; x += .05) if (x + y < 1.25) mendStroke(G, "f", x, y, 1); MENDV.yaw = -.3; MENDV.spin = 0; mendDom(G); await wait(700);
   const slot = need("#mendSlot"), t = need(".mend"); await place(slot, 20); await wait(400); const r = slot.getBoundingClientRect();
