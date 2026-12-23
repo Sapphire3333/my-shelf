@@ -3767,8 +3767,8 @@ SHOTS["ch-fourladder"] = { async at(dev) {
 } };
 SHOTS["ch-reversi"] = { async at(dev) {
   settings.boardLvl = "f"; diced(() => { revDeal(); revPlay(19, 1); revStep(); revPlay(revMoves(arcSlot("rev").b, 1)[0], 1); revStep(); });
-  await gameAt("rev"); const t = need(".board"); await place(t, 14);
-  return { clip: gameBox([t], dev, { top: 3 }), spots: { dot: need(".revc.can"), count: need(".board > .hint:last-child") } };
+  await gameAt("rev"); const t = need(".brdbox"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { dot: need(".revc.can"), count: need(".revbar"), back: need("[data-revback]"), hint: need("[data-revhint]") } };
 } };
 SHOTS["ch-fleet"] = { async at(dev) {
   settings.boardLvl = "f"; diced(() => { fleetDeal(); const s = arcSlot("fleet"); const hits = s.theirs.map((v, i) => v === 4 ? i : -1).filter(i => i >= 0); [hits[0], 3, hits[1], 44, hits[2], 20].forEach(i => { s.turn = 1; fleetShot(i, 1); if (!s.over) fleetStep(); }); s.turn = 1; });
