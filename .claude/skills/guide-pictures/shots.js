@@ -3205,10 +3205,9 @@ SHOTS["book-player"] = { async at(dev) {
 SHOTS["set-gvoice"] = { async at(dev) {
   const b = Object.assign(blankBook("guide-gv"), { title: "The Lantern Keeper", author: "Maren Holloway", status: "reading" }); books.push(b); b.chapters = ["The Ferry at Dusk", "Salt on the Sill"].map((t, i) => ({ id: "gv" + i, title: t, text: "She set the lamp on the sill and waited for the ferry to answer. ".repeat(210 + i * 40) }));
   settings.gvUse = { [gvMonth() + "|best|guide"]: 212400 }; GV = { say: "", busy: null, got: null, q: "", key: "guide-gv", ch: 0 }; gvKeySet("guide_" + "x".repeat(30)); window.gvAsk = async () => ({ ok: false, code: 0, why: "" });
-  goTo("set:keys:#setVoices"); await wait(900); const box_ = need("#gvBox"); await place(need("#setVoices"), 14);
-  if (dev === "ph") await place(need(".gvh", box_), 20);
-  const r = dev === "ph" ? box([need(".gvh", box_), need(".gvleft", box_), need("#gvGo")], 10) : box(need("#setVoices"), 12), go = need("#gvGo"); gvKeySet("");
-  return { clip: r, spots: { left: need(".gvleft", box_), voice: need(".gvvs", box_), pick: need(".gvpick"), go } };
+  settings.gvLeftMore = false; await goTo("lib:voices"); await wait(900); const box_ = need("#gvRoom"), pg = need(".abpages"); await place(pg, 14);
+  const r = dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([pg, need("#abShelf")], 12), go = need("#gvGo"); gvKeySet("");
+  return { clip: r, spots: { pages: need('[data-abpage="google"]'), left: need(".gvleft", box_), voice: need(".gvvs", box_), pick: need(".gvpick"), go } };
 } };
 /* the bar at the foot, the window shut */
 SHOTS["book-playbar"] = { async at(dev) {
@@ -3224,7 +3223,7 @@ SHOTS["book-find"] = { async at(dev) {
 } };
 
 /* 🎧 Audiobooks, a tab of the Library: two ready, one being made, two waiting; the helper's file and Drive are invented */
-SHOTS["lib-audio"] = { async at(dev) {
+const audioTab = async (dev, page) => {
   fabOff(); musicSeed(); const now = Date.now(), F = (p, n, l) => Array.from({ length: n }, (x, i) => ({ f: p + i, t: "Part " + (i + 1), s: 9e6, l }));
   listenBook({ lvAt: { id: "abk:gw", c: 2, t: 754, at: now }, abk: { id: "abk:gw", name: "x", note: 1, files: F("gwf", 6, 1580) } });
   Object.assign(at_("guide-b0"), { abk: { id: "abk:gx", name: "x", note: 1, files: F("gxf", 9, 1420) } });
@@ -3232,10 +3231,12 @@ SHOTS["lib-audio"] = { async at(dev) {
   const b = i => at_("guide-b" + i), q_ = (i, m) => ({ name: b(i).title, file: "", story: b(i).id, author: b(i).author, voice: "", w: 9000, mins: m });
   AB.mk = { at: now, running: true, stops: false, now: { name: b(1).title, file: "", story: b(1).id, author: b(1).author, voice: "Ann", chapter: 8, of: 14, title: "Part 8", part: 40, pct: 54, left: 107, ready: now + 107 * 6e4 }, waiting: [q_(2, 243), q_(3, 507)] };
   drvTok = "x"; drvExp = now + 36e5; abMaking = async () => {}; AB.has = false;
-  await goTab("library"); setKindTab("audio"); await wait(600);
+  await goTo("lib:" + page); await wait(600);
   const sh = need("#abShelf"), tab = need('.kindtabs [data-kt="audio"]'), H = $$(".abh", sh), it = $$(".abit", sh); await place(tab, 14);
-  return { clip: dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([tab.closest(".kindtabs"), sh], 12), spots: { tab, ready: vis(H[0]), listen: vis($('[data-ab="listen"]', it[0])), made: vis(H[1]), wait: vis(H[2]), look: vis($('[data-ab="look"]', sh)) } };
-} };
+  return { clip: dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([tab.closest(".kindtabs"), sh], 12), spots: page === "audio" ? { tab, pages: need(".abpages"), ready: vis(H[0]), listen: vis($('[data-ab="listen"]', it[0])) } : { made: vis(H[0]), wait: vis(H[1]), look: vis($('[data-ab="look"]', sh)) } };
+};
+SHOTS["lib-audio"] = { at: dev => audioTab(dev, "audio") };
+SHOTS["lib-making"] = { at: dev => audioTab(dev, "making") };
 /* 🧠 Test yourself, a question answered; and the fold after two goes */
 const TYQ = [["Why does the keeper write down the number of boats each night?", ["To know who has not come back", "To charge them for the light", "Because the harbour master asks", "To keep herself awake"], 0, "She marks the ones missing at dawn, and nobody has asked her to."]];
 const playOnly = (dev, sec, sel) => { if (dev !== "ph") $$(".vplay > *", $("#edPage")).forEach(e => { if (e.tagName !== "SUMMARY" && !e.querySelector(sel) && !e.matches(sel)) e.style.display = "none"; }); else $$(":scope > *", sec).forEach(e => { if (!e.querySelector(sel) && !e.matches(sel)) e.style.display = "none"; }); };
