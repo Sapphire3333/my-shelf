@@ -3206,8 +3206,9 @@ SHOTS["set-gvoice"] = { async at(dev) {
   const b = Object.assign(blankBook("guide-gv"), { title: "The Lantern Keeper", author: "Maren Holloway", status: "reading" }); books.push(b); b.chapters = ["The Ferry at Dusk", "Salt on the Sill"].map((t, i) => ({ id: "gv" + i, title: t, text: "She set the lamp on the sill and waited for the ferry to answer. ".repeat(210 + i * 40) }));
   settings.gvUse = { [gvMonth() + "|best|guide"]: 212400 }; GV = { say: "", busy: null, got: null, q: "", key: "guide-gv", ch: 0 }; gvKeySet("guide_" + "x".repeat(30)); window.gvAsk = async () => ({ ok: false, code: 0, why: "" });
   goTo("set:keys:#setVoices"); await wait(900); const box_ = need("#gvBox"); await place(need("#setVoices"), 14);
-  const r = box(need("#setVoices"), dev === "ph" ? 6 : 12), go = need("#gvGo"); gvKeySet("");
-  return { clip: r, spots: { left: need(".gvleft", box_), voice: need("#gvLand"), pick: need(".gvpick"), go } };
+  if (dev === "ph") await place(need(".gvh", box_), 20);
+  const r = dev === "ph" ? box([need(".gvh", box_), need(".gvleft", box_), need("#gvGo")], 10) : box(need("#setVoices"), 12), go = need("#gvGo"); gvKeySet("");
+  return { clip: r, spots: { left: need(".gvleft", box_), voice: need(".gvvs", box_), pick: need(".gvpick"), go } };
 } };
 /* the bar at the foot, the window shut */
 SHOTS["book-playbar"] = { async at(dev) {
