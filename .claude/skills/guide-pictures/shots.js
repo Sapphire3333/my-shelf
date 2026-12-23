@@ -3682,6 +3682,13 @@ SHOTS["ch-dig"] = { async at(dev) {
   return { clip: gameBox([cv, need(".digbigb")], dev, { top: 3 }), spots: { hook: { left: X(Math.sin(G.a) * G.L) - .3 * u, top: Y(Math.cos(G.a) * G.L) - .3 * u, width: .6 * u, height: .6 * u },
     thing: { left: X(o.x - o.r), top: Y(digY(G, o) - o.r), width: o.r * 2 * u, height: o.r * 2.7 * u }, order: { left: r.left + u * .08, top: r.top + u * 1.24, width: u * 1.35, height: u * .3 }, clock: { left: r.left + u * .1, top: r.top + u * .08, width: u * 1.3, height: u * .55 }, sum: { left: r.right - u * 1.8, top: r.top + u * .08, width: u * 1.7, height: u * .75 }, big: need(".digbigb") } };
 } };
+/* 🏔 the mine, partly built */
+SHOTS["ch-digmine"] = { async at(dev) {
+  const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9.5, 8, 6.5, 5][i % 4]; });
+  settings.digMine = { box: 7340, day: 2, cart: 1, lamp: 1, ice: 1, city: 0, at: "", runs: 14 }; settings.digView = "mine"; slotClose("arc", "dig"); await gameAt("dig"); await wait(400);
+  const pic = need(".digmine"), o = $$(".digcab .digoffer"); await place(pic, 60);
+  return { clip: gameBox([pic, o[dev === "ph" ? 2 : 4]], dev, { top: 3 }), spots: { pic, box: need(".digcab .digpurse"), day: o[0], shaft: vis(o[3]) } };
+} };
 /* 🗄 the dig's cabinet, half filled; and a spark on a book in the pit */
 SHOTS["ch-digcab"] = { async at(dev) {
   const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9.5, 8, 6.5, 5, 10, 7.5, 8.5, 4][i % 8]; });
