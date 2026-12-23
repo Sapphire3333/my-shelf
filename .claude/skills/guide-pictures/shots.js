@@ -3721,6 +3721,7 @@ SHOTS["ch-dust"] = { async at(dev) {
 SHOTS["ch-patience"] = { async at(dev) {
   diced(() => patDeal()); const s = arcSlot("pat"); for (let i = 0; i < 5; i++) patMove("stock"); [0, 13].forEach(c => { [s.stock, s.waste].concat(s.col).forEach(a => { const k = a.indexOf(c); if (k >= 0) a.splice(k, 1); }); s.found[Math.floor(c / 13)] = [c]; }); s.col.forEach((c, i) => { s.up[i] = Math.min(Math.max(1, s.up[i]), c.length); });
   s.last = { src: "w", to: "c0:" + (s.col[0].length - 1), k: 0, n: 2 };
+  settings.patPlain = true;
   await gameAt("pat"); const t = need(".patbox"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { stock: need('[data-pat="stock"]'), piles: need('[data-pat="f0"]'), col: need(".patcol .patc.last"), alt: vis($(".patc:not(.patstock) > u")), hint: need("[data-pathint]"), undo: need("[data-patundo]") } };
 } };
