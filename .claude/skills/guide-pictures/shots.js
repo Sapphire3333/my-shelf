@@ -3783,6 +3783,15 @@ SHOTS["ch-fleet"] = { async at(dev) {
   await gameAt("fleet"); const t = need(".brdbox"); await place(t, 14); await wait(500);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { theirs: need(".fleetw:not(.small) .fleetg"), mine: need(".fleetw.small .fleetg"), list: need(".fleetlists"), lamp: need("[data-fleetlamp]") } };
 } };
+SHOTS["ch-fleetfolk"] = { async at(dev) {
+  slotClose("arc", "fleet"); settings.fleetWay = "folk"; settings.fleetFolk = { 0: [3, 0], 1: [1, 1], 2: [0, 1] }; await gameAt("fleet"); const t = need(".fourlad"), g = need("[data-fleetplay]"); await place(t, 14);
+  return { clip: gameBox([t, g], dev, { top: 3 }), spots: { folk: need('[data-fleetfolk="1"]') } };
+} };
+SHOTS["ch-fleetcat"] = { async at(dev) {
+  slotClose("arc", "fleet"); diced(() => { const c = fleetCatMake(7, [4, 3, 2, 2]); fleetCatDeal(); const s = arcSlot("fleet"); Object.assign(s, { N: 7, sz: [4, 3, 2, 2], cat: c, mark: new Array(49).fill(0), day: questToday() }); c.open.forEach(([i, v]) => { s.mark[i] = v ? 1 : 2; }); c.g.forEach((k, i) => { if (k && k < 3) s.mark[i] = 1; }); for (let y = 0; y < 7; y++) if (!c.row[y]) for (let x = 0; x < 7; x++) s.mark[y * 7 + x] = 2; });
+  await gameAt("fleet"); const t = need(".brdbox"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { cat: need(".fleetab") } };
+} };
 /* 🔖 Warmer, warmer: three dabs in, blue far from the bookmark and gold near it */
 SHOTS["ch-warmer"] = { async at(dev) {
   gcSeed(); warmDeal(20261222); const s = arcSlot("warm"); s.tx = .74; s.ty = .3; await gameAt("warm");
