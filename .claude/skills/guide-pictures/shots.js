@@ -3188,16 +3188,25 @@ SHOTS["book-abk"] = { async at(dev) {
   if (dev === "ph") need('#abkLine [data-abk="files"]').style.marginLeft = "28px";
   return { clip: box(c, dev === "ph" ? 6 : 12), spots: { row: need("#abkLine .whlab"), go: need('#abkLine [data-abk="play"]'), files: need('#abkLine [data-abk="files"]'), off: need('#abkLine [data-abk="off"]'), one: $$('[data-lv="ch"]', ch)[0] } };
 } };
-/* the 🎧 window holding a reading, paused, its chapters open (nothing is ever played) */
-SHOTS["book-player"] = { async at(dev) {
+/* the 🎧 window holding a reading, paused (nothing is ever played): the player, with its chapters beside it on the computer */
+const playerAt = async v => {
   listenBook({ progress: 141, lvAt: { id: "abk:gw", c: 2, t: 754, at: Date.now() } }); musicSeed(); await goTab("library"); await wait(400);
   const L = [["The Village and Its Weathercock", 1482], ["The First Lie", 1710], ["What the Ferryman Saw", 1634], ["A Cold Easter", 1398], ["The Vane Turns", 1805], ["Saltmere in Snow", 1522]];
-  MP.lv = { key: "guide-lv", id: "abk:gw", title: "The Weathercock of Saltmere", by: "Augusta Pellwyn", files: L.map((x, i) => ({ f: "s" + i, t: x[0], l: x[1], s: 1e7 })), abk: true, note: true, of: 6 }; LYR.open = false;
-  MP.kind = "lv"; MP.q = L.map((t, i) => "lv:" + i); MP.i = 2; MP.state = "pause"; settings.abCh = true; settings.lvVol = 100;
+  MP.lv = { key: "guide-lv", id: "abk:gw", title: "The Weathercock of Saltmere", by: "Augusta Pellwyn", files: L.map((x, i) => ({ f: "s" + i, t: x[0], l: x[1], s: 1e7 })), abk: true, note: true, of: 6 };
+  MP.kind = "lv"; MP.q = L.map((t, i) => "lv:" + i); MP.i = 2; MP.state = "pause"; settings.lvVol = 100; settings.abSide = v || "chapters"; AB.sheet = v; AB.cnt = null;
   try { const a = mpEl(); a.duration = 1634; a.currentTime = 754; } catch (e) {}
-  updateFab(true); abCard(true); await wait(400);
-  const card = need("#abCard"), fab = need("#fabAudio");
-  return { clip: box([card, fab], dev === "ph" ? 4 : 10), spots: { fab, left: need("#abLeft", card), bar: need('[data-ab="seek"]', card), part: vis($('[data-ab="page"]', card)), find: vis($('[data-ab="find"]', card)), list: need('[data-ab="list"]', card), sleep: need("[data-mpsleep]", card), rate: need("[data-lvrate]", card) } };
+  updateFab(true); abCard(true); await wait(400); return need("#abCard");
+};
+SHOTS["book-player"] = { async at(dev) {
+  const card = await playerAt(""), fab = need("#fabAudio"), g = v => need('.abgrid [data-v="' + v + '"]', card);
+  return { clip: box([card, fab], dev === "ph" ? 4 : 10), spots: { fab, left: need("#abLeft", card), bar: need('[data-ab="seek"]', card), say: need("#abSay", card), play: need(".abkeys .pp", card), chs: g("chapters"), find: g("find"), snd: g("sound"), read: g("read"), others: g("books") } };
+} };
+/* 🔎 Find my place, with three places found in invented words */
+SHOTS["book-find"] = { async at(dev) {
+  const W = ["The ferry came in at dusk with one lantern lit.", "She set the lamp on the sill and waited for the ferry to answer.", "When she set the lamp down again the room had gone cold.", "He said she set the lamp there every night since the wreck."];
+  abWords = async n => n.files.map((f, i) => W[i] ? "[00:01.00]It was a still morning.\n[0" + (3 + i) + ":2" + i + ".00]" + W[i] : ""); AB.q = "she set the lamp"; AB.words = null;
+  const card = await playerAt("find"); await abFind(); await wait(300);
+  return { clip: box(card, dev === "ph" ? 4 : 10), spots: { typed: need("#abQ", card), mini: vis($(".abmini .pp", card)) } };
 } };
 
 /* 🎧 Audiobooks, a tab of the Library: two ready, one being made, two waiting; the helper's file and Drive are invented */
