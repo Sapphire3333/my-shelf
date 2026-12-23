@@ -3770,6 +3770,10 @@ SHOTS["ch-reversi"] = { async at(dev) {
   await gameAt("rev"); const t = need(".brdbox"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { dot: need(".revc.can"), count: need(".revbar"), back: need("[data-revback]"), hint: need("[data-revhint]") } };
 } };
+SHOTS["ch-revboards"] = { async at(dev) {
+  slotClose("arc", "rev"); settings.boardLvls = { rev: "g" }; settings.revOpt = { holes: true, marks: true }; await gameAt("rev"); const t = need(".brdlvls"), g = need('[data-arcdeal="rev"]'); await place(t, 14);
+  return { clip: gameBox([t, need(".revopts"), g], dev, { top: 3 }), spots: { boards: need(".revopts") } };
+} };
 SHOTS["ch-fleet"] = { async at(dev) {
   settings.boardLvl = "f"; diced(() => { fleetDeal(); const s = arcSlot("fleet"); const hits = s.theirs.map((v, i) => v === 4 ? i : -1).filter(i => i >= 0); [hits[0], 3, hits[1], 44, hits[2], 20].forEach(i => { s.turn = 1; fleetShot(i, 1); if (!s.over) fleetStep(); }); s.turn = 1; });
   await gameAt("fleet"); const t = need(".board"); await place(t, 14);
