@@ -60,7 +60,7 @@
 //
 // No npm packages: fetch and WebCrypto only, like the app's other functions.
 
-const FN_VERSION = 6;
+const FN_VERSION = 7;
 const BOOKS_MAX = 2000;
 const DAYS_MAX = 14;
 const GIVE_MAX = 3e6;
@@ -182,6 +182,23 @@ const mcpTools = () => [
       id: { type: "string", description: "the book's id, from shelf_find" },
       chapter: { type: "integer", minimum: 1, description: "the number of the chapter whose whole text to return" } },
       required: ["id"], additionalProperties: false } },
+  { name: "reports_list", title: "The bug reports",
+    description: "The 🐞 reports the reader sent from My Shelf, newest first: the id, when, from which screen and build, the words, what was pointed at, the last presses, and the answer it has. state open (the default) lists those with no answer yet, seen those read and not settled, all every one.",
+    inputSchema: { type: "object", properties: {
+      state: { type: "string", enum: ["open", "seen", "all"], description: "open (no answer yet), seen (read, not settled), or all" },
+      limit: { type: "integer", minimum: 1, maximum: 100, description: "how many at most (20 unless asked)" } },
+      additionalProperties: false } },
+  { name: "report_open", title: "One bug report, with its pictures",
+    description: "One 🐞 report whole, by the id reports_list gave, with the pictures the reader sent with it. The words are the reader's own.",
+    inputSchema: { type: "object", properties: { id: { type: "string", description: "the report's id" } }, required: ["id"], additionalProperties: false } },
+  { name: "report_answer", title: "Answer a bug report",
+    description: "Leaves an answer on a 🐞 report, which the reader sees in the app. seen: it has been read. fixed: it is put right, with the build it is in, once that build is live. answer: words that settle it. Only when the reader has asked for reports to be worked on.",
+    inputSchema: { type: "object", properties: {
+      id: { type: "string", description: "the report's id" },
+      state: { type: "string", enum: ["seen", "fixed", "answer"] },
+      build: { type: "string", description: "the build it is fixed in, as 2026-12-23.8" },
+      words: { type: "string", description: "a line or two for the reader" } },
+      required: ["id", "state"], additionalProperties: false } },
 ];
 
 const rpcOk = (id, result) => ({ jsonrpc: "2.0", id, result });
@@ -301,15 +318,68 @@ async function shelfBook(uid, a) {
   return textResult(L.join("\n"));
 }
 
-async function mcpCall(uid, p) {
+// ---- the 🐞 reports, for a chat that has only this connector: one on the reader's phone or in the cloud ----
+const REPORT_ID = /^[a-z0-9]{4,40}$/;
+const reportLine = (r, a) => [
+  "- " + r.id + " · " + when(r.t) + " · " + [r.dev, r.v, r.b].filter(Boolean).join(", ") + (r.k ? " · " + r.k : "") + (r.n ? " · " + r.n + (r.n === 1 ? " picture" : " pictures") : "") + " · " + (a ? a.st + (a.b ? " in " + a.b : "") : "OPEN"),
+  "  " + String(r.m || "(no words)"),
+  r.re ? "  about the report " + r.re : "",
+  r.pt ? "  pointed at: " + (typeof r.pt === "string" ? r.pt : JSON.stringify(r.pt)).slice(0, 400) : "",
+  Array.isArray(r.after) && r.after.length ? "  pressed before it: " + r.after.map((z) => (Array.isArray(z) ? z[2] : z)).join(" | ").slice(0, 400) : "",
+  a && a.m ? "  answered: " + a.m : "",
+].filter(Boolean).join("\n");
+async function reportRows(uid) {
+  const { rows } = await db("meta?" + uid + "&or=(key.like.bug:*,key.like.bugans:*)&select=key,value&order=at.desc&limit=600");
+  const ans = new Map(), reps = [];
+  for (const r of rows || []) { if (!r || !r.value) continue; if (String(r.key).startsWith("bugans:")) ans.set(String(r.key).slice(7), r.value); else reps.push(r.value); }
+  return { reps: reps.sort((a, b) => (+b.t || 0) - (+a.t || 0)), ans };
+}
+async function reportsList(uid, a) {
+  const { reps, ans } = await reportRows(uid), want = ["open", "seen", "all"].includes(a.state) ? a.state : "open";
+  const l = reps.filter((r) => { const x = ans.get(r.id); return want === "all" || (want === "open" ? !x : !!x && x.st === "seen"); });
+  if (!l.length) return want === "all" ? "No reports have been sent." : want === "open" ? "No report is waiting: every one has an answer. state seen lists those read and not settled." : "No report is read and unsettled.";
+  const n = num(a.limit, 20, 1, 100);
+  return l.length + (l.length === 1 ? " report" : " reports") + (l.length > n ? ", the newest " + n : "") + ":\n" + l.slice(0, n).map((r) => reportLine(r, ans.get(r.id))).join("\n");
+}
+async function reportOpen(uid, a) {
+  const id = String(a.id || "").trim();
+  if (!REPORT_ID.test(id)) return textResult("Which report? Pass the id reports_list gave.", true);
+  const { reps, ans } = await reportRows(uid), r = reps.find((x) => x.id === id);
+  if (!r) return textResult("No report has the id " + id + ".", true);
+  const rest = {};
+  for (const k of Object.keys(r)) if (!["th", "id", "t", "dev", "v", "b", "k", "n", "m", "re", "pt", "after"].includes(k)) rest[k] = r[k];
+  const out = textResult(reportLine(r, ans.get(id)) + "\nThe rest of it: " + JSON.stringify(rest).slice(0, 20000)), pics = Math.min(4, +r.n || 0);
+  let size = 0;
+  for (let i = 0; i < pics; i++) {
+    const got = await db("meta?" + uid + "&key=eq." + encodeURIComponent("screen:bugpic-" + id + "-" + i) + "&select=value");
+    const m = /^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(String((got.rows && got.rows[0] && got.rows[0].value && got.rows[0].value.data) || ""));
+    if (!m) { out.content.push({ type: "text", text: "Picture " + (i + 1) + " has not reached the cloud." }); continue; }
+    if ((size += m[2].length) > 4000000) { out.content.push({ type: "text", text: "Picture " + (i + 1) + " is left out: too much for one answer." }); break; }
+    out.content.push({ type: "image", data: m[2], mimeType: m[1] });
+  }
+  return out;
+}
+async function reportAnswer(uid, user, a) {
+  const id = String(a.id || "").trim();
+  if (!REPORT_ID.test(id)) return textResult("Which report? Pass the id reports_list gave.", true);
+  if (!ANSWER_STATES.includes(a.state)) return textResult("state is one of " + ANSWER_STATES.join(", ") + ".", true);
+  if (!(await reportRows(uid)).reps.some((r) => r.id === id)) return textResult("No report has the id " + id + ".", true);
+  await answerPut(user, { id, st: a.state, b: a.build, m: a.words });
+  return textResult("Left on " + id + ": " + a.state + (a.build ? " in " + a.build : "") + ".");
+}
+
+async function mcpCall(uid, p, user) {
   const name = String(p && p.name || ""), a = (p && p.arguments && typeof p.arguments === "object") ? p.arguments : {};
   if (name === "shelf_count") return textResult(await shelfCount(uid));
   if (name === "shelf_find") return textResult(await shelfFind(uid, a));
   if (name === "shelf_book") return await shelfBook(uid, a);
+  if (name === "reports_list") return textResult(await reportsList(uid, a));
+  if (name === "report_open") return await reportOpen(uid, a);
+  if (name === "report_answer") return await reportAnswer(uid, user, a);
   return null;
 }
 
-async function mcpOne(m, uid) {
+async function mcpOne(m, uid, user) {
   if (!m || m.jsonrpc !== "2.0" || typeof m.method !== "string") return rpcErr(m && m.id, -32600, "not a JSON-RPC 2.0 request");
   if (m.id === undefined) return null; // a notification: initialized, cancelled… nothing to answer
   try {
@@ -318,13 +388,13 @@ async function mcpOne(m, uid) {
         const asked = String(m.params && m.params.protocolVersion || "");
         return rpcOk(m.id, { protocolVersion: MCP_PROTOCOLS.includes(asked) ? asked : MCP_PROTOCOL_DEFAULT, capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "my-shelf-door", title: "My Shelf", version: String(FN_VERSION) },
-          instructions: "The reader's own bookshelf (My Shelf). shelf_count says how big it is, shelf_find finds books by words or lists the newest changes, shelf_book opens one book's page by id. Everything is read-only." });
+          instructions: "The reader's own bookshelf (My Shelf). shelf_count says how big it is, shelf_find finds books by words or lists the newest changes, shelf_book opens one book's page by id. reports_list and report_open read the 🐞 reports the reader sent from the app, and report_answer leaves an answer on one; nothing else can be changed." });
       }
       case "ping": return rpcOk(m.id, {});
       case "tools/list": return rpcOk(m.id, { tools: mcpTools() });
       case "tools/call": {
         let r;
-        try { r = await mcpCall(uid, m.params); } catch (e) { return rpcOk(m.id, textResult(tidyErr(e), true)); }
+        try { r = await mcpCall(uid, m.params, user); } catch (e) { return rpcOk(m.id, textResult(tidyErr(e), true)); }
         return r ? rpcOk(m.id, r) : rpcErr(m.id, -32602, "Unknown tool: " + String(m.params && m.params.name || ""));
       }
       case "resources/list": return rpcOk(m.id, { resources: [] });
@@ -349,13 +419,18 @@ async function mcp(req, q) {
   try { body = await req.json(); } catch (_e) { return new Response(JSON.stringify(rpcErr(null, -32700, "the body isn't JSON")), { status: 400, headers: H }); }
   const msgs = Array.isArray(body) ? body : [body];
   const out = [];
-  for (const m of msgs) { const r = await mcpOne(m, uid); if (r) out.push(r); }
+  for (const m of msgs) { const r = await mcpOne(m, uid, user); if (r) out.push(r); }
   if (!out.length) return new Response(null, { status: 202, headers: CORS });
   return new Response(JSON.stringify(Array.isArray(body) ? out : out[0]), { status: 200, headers: H });
 }
 
 // an answer to a 🐞 report: one row of its own beside the report, so nothing the reader wrote can be changed here
 const ANSWER_STATES = ["seen", "fixed", "answer"];
+async function answerPut(user, o) {
+  const value = { st: o.st, b: String(o.b || "").slice(0, 40), m: String(o.m || "").slice(0, 2000), t: Date.now() };
+  await db("meta?on_conflict=user_id,key", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: { user_id: user, key: "bugans:" + o.id, value } });
+}
 async function answer(req, user) {
   const text = await req.text();
   if (text.length > 20000) return say(413, { error: "too long for an answer" });
@@ -364,9 +439,7 @@ async function answer(req, user) {
   const id = String(o && o.id || ""), st = String(o && o.st || "");
   if (!/^[a-z0-9]{4,40}$/.test(id)) return say(400, { error: "no report id" });
   if (!ANSWER_STATES.includes(st)) return say(400, { error: "st is one of " + ANSWER_STATES.join(", ") });
-  const value = { st, b: String(o.b || "").slice(0, 40), m: String(o.m || "").slice(0, 2000), t: Date.now() };
-  await db("meta?on_conflict=user_id,key", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: { user_id: user, key: "bugans:" + id, value } });
+  await answerPut(user, { id, st, b: o.b, m: o.m });
   return say(200, { ok: true, version: FN_VERSION, key: "bugans:" + id });
 }
 
