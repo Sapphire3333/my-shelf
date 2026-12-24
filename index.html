@@ -17183,7 +17183,17 @@ const dbGet=(s,k)=>new Promise(res=>{const g=st(s,"readonly").get(k);g.onsuccess
 const dbGetOrThrow=(s,k)=>new Promise((res,rej)=>{const g=st(s,"readonly").get(k);g.onsuccess=()=>res(g.result||null);g.onerror=()=>rej(g.error||new Error("read failed"));});
 const dbDel=(s,k)=>new Promise(res=>{if(s==="books")drawMemoDrop();const g=st(s,"readwrite").delete(k);
   g.onsuccess=()=>{if(s==="covers")coverKeysTouch(k,false);if(s==="books"){JUMP_IDX=null;CARE_KEPT.clear();try{fmBaseSet(v);}catch(e){}}tabSay({t:"del",s,k});res();};g.onerror=()=>res();});
-const dbAll=s=>new Promise(res=>{const g=st(s,"readonly").getAll();g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
+/* the rows are copied out where the answer is first looked at: a slice of its own, by the store's name */
+const dbAll=s=>new Promise(res=>{const g=st(s,"readonly").getAll();g.onsuccess=()=>{const fr=sliceOpen("read "+s);let l=[];try{l=g.result||[];}finally{sliceClose(fr);}res(l);};g.onerror=()=>res([]);});
+/* ---- ONE ROW AT A TIME ----
+   A row of the bin holds the deleted book with its cover and every picture, so reading the whole bin at once
+   (dbAll) held the page for as long as all of them took to copy out, at every opening, only to look at the days
+   they were deleted. dbEach hands each row to fn by itself and keeps none, with the page free in between.
+   dbSome(store, range, n) is the next n rows of a range, for whoever does need them all (bkPicPieces). */
+const dbEach=(s,fn)=>new Promise(res=>{let g;try{g=st(s,"readonly").openCursor();}catch(e){return res();}
+  g.onsuccess=()=>{const c=g.result;if(!c)return res();const fr=sliceOpen("read "+s);try{fn(c.value);}catch(e){}sliceClose(fr);c.continue();};g.onerror=()=>res();});
+const dbSome=(s,range,n)=>new Promise((res,rej)=>{const g=st(s,"readonly").getAll(range,n);
+  g.onsuccess=()=>{const fr=sliceOpen("read "+s);let l;try{l=g.result||[];}finally{sliceClose(fr);}res(l);};g.onerror=()=>rej(g.error||new Error("read failed"));});
 const dbAllKeys=s=>new Promise(res=>{const g=st(s,"readonly").getAllKeys();g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
 const dbAllRange=(s,range)=>new Promise(res=>{const g=st(s,"readonly").getAll(range);g.onsuccess=()=>res(g.result||[]);g.onerror=()=>res([]);});
 /* ┌─ THE COVER KEYS, KEPT IN MEMORY ───────────────────────────────────────┐
@@ -26188,6 +26198,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-24.26",nogo:1,noguide:"the same backup files made a piece at a time; nothing was added, moved or renamed",lines:["<b>⏱ A backup no longer freezes the app.</b> The daily backup wrote your whole shelf out in one go, and the weekly one read every cover at once: the page could stand still for many seconds. Both are made a little at a time now, and the files are the same as before.","Opening the app is lighter too. It read everything in <b>Recently deleted</b>, pictures and all, only to see which were past their thirty days."]},
   {v:"2026-12-24.25",nogo:1,noguide:"the same goals and medals counted a piece at a time; nothing was added, moved or renamed",lines:["<b>⏱ The app no longer stops for a moment after you change a book.</b> After every change it counts your goals and all your medals, and a press you made meanwhile had to wait. It counts a little at a time now and lets your press go first. The same just after the app opens."]},
   {v:"2026-12-24.24",nogo:1,noguide:"the same signs worked out with less work; nothing was added, moved or renamed",lines:["<b>⏱ The Library and Today open quicker.</b> The <b>🎯</b> signs, which say what a book would fill, were worked out again for every book each half minute. They are worked out again only when something changed: a book, a card or a challenge."]},
   {v:"2026-12-24.23",nogo:1,noguide:"the same owl drawn with less work; nothing was added, moved or renamed",lines:["<b>⏱ Every screen opens quicker.</b> The owl in the corner read your whole shelf seventeen times over each time a screen opened, and the page waited for it. It reads it once now."]},
@@ -42232,7 +42243,7 @@ const TRASH_DAYS=30;
    lives on this device alone and is simply dropped. */
 async function purgeTrash(){
   const cutoff=Date.now()-TRASH_DAYS*864e5;
-  try{for(const t of await dbAll("trash"))if((t.at||0)<cutoff)await dbDel("trash",t.id);}catch(e){}
+  try{const old=[];await dbEach("trash",t=>{if((t.at||0)<cutoff)old.push(t.id);});for(const id of old)await dbDel("trash",id);}catch(e){}   /* see ONE ROW AT A TIME */
   /* the 30 days are up: now the cloud copies of its pictures can go too */
   const changed=[];
   for(const id of Object.keys(trashCloud)){
@@ -42309,7 +42320,7 @@ function foldFileBack(){
 }
 async function foldFileMend(){
     const recs=[];
-    for(const t of await dbAll("trash"))if(t&&t.book&&t.foldedInto&&!t.fileBack&&t.book.driveFile&&t.book.driveFile.id)recs.push({id:t.id,b:t.book,fi:t.foldedInto,local:t});
+    await dbEach("trash",t=>{if(t&&t.book&&t.foldedInto&&!t.fileBack&&t.book.driveFile&&t.book.driveFile.id)recs.push({id:t.id,b:t.book,fi:t.foldedInto,local:t});});
     Object.keys(trashCloud).forEach(id=>{const e=trashCloud[id];
       if(e&&e.book&&e.foldedInto&&!e.fileBack&&e.book.driveFile&&e.book.driveFile.id&&!recs.some(r=>r.id===id))recs.push({id,b:e.book,fi:e.foldedInto});});
     if(!recs.length)return 0;
@@ -131467,9 +131478,10 @@ const leanSkip=k=>String(k).startsWith("__read|");
    ⭳ Export backup file hold both, as every older file does. A copy taken
    before a restore holds pictures only when the file being restored does. */
 async function buildBackup(opts){
-  const lean=!!(opts&&opts.lean),part=(opts&&opts.part)||"";
+  /* bare: the two stores of pictures are not read here (backupBlob goes through them itself, see A BACKUP IN PIECES) */
+  const lean=!!(opts&&opts.lean),part=(opts&&opts.part)||"",bare=!!(opts&&opts.bare);
   const covers={},images={};
-  if(part!=="words"){
+  if(part!=="words"&&!bare){
     (await dbAll("covers")).forEach(c=>covers[c.id]=c.data);
     /* the store is ordered by key, so the reader's files are one run of it and
        a lean copy reads the two stretches either side — never loading them */
@@ -131507,15 +131519,61 @@ const bkHasPics=d=>!!d&&(Object.keys(d.covers||{}).length>0||Object.keys(d.image
 const BK_LINES='"lines":1',BK_COVERS=',"covers":{',BK_IMAGES='},"images":{',BK_END="}}",BK_STEP=8<<20;
 /* a value JSON would write as itself between quotes: printable ASCII with no quote or backslash */
 const bkPlain=v=>typeof v==="string"&&!/[^\x20-\x21\x23-\x5b\x5d-\x7e]/.test(v);
+/* ---- A BACKUP IN PIECES ----
+   The words of a shelf of ten thousand books and twenty thousand stories are 200 MB. JSON.stringify of all of
+   it, and the Blob made of that one string, held the page 1.5 s in Chrome and several seconds in Firefox, twice
+   a day (the copy in the browser and the one for Drive), and once a week every cover was read into memory at
+   once: sixteen seconds in Firefox with four thousand of them. backupBlob writes the very same file a piece at
+   a time. The words go book by book (bkTextPieces), a new piece whenever BK_PIECE characters are full or BK_HOLD ms
+   have gone, and the covers and pictures BK_ROWS rows at a time straight from their stores (bkPicPieces); every
+   piece is made a Blob of its own, so no long string is left standing, and the page is free between two of
+   them. A book written while the words were being put together would leave the file half before and half after
+   it (a story moved into a collection could be in it twice, or not at all): the words are then begun again,
+   and the third time done in one go. */
+const BK_PIECE=2e6,BK_HOLD=25,BK_ROWS=40;
+const bkFree=()=>new Promise(r=>taskSoon(r));
+async function bkTextPieces(opts,once){
+  const {app,version,covers,images,...rest}=await buildBackup(Object.assign({},opts,{bare:true}));
+  const all=Object.assign({app,version,lines:1},rest),out=[];let s="{",first=true,t0=performance.now();
+  const cut=()=>{if(s){out.push(new Blob([s]));s="";}};
+  const rest1=async()=>{if(s.length<BK_PIECE&&performance.now()-t0<BK_HOLD)return;cut();if(!once){await bkFree();t0=performance.now();}};
+  for(const k of Object.keys(all)){const v=all[k];if(v===undefined)continue;
+    const head=(first?"":",")+JSON.stringify(k)+":";
+    if(k==="books"&&Array.isArray(v)){s+=head+"[";first=false;const L=v.slice();
+      for(let i=0;i<L.length;i++){s+=(i?",":"")+(JSON.stringify(L[i])||"null");await rest1();}
+      s+="]";}
+    else{const j=JSON.stringify(v);if(j===undefined)continue;s+=head+j;first=false;await rest1();}}
+  s+=BK_COVERS+"\n";cut();
+  return {out,images:images||{}};
+}
+/* one picture to a line; put(key, data) for each, the page free after every BK_ROWS */
+async function bkPicPieces(parts,lean,extra){
+  let first=true,bits=[];
+  const put=(k,v)=>{if(v===undefined)return;bits.push((first?"":",\n")+JSON.stringify(k)+":");first=false;
+    if(bkPlain(v))bits.push('"',v,'"');else bits.push(JSON.stringify(v));};
+  const cut=async()=>{if(bits.length){parts.push(new Blob(bits));bits=[];}await bkFree();};
+  /* a store's rows from one key to another, neither end taken, by the key they are kept under */
+  const run=async(store,kp,from,to,skip)=>{let at=from;
+    for(;;){const range=at==null?(to==null?null:IDBKeyRange.upperBound(to,true)):to==null?IDBKeyRange.lowerBound(at,true):IDBKeyRange.bound(at,to,true,true);
+      const l=await dbSome(store,range,BK_ROWS);
+      for(const r of l)if(!(skip&&skip(r[kp])))put(r[kp],r.data);
+      await cut();if(l.length<BK_ROWS)return;at=l[l.length-1][kp];}};
+  await run("covers","id",null,null);
+  parts.push("\n"+BK_IMAGES+"\n");first=true;
+  /* a Drive file's copy (__drv|) is on Drive already, in no backup, and a lean one leaves the reader's files
+     out (leanSkip): neither run of keys is read at all */
+  const skip=k=>String(k).startsWith("__drv|")||(lean&&leanSkip(k));
+  await run("images","key",null,"__drv|",skip);
+  if(lean){await run("images","key","__drv|\uffff","__read|",skip);await run("images","key","__read|\uffff",null,skip);}
+  else await run("images","key","__drv|\uffff",null,skip);
+  for(const k in extra)put(k,extra[k]);await cut();   /* the add-ons' own */
+}
 async function backupBlob(opts){
-  const {app,version,covers,images,...rest}=await buildBackup(opts);
-  const parts=[JSON.stringify(Object.assign({app,version,lines:1},rest)).slice(0,-1)+BK_COVERS+"\n"];
-  const run=o=>{let first=true;
-    for(const k in o){const v=o[k];if(v===undefined)continue;
-      parts.push((first?"":",\n")+JSON.stringify(k)+":");first=false;
-      if(bkPlain(v))parts.push('"',v,'"');else parts.push(JSON.stringify(v));}};
-  run(covers||{});parts.push("\n"+BK_IMAGES+"\n");
-  run(images||{});parts.push("\n"+BK_END+"\n");
+  const part=(opts&&opts.part)||"",lean=!!(opts&&opts.lean);let W;
+  for(let n=1;;n++){const w=BOOK_W,at=books,c=books.length;W=await bkTextPieces(opts,n>=3);if(n>=3||(w===BOOK_W&&at===books&&c===books.length))break;}
+  const parts=W.out;
+  if(part==="words")parts.push("\n"+BK_IMAGES+"\n");else await bkPicPieces(parts,lean,W.images);
+  parts.push("\n"+BK_END+"\n");
   return new Blob(parts,{type:"application/json"});
 }
 async function bkFirstLine(blob){
