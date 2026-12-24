@@ -391,7 +391,7 @@ SHOTS["author-panel"] = { async at(dev) {
 /* the Library's head: 🔎 in the corner, the find box, ☰ Filters, ☑ Select books, the look, ⋯ More */
 SHOTS["lib-bar"] = { async at(dev) {
   await goTab("library"); window.scrollTo(0, 0); await wait(600);
-  const jump = need("#jumpBtn"), find = need("#libFind"), filt = $("#filtTog"), sel = $("#selTog"), look = $("#layTog"), more = $("#libMore"), sort = $("#toolsTog");
+  const jump = need("#jumpBtn"), find = need("#libFind"), filt = $("#filtTog"), sel = $("#selTog"), look = $(".laystrip"), more = $("#libMore"), sort = $("#toolsTog");
   const kinds = $('[data-kt="books"]') || $("[data-kt]");
   const els = [jump, find, filt, sel, look, more, sort, kinds].filter(e => e && e.getClientRects().length);
   /* the whole width of the page, from the corner's 🔎 down to the shelf's own bar */
@@ -559,15 +559,13 @@ SHOTS["today-year"] = { async at(dev) {
 } };
 
 SHOTS["lib-filters"] = { async at(dev) {
-  settings.libFilt = true;
+  settings.libFilt = true; settings.libFiltTab = "show";
   settings.savedShelves = [{ id: "guide-s1", name: "Short ones for a train" }];
   await goTab("library"); window.scrollTo(0, 0); await wait(900);
   const filt = need("#filtTog"), pills = $$(".filtopen [data-sf]"), own = need(".filtopen [data-shelfgo]"), shut = need(".filtopen [data-filtshut]");
   const want = pills.find(b => /Want/.test(b.textContent)), fav = pills.find(b => /Favourites/.test(b.textContent));
-  const lists = await until(() => $$("#libFacets button").find(b => /Young Adult/.test(b.textContent)));
-  if (!lists) throw new Error("Search's lists did not draw under More filters");
-  const genre = $$("#libFacets button").filter(b => /Travel/.test(b.textContent))[0];
-  const m = need("#main").getBoundingClientRect(), r = box([need("#libFind"), filt, shut, ...pills, lists, dev === "ph" ? lists : genre], 0);
+  const lists = need('[data-ftab="narrow"]');
+  const m = need("#main").getBoundingClientRect(), r = box([need("#libFind"), filt, shut, ...pills, lists], 0);
   return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, innerHeight - r.y - 2) }, dev === "ph" ? 6 : 14), spots: { filt, want, fav, all: pills[0], shelves: own, lists, shut } };
 } };
 
@@ -605,7 +603,7 @@ SHOTS["lib-more"] = { async at(dev) {
   /* pressing it draws the Library again: find it afresh */
   tog = phone ? need("#filtTog") : need("#barMoreTog");
   const drop = phone ? null : $("#barMore");
-  const look = $("#layTog"), sort = $("#toolsTog"), pin = $("[data-barpin]") || $("#followEdit");
+  const look = $(".laystrip"), sort = $("#toolsTog"), pin = $("[data-barpin]") || $("#followEdit");
   const els = [tog, drop, look, sort, pin].filter(e => e && e.getClientRects().length);
   const m = need("#main").getBoundingClientRect(), r = box(els, 0);
   return { clip: box({ x: phone ? m.left : r.x, y: r.y, w: phone ? m.width : r.w, h: Math.min(r.h, innerHeight - r.y - 2) }, dev === "ph" ? 6 : 14),
@@ -2642,7 +2640,7 @@ SHOTS["ai-fandom"] = { async at(dev) {
 } };
 /* 🪄 Prompts, the face of the 🤖 tab: two prompts ticked, the lists under their fandoms */
 SHOTS["ai-prompts"] = { async at(dev) {
-  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; libKindOpen = true;
+  aiSeed(); await goTab("library"); await wait(300); groupBy = "none";
   const b = books.find(x => x.id === "guide-as0"); promptUse = {}; PR.used.clear(); PR.ticks.clear(); if (prsList(b).length > 2) promptUse[b.id] = [prsList(b)[0].id, 0, 1];
   await aiPrOpen("guide-as0"); await wait(600); window.scrollTo(0, 0); await wait(300); fabOff();
   const sw = need(".aisw"), st = need("#prs-guide-as0"), rows = $$(".prrow", st), row = rows[0];
@@ -2651,7 +2649,7 @@ SHOTS["ai-prompts"] = { async at(dev) {
 } };
 /* a chat's list open: what is used folded, the next one framed, 📋 and ⋯ */
 SHOTS["ai-used"] = { async at(dev) {
-  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; libKindOpen = true;
+  aiSeed(); await goTab("library"); await wait(300); groupBy = "none";
   const b = books.find(x => x.id === "guide-as0"); promptUse = {}; PR.used.clear(); PR.ticks.clear(); promptUse[b.id] = [prsList(b)[0].id, 0, 1];
   await aiPrOpen("guide-as0"); await wait(500); fabOff();
   const st = need("#prs-guide-as0"), us = need(".prusedl", st), rows = $$(".prrow", st), row = rows[0]; await place(us, dev === "ph" ? 90 : 80); await wait(200);
@@ -2674,7 +2672,7 @@ SHOTS["ai-plots"] = { async at(dev) {
   mk("guide-pl1", "A Weir to Keep V3", "F5.2", 1); mk("guide-pl2", "A Weir to Keep V2", "O4.6", 20, "finished", { rating: 9 }); mk("guide-pl3", "A Weir to Keep", "S4.5", 60, "finished", { rating: 7 });
   mk("guide-pl4", "Harbour Debt 2", "F5", 5); mk("guide-pl5", "Harbour Debt", "O4.5", 44, "finished"); mk("guide-pl6", "A Weir to Keep Retold", "F5", 9); mk("guide-pl7", "Nine Lanterns", "O4.6", 30, "finished");
   plots = { "p:a weir to keep": { at: 1, crown: "guide-pl2" } }; PLV++; settings.plotOpen = ["a weir to keep"]; settings.plotAsk = false; settings.plotsOff = false; settings.aiTab = "";
-  await goTab("library"); await wait(300); libKindOpen = true; settings.kindGroup = Object.assign({}, settings.kindGroup || {}, { ai: "fandom" }); setKindTab("ai"); groupBy = "fandom"; layout = "list"; renderLibrary(); await wait(700); fabOff();
+  await goTab("library"); await wait(300); settings.kindGroup = Object.assign({}, settings.kindGroup || {}, { ai: "fandom" }); setKindTab("ai"); groupBy = "fandom"; layout = "list"; renderLibrary(); await wait(700); fabOff();
   const line = need("#plLine"), row = need(".pv-row.open"), gh = need('.grouphead'); await place(line, dev === "ph" ? 70 : 60);
   await wait(200); const all = $$(".pv-row").filter(e => e.getBoundingClientRect().top < innerHeight - 40);
   return { clip: box([line, row, ...all], dev === "ph" ? 8 : 14), spots: { row: need(".pv-go", row), crown: need(".pv-cr.on", row), more: need("[data-plotmore]", row), line: need("[data-plottog]", line), ask: need("[data-plotask]", line), head: need(".grouphead .n") } };
@@ -2683,19 +2681,19 @@ SHOTS["ai-plots"] = { async at(dev) {
 SHOTS["ai-top"] = { async at(dev) {
   aiSeed(); const day = n => new Date(Date.now() - n * 864e5).toISOString(), mk = (id, title, fd, n, ago, x) => books.push(Object.assign(blankBook(id), { title, kind: "ai", fandoms: [fd], status: "reading", pages: "90", chapters: Array.from({ length: n }, (_, i) => ({ id: id + i, title: "Chapter " + (i + 1), text: "The lamp was lit.", words: 900, at: day(ago + (n - 1 - i)) })), prompts: Array.from({ length: n }, (_, i) => ({ id: id + "p" + i, text: "Next: the weir in flood." })), created: Date.now() - (n + ago) * 864e5 }, x || {}));
   mk("guide-at1", "The Weir Keeper's Second Winter", "The Salt Court", 14, 0); mk("guide-at2", "Nine Lanterns, One Boat", "Glasshouse Nine", 6, 1); mk("guide-at3", "A Cartographer of Small Rooms", "Starfall", 31, 3, { favorite: true });
-  settings.aiTab = "now"; await goTab("library"); await wait(300); libKindOpen = true; settings.kindGroup = Object.assign({}, settings.kindGroup || {}, { ai: "fandom" }); setKindTab("ai"); groupBy = "fandom"; settings.gavPicsBy = { fandom: true }; renderLibrary(); await wait(700); fabOff();
+  settings.aiTab = "now"; await goTab("library"); await wait(300); settings.kindGroup = Object.assign({}, settings.kindGroup || {}, { ai: "fandom" }); setKindTab("ai"); groupBy = "fandom"; settings.gavPicsBy = { fandom: true }; renderLibrary(); await wait(700); fabOff();
   const t = need("#aiTop"), gv = need(".gavatars"), first = need(".aicard", t); await place(t, dev === "ph" ? 70 : 60); const g = k => need('[data-aitab="' + k + '"]', t);
   return { clip: box([t, gv], dev === "ph" ? 8 : 14), spots: { now: g("now"), chat: need("[data-prside]", first), fav: g("fav"), hist: g("hist"), pin: g("pin"), circ: $$(".gavatar", gv)[0] } };
 } };
 /* the 🤖 AI stories tab of the Library: the Show: row with ❝ Paste a quote at its end, over the stories */
 SHOTS["ai-aitab"] = { async at(dev) {
-  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; libKindOpen = true; setKindTab("ai"); await wait(700); window.scrollTo(0, 0); await wait(200); fabOff();
+  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; setKindTab("ai"); await wait(700); window.scrollTo(0, 0); await wait(200); fabOff();
   const sw = need(".aisw"), tab = need('.kindtabs [data-kt="ai"]'), rows = $$("#main .row").filter(r => r.getClientRects().length).slice(0, dev === "ph" ? 1 : 2);
   return libMain(dev, [tab, sw, ...rows], { tab, show: need("[data-ktpr]", sw), stories: need('.aisw [data-kt="ai"]:not([data-ktpr])'), paste: need("[data-aiqpaste]", sw), writeups: $("[data-wuopen]", sw), row: rows[0] });
 } };
 /* ❝ Paste a quote: the window that asks which story when more than one holds the words */
 SHOTS["ai-quotepaste"] = { async at(dev) {
-  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; libKindOpen = true; setKindTab("ai"); await wait(600); window.scrollTo(0, 0); await wait(200); fabOff();
+  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; setKindTab("ai"); await wait(600); window.scrollTo(0, 0); await wait(200); fabOff();
   const text = "His count was one short of hers.";
   aiQuotePanel(text, aiQuoteFind(text), ""); await wait(500);
   const d = need("#aiqPanel");
@@ -2865,11 +2863,10 @@ SHOTS["lib-prize"] = { async at(dev) {
   return rowShot(dev, "guide-b2", { prize: ".bst.prize" });
 } };
 SHOTS["lib-prizes"] = { async at(dev) {
-  prizeSeed(); settings.libFilt = true;
+  prizeSeed(); settings.libFilt = true; settings.libFiltTab = "narrow"; LF = { door: "prz", doorQ: "", doorMore: 0 };
   await goTab("library"); window.scrollTo(0, 0); await wait(900); fabOff();
-  let sec = await until(() => $("#libFacets #secPrizes"));
-  if (!sec) throw new Error("Prizes did not draw under More filters");
-  if (!$("[data-prz]", sec)) { $("button,h2", sec).click(); await wait(500); sec = need("#libFacets #secPrizes"); }
+  const sec = await until(() => $("#libFacets [data-prz]") && $("#libFacets"));
+  if (!sec) throw new Error("Prizes did not draw under Narrow");
   await place(sec, dev === "ph" ? 90 : 120);
   return { clip: box(sec, dev === "ph" ? 8 : 12, { top: 3 }), spots: { any: $('[data-prz=""]', sec), prz: $$("[data-prz]", sec)[1] } };
 } };
@@ -2877,7 +2874,7 @@ SHOTS["lib-prizes"] = { async at(dev) {
 SHOTS["lib-table"] = { async at(dev) {
   if (dev === "ph") {
     await goTab("library"); window.scrollTo(0, 0); await wait(600); fabOff();
-    need("#filtTog").click(); await wait(500); need("#selTog").click(); await wait(500);
+    need("#selTog").click(); await wait(500);
     $$('.row[data-open^="guide-b"]').slice(0, 2).forEach(r => r.click()); await wait(400);
     need("#selBarGo").click(); await wait(600);
     const sh = need("#selSheet"), g = $("#selGen", sh), r = sh.getBoundingClientRect(), u = $("#selUp", sh).getBoundingClientRect();
@@ -2916,8 +2913,8 @@ const oscSeed = () => {
 const oscAt = async () => { oscSeed(); await goTo("lib:screen"); await wait(1000); fabOff(); return need("#oscShelf"); };
 /* 📺 On screen: the tab, its switches */
 SHOTS["lib-osc"] = { async at(dev) {
-  const sh = await oscAt(), tab = need('.kindtabs [data-kt="screen"]'), chip = $("#kindChip"), st = need("#oscStRow");
-  return libMain(dev, [tab, chip, st], { tab, chip, which: need('[data-oscof="book"]', sh), show: need('[data-oscshow="series"]', sh), own: need("[data-scadd]", sh), stages: need('[data-oscst="watching"]', st), sort: need("[data-oscsort]", st) });
+  const sh = await oscAt(), tab = need('.kindtabs [data-kt="screen"]'), st = need("#oscStRow");
+  return libMain(dev, [tab, st], { tab, which: need('[data-oscof="book"]', sh), show: need('[data-oscshow="series"]', sh), own: need("[data-scadd]", sh), stages: need('[data-oscst="watching"]', st), sort: need("[data-oscsort]", st) });
 } };
 /* one card there: a film watched, with its mark and a thought */
 const oscCard = (sh, t) => $$(".osccard", sh).find(c => $(".oscname", c).textContent.trim() === t);
@@ -2990,9 +2987,9 @@ SHOTS["fic-when"] = { async at(dev) {
   return { clip: box([w], 10), spots: { when: $('[data-ficwh="today"]', w), open: $("[data-ficwgo]", w) } };
 } };
 SHOTS["lib-fics"] = { async at(dev) {
-  ficSeed(); await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "none"; libKindOpen = true; renderLibrary(); await wait(800); window.scrollTo(0, 0); fabOff();
+  ficSeed(); await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "none"; renderLibrary(); await wait(800); window.scrollTo(0, 0); fabOff();
   const tab = need('.kindtabs [data-kt="fanfic"]'), deck = $("[data-fdkopen]"), rows = $$(".row").filter(r => $(".ficans", r)).slice(0, dev === "ph" ? 1 : 2), a = need(".ficans", rows[0]);
-  const els = [$("#kindChip"), tab, deck, ...(dev === "ph" ? [$(".rtitle", rows[0]), a, $(".ficline", rows[0])] : rows)];
+  const els = [tab, deck, ...(dev === "ph" ? [$(".rtitle", rows[0]), a, $(".ficline", rows[0])] : rows)];
   return libMain(dev, els, { tab, deck, heart: a });
 } };
 /* 👍 Good: the two pills, the button for many, and a fic marked */
