@@ -23934,7 +23934,7 @@ const GUIDE=[
        [null,"<b>🎧 Make it and hear it</b> asks for the chapter, which takes about a minute. It is put on your Drive, so it is on all your devices and never made twice."],
        ["ways","From a book's own page: under <b>Where to read it</b>, <b>🎧 Make this an audiobook</b> opens both ways, Google's voice and your computer's. Google's reads a story with its chapters on your shelf, or a book whose file is an EPUB, a saved page or a text. A PDF is for the computer."],
        ["google","<b>📱 Google's voice, now</b> makes the first chapter, and <b>▶ Listen</b> comes in its place. The next two are made while you listen, so a book you put down costs only what you heard. <b>Make it all now</b> does the whole book, for a journey without signal."],
-       ["cost","How many words are left this month, and how many this book takes. For a book that is only a file, press <b>Count its words</b>: until then it is a guess from its pages."],
+       ["cost","How many words are left this month, and how many this book takes. When it says guessed, <b>Count its words</b> opens the file and counts them."],
        [null,"When little of the month is left, a line under <b>Needs a look</b> on 🏠 Today says so, and another when it is used up. Google's voice then stops by itself until the 1st."],
        [null,"Google's sign-in for your Drive lasts an hour and opens only when you press something. When it has run out, the 🎧 window says so: press <b>▶</b> or <b>Go on</b>."]],
      show:{go:"lib:voices",ring:[['[data-abpage="google"]',1],["#gvRoom .gvleft",3],["#gvRoom .gvvs",4]]}},
@@ -25182,7 +25182,7 @@ const GUIDE=[
      show:{open:"care",ring:[["#covfGo",1]]}},
     {id:"blurbs",t:"📝 Better blurbs and page counts",sub:"for books that lack them",pics:["care-blurbs"],
      say:"A blurb and a page count found for the books that have none, in the free places first; with Claude, blurbs that are shop talk or a review tidied into a plain one.",
-     steps:[[null,"A book's page says its pages and its words. The words are counted when its chapters are on your shelf. Otherwise they are worked out from the pages, and it says about."],
+     steps:[[null,"A book's page says its pages and its words. The words are counted, from its chapters on your shelf or from its file on your Drive. A book with neither gets a guess from its pages, and it says so."],
        ["blblook","Press <b>🔎 Look in the free places for N</b>; each find comes back ticked, beside what the book has."],
        [null,"With Claude, <b>✨ Tidy N</b> rewrites the ones that aren't really blurbs, for a few cents. <b>📝 Use the N ticked</b> puts them in; <b>📄 Fill in N</b> does the page counts."]],
      show:{open:"care",ring:[["#blbLook",1]]}},
@@ -26186,6 +26186,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-24.21",go:["tab:library"],guide:["care|blurbs"],lines:["<b>📖 The real number of words in every book on your Drive.</b> It stands beside the pages on a book's page and on each story of a collection, always. A book with no file gets a guess from its pages, and it says it is one. The guess goes by your own books now, not by a fixed number of words a page.","A new book is counted by itself the first time its file is opened."]},
   {v:"2026-12-24.19",go:["set:addons:#setAddons"],guide:["set|addons"],lines:["<b>🍳 Cooking opens inside My Shelf too.</b> Tick it in ⚙ Settings → 🔌 Add-ons. Your meals, pantry, week plan and shopping list are there, at My Shelf's text size.","<b>Its photos go to your Drive.</b> When some wait, ☁ at the top says how many, and one press puts them there. The photos it had already are copied, and nothing is taken away from where they were."]},
   {v:"2026-12-24.18",go:["set:addons:#setAddons"],guide:["set|addons"],lines:["<b>🔌 Add-ons, and Diamond Painting is the first.</b> Tick it in ⚙ Settings → 🔌 Add-ons and it opens inside My Shelf, from ⋯ More on a phone or 🏠 Today → 🧩 Corner. What you kept in it on this device is already there, with its own look and sign-in.","Nothing of it is loaded while it is off. Back steps back inside it and then out, and ＋ Back up now takes what it holds along."]},
   {v:"2026-12-24.17",go:["tab:library"],guide:["book|stickers"],lines:["<b>🌟 Your own sticker sheets.</b> In the sticker tray, ＋ Add a sheet you saved takes a picture of a sheet, takes its background out and cuts it into single stickers with a white edge. Tap away the ones you don't want and keep the rest.","Two sliders help where a background stays on or a sticker comes apart. Yours come in booster packs too from then on."]},
@@ -46491,14 +46492,56 @@ function renderAudLen(){
    │ audiobook, whose length is time (THE FORMAT LINE), nor on a collection,  │
    │ whose length is its stories' sum (sumEntryPages).                        │
    └──────────────────────────────────────────────────────────────────────────┘ */
-/* HOW MANY WORDS, BESIDE THE PAGES. Counted when the chapters are on the shelf, else worked out from the pages and said as
-   "about"; nothing for a comic, whose pages are pictures, nor for an audiobook with no words here, whose length is time */
+/* HOW MANY WORDS, BESIDE THE PAGES. Four answers, in this order (wcOf): the chapters on the shelf, counted; the book's file,
+   counted; a guess from its pages, which says it is one; nothing, for a comic or a book with neither. The files' counts come
+   from two places. One small file, WC_FILE in Drive's "Shelf corrections", made on the computer, holds {Drive id: words}
+   for the whole shelf: corrDrvTick hands it to wcTake, which keeps it on the device (meta "wordCounts"), so ten thousand
+   books need not change for it. And a file opened here that it does not know is counted then (wcSeen) and kept on the book
+   itself as wc {n the words, f the file's id}, which goes to the other devices with it. A file several stories share says
+   nothing of one of them. The guess is made at the shelf's own rate, the middle one of the books that have both numbers
+   (WC.rate), once fifty do; WORDS_PER_PAGE until then, and always for a length that is typed. */
+const WC_FILE=/^my-shelf-words[\w-]*\.json$/i,WC={w:null,mt:"",rate:0,going:null};
+function wcLoad(){return WC.going||(WC.going=(async()=>{try{const r=await dbGet("meta","wordCounts");if(!WC.w&&r&&r.v&&r.v.w){WC.w=r.v.w;WC.mt=r.v.mt||"";wcRate();}}catch(e){}WC.w=WC.w||{};})());}
+async function wcTake(text,mt){
+  const o=JSON.parse(text);if(!o||!o.myShelfWords||!o.w||typeof o.w!=="object")throw new Error("that isn't a file of word counts");
+  const w={};Object.keys(o.w).forEach(k=>{const n=Math.round(+o.w[k]);if(n>0)w[k]=n;});
+  await dbPut("meta",{k:"wordCounts",v:{mt:mt||"",w}});WC.w=w;WC.mt=mt||"";WC.going=Promise.resolve();wcRate();if(view==="book"&&cur&&!settings.bookEdit)renderMain();
+  return Object.keys(w).length;
+}
+/* the file whose words are this book's or this story's alone */
+function wcFile(b,en){
+  if(!en)return isColl(b)?null:b.driveFile||null;
+  try{if(entShares(b,en).length>1||isSplitTale(b,en))return null;const h=entFileHolder(b,en);return (h&&h.driveFile)||null;}catch(e){return null;}
+}
+function wcCount(b,en){
+  const f=wcFile(b,en),x=en||b;if(!f||!f.id)return 0;
+  return (WC.w&&WC.w[f.id])||(x.wc&&x.wc.f===f.id&&+x.wc.n)||0;
+}
+function wcRate(){
+  const r=[];for(const b of books){if(!b)continue;for(const en of isColl(b)?b.entries||[]:[null]){const x=en||b,p=parseInt(x.pages)||0;if(p<30)continue;const n=wcCount(b,en);if(n>1000)r.push(n/p);}}
+  WC.rate=r.length>=50?Math.min(400,Math.max(90,r.sort((a,c)=>a-c)[r.length>>1])):0;return WC.rate;
+}
+/* {n, how}: "own" its chapters, "file" its file, "guess" its pages; null when there is nothing to go by */
+function wcOf(b,en){
+  const x=en||b;if(!x||(!en&&isColl(b)))return null;
+  const own=(x.chapters||[]).reduce((a,c)=>a+(wordCount(aiChText(c))||(c&&+c.words)||0),0);if(own>0)return {n:own,how:"own"};
+  const f=wcCount(b,en);if(f)return {n:f,how:"file"};
+  const p=parseInt(x.pages)||0;if(!p||fmtOf(b)==="audio"||finComic(b,x))return null;
+  const w=p*(WC.rate||WORDS_PER_PAGE);return {n:w>=2000?Math.round(w/1000)*1000:Math.max(100,Math.round(w/100)*100),how:"guess"};
+}
 function lenWords(b,en){
-  const x=en||b;if(!x||(!en&&isColl(b)))return "";
-  const n=(x.chapters||[]).reduce((a,c)=>a+(wordCount(aiChText(c))||(c&&+c.words)||0),0);
-  if(n>0)return n.toLocaleString()+" words";
-  const p=parseInt(x.pages)||0;if(!p||fmtOf(b)==="audio"||finComic(b,x))return "";
-  const w=p*WORDS_PER_PAGE;return "about "+(w>=2000?Math.round(w/1000)*1000:Math.round(w/100)*100).toLocaleString()+" words";
+  const w=wcOf(b,en);return !w?"":w.how==="guess"?`about ${w.n.toLocaleString()} words, ${en?"a guess":"guessed from its pages"}`:w.n.toLocaleString()+" words";
+}
+/* a file just opened here: counted once, when nothing knows it yet. rk as drvHtml has it: a book's id, or "book|story" */
+async function wcSeen(rk,df,html){
+  try{
+    await wcLoad();if(!df||!df.id||/^drv:/.test(rk)||!html||html===RD_PDF||WC.w[df.id])return;
+    const [id,en]=String(rk).split("|"),b=books.find(x=>x&&x.id===id),y=b&&(en?(b.entries||[]).find(e=>e&&e.id===en):b);
+    if(!y||!y.driveFile||y.driveFile.id!==df.id||(y.wc&&y.wc.f===df.id))return;
+    const n=wordCount(stripHtml(html));if(n<300)return;
+    const put=bk=>{const t=en?(bk.entries||[]).find(e=>e&&e.id===en):bk;if(!t)return false;t.wc={n,f:df.id};return true;};
+    await shelfMut(id,put);if(cur&&cur.id===id)put(cur);
+  }catch(e){}
 }
 const wordsToPages=w=>Math.max(1,Math.round((parseInt(w)||0)/WORDS_PER_PAGE));
 const wordsTitle=p=>(parseInt(p)>0?`${parseInt(p)} pages is about ${(parseInt(p)*WORDS_PER_PAGE).toLocaleString()} words. `:"")
@@ -55969,7 +56012,7 @@ async function drvHtmlMake(rk,df,opts,keep){
   else if(kind==="docx"||kind==="fb2"){const got=kind==="docx"?await rdFromDocx(buf):await rdFromFb2(buf);html=got.html;if(got.hl&&got.hl.length)drvHlFound.set(df.id,got.hl);}
   else if(kind==="epub")html=await rdFromEpub(buf,(i,n)=>say(`Getting it ready to read… part ${i} of ${n}`,i/n*100));
   else{const text=await blob.text();html=(/\.x?html?$/i.test(df.name||"")||/<\/(p|div|body|html)>/i.test(text.slice(0,30000)))?rdFromHtml(text):rdFromText(text);}
-  html=cleanHtml(html);
+  html=cleanHtml(html);if(kind!=="doc")wcSeen(rk,df,html);
   if(!keep.still()){const e=new Error("another file was chosen");e.name="AbortError";throw e;}
   rdCache.set(rk,html);rdCacheDrv.set(rk,df.id);
   try{const data="data:text/html;base64,"+rdB64(html),rd=keep.reading();
@@ -138432,13 +138475,13 @@ function gvLineHtml(key){
 }
 /* the two ways a book is read aloud, opened by its one button */
 function abkWaysHtml(key,ch,pc){
-  const h=abkHold(key),k=esc(key),v=gvVoiceOf(h),can=gvCan(h),bad=gvBad.get(key),guess=!ch.length,cost=guess?(parseInt(h.x.pages)||0)*WORDS_PER_PAGE*GV_WORD:gvCost(key,ch),left=Math.max(0,GV_STOP-gvUsed()),one=ch.length?gvLen(ch[0].text):0,sel=gvNameOf(v),land=v.slice(0,5);
+  const h=abkHold(key),k=esc(key),v=gvVoiceOf(h),can=gvCan(h),bad=gvBad.get(key),wn=wcOf(h.b,h.en),guess=!ch.length&&(!wn||wn.how==="guess"),cost=ch.length?gvCost(key,ch):wn?wn.n*GV_WORD:0,left=Math.max(0,GV_STOP-gvUsed()),one=ch.length?gvLen(ch[0].text):0,sel=gvNameOf(v),land=v.slice(0,5);
   const way=(d,t,say,pri)=>`<button type="button" class="btn abway${pri?" pri":""}" data-abk="${d}" data-abkkey="${k}"><b>${t}</b><span>${say}</span></button>`;
   if(GV.k===undefined)gvKeyLoad().then(()=>abkMakePaint(key));
   const no=t=>`<div class="hint" style="margin:0">📱 Google's voice can't read this one. ${esc(t)}</div>`;
   const g=GV.k===undefined?"":!can?no("It reads a story with its chapters on your shelf, or a book whose file is an EPUB, a page or a text."):bad?no(bad):gvKey()?way("google","📱 Google's voice, now",`On this device, with your computer off. The first chapter takes about ${guess?"2":Math.max(1,Math.ceil(one/450/60))} min, the next are made while you listen.`,true)
     +`<label class="hint abwayv">The voice <select class="field gvsel" data-gvfor="${k}" aria-label="The voice for this book">${GV_NAMES.map(x=>`<option value="${land}-Chirp3-HD-${x[0]}"${x[0]===sel?" selected":""}>${x[0]}, ${x[1]}</option>`).join("")}</select> <button type="button" class="linkbtn" data-abk="voices">▶ Hear them</button></label>`
-    +`<div class="hint" style="margin:0"><b>${gvWords(left)} words</b> left this month.${guess&&gvOpening.has(key)?" Opening the book to count its own…":guess&&gvFileOf(h)?` This one: ${cost?`${gvWords(cost)} at most, guessed from its pages. `:""}<button type="button" class="linkbtn" data-abk="count" data-abkkey="${k}">Count its words</button>`:cost?` This one takes ${gvWords(cost)}.`:""}${cost>left&&!guess?" It goes as far as they reach.":""}</div>`:way("voices","📱 Google's voice","It needs your key first.",false);
+    +`<div class="hint" style="margin:0"><b>${gvWords(left)} words</b> left this month.${guess&&gvOpening.has(key)?" Opening the book to count its own…":guess&&gvFileOf(h)?` This one: ${cost?`about ${gvWords(cost)}, guessed from its pages. `:""}<button type="button" class="linkbtn" data-abk="count" data-abkkey="${k}">Count its words</button>`:cost?` This one takes ${gvWords(cost)}.`:""}${cost>left&&!guess?" It goes as far as they reach.":""}</div>`:way("voices","📱 Google's voice","It needs your key first.",false);
   return `<div class="abways">${g}${pc?way("make","💻 My computer's voice","Any length, and nothing to count. The computer has to be on, with Book to audiobook open.",!gvKey()):""}</div>`;
 }
 document.addEventListener("change",e=>{const s=e.target&&e.target.closest&&e.target.closest("[data-gvfor]");if(!s)return;const h=abkHold(s.dataset.gvfor);if(h)gvVoiceKeep(h,s.value);});
@@ -142705,6 +142748,7 @@ async function corrBringUse(rows,items,put){
    │ Writing the files into the folder is done on the computer, not here.     │
    └──────────────────────────────────────────────────────────────────────────┘ */
 const CORR_DRV_NAME="Shelf corrections",CORR_DRV_EVERY=10*60000,CORR_DRV_KEEP=500;
+setTimeout(()=>{if(!TEST_RUN)wcLoad().then(()=>{if(view==="book"&&cur&&!settings.bookEdit&&Object.keys(WC.w).length)renderMain();});},900);
 let corrDrvSeen=null;const CORR_DRV={busy:false,at:0,fid:"",say:""};
 async function corrDrvSeenLoad(){if(corrDrvSeen)return corrDrvSeen;try{const r=await dbGet("meta","corrDrvSeen");corrDrvSeen=(r&&r.v&&typeof r.v==="object")?r.v:{};}catch(e){corrDrvSeen={};}return corrDrvSeen;}
 const corrDrvSeenSave=()=>dbPut("meta",{k:"corrDrvSeen",v:corrDrvSeen||{}}).catch(()=>{});
@@ -142744,6 +142788,11 @@ async function corrDrvTick(force){
     const files=await drvList(`'${drvQ(fid)}' in parents and trashed=false and mimeType!='${DRV_DIR}'`,"id,name,modifiedTime,size");
     CORR_DRV.looked=Date.now();CORR_DRV.n=files.length;   /* for the readout — see WHERE THE LOOK STANDS */
     for(const f of files){
+      if(WC_FILE.test(String(f.name||""))){   /* no corrections: the words of the books on Drive — see HOW MANY WORDS, BESIDE THE PAGES */
+        await wcLoad();if(WC.mt===f.modifiedTime)continue;
+        try{const n=await wcTake(await (await drvFetch("files/"+encodeURIComponent(f.id)+"?alt=media")).text(),f.modifiedTime);corrDrvSeen[f.id]={ok:false,name:f.name,mt:f.modifiedTime,why:"word counts, "+n};}
+        catch(e){corrDrvSeen[f.id]={ok:false,name:f.name,mt:f.modifiedTime,why:(e&&e.message)||""};}
+        ch=true;continue;}
       const was=corrDrvSeen[f.id];if(was&&was.mt===f.modifiedTime)continue;
       if(+f.size>40*1024*1024){corrDrvSeen[f.id]={ok:false,name:f.name,mt:f.modifiedTime,why:"too big"};ch=true;continue;}
       try{const t=await (await drvFetch("files/"+encodeURIComponent(f.id)+"?alt=media")).text(),c=corrRead(t,f.name);
