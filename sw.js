@@ -414,7 +414,7 @@ self.addEventListener("fetch", e => {
   // whatever the cache says.
   if (req.cache === "no-store") { e.respondWith(fetch(req)); return; }
   const key = url.origin + url.pathname;
-  const shell = /\/(index\.html)?$/.test(url.pathname);
+  const shell = /\/(index\.html)?$/.test(url.pathname) && !/\/addons\//.test(url.pathname);
   /* the worker is kept awake until a late file is put away, not only until the page is answered */
   let done; e.waitUntil(new Promise(r => { done = r; }));
   const answer = (async () => {
@@ -443,7 +443,9 @@ self.addEventListener("fetch", e => {
     if (!cached) return fetch(req.url, { cache: "no-cache", credentials: "same-origin" }).then(res => {
       if (res && res.ok) keep(res.clone()).catch(() => {});
       return res;
-    }).catch(async () => (shell || req.mode === "navigate")
+    }).catch(async () => /\/addons\//.test(url.pathname) && req.mode === "navigate"
+      ? new Response("<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width'><p style='font:18px/1.5 system-ui;padding:24px'>This one needs a connection the first time. After that it opens without.</p>", { headers: { "content-type": "text/html" } })
+      : (shell || req.mode === "navigate")
       ? (await caches.match("./index.html")) || Response.error()
       : Response.error());
     // A 404 or a 500 is an answer, and the race used to accept it as the winner —
