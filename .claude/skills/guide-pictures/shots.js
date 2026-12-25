@@ -3977,7 +3977,7 @@ SHOTS["ch-worm"] = { async at(dev) {
   G.on = true; G.body = [[7, 6], [6, 6], [5, 6], [4, 6], [4, 7], [4, 8], [3, 8], [2, 8], [2, 9]]; G.dir = [1, 0]; G.page = [10, 6]; G.book = { b: G.bk[0], at: [8, 10] }; G.bookT = 6; G.t = 1; G.said = ""; wormSaid(G);
   await place(cv, 20); wormDraw(G, cv);
   const cell = wormCell(cv);
-  return { clip: gameBox([cv], dev, { top: 3 }), spots: { worm: cell(7, 6, .3), page: cell(10, 6, .2), book: cell(8, 10, .2) } };
+  return { clip: gameBox([cv, ...$$(".wormpad")], dev, { top: 3 }), spots: { worm: cell(7, 6, .3), page: cell(10, 6, .2), book: cell(8, 10, .2) } };
 } };
 /* 🕸 Dust in the stacks: a small floor half swept, one flag planted */
 SHOTS["ch-dust"] = { async at(dev) {
@@ -3991,7 +3991,7 @@ SHOTS["ch-wormroom"] = { async at(dev) {
   const cv = need("#wormCv"), G = WORMG; CVG.now = null; cancelAnimationFrame(CVG.raf);
   Object.assign(G, { on: true, paused: "", won: true, room: 4, door: true, body: [[6, 2], [5, 2], [4, 2], [3, 2], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7], [6, 8], [6, 9], [5, 9], [4, 9], [3, 9], [2, 9]], dir: [1, 0], went: [1, 0], page: [9, 9], t: 1, said: "" }); wormSaid(G);
   const say = need(".wormsay"); await place(say, 20); wormDraw(G, cv);
-  const cell = wormCell(cv); return { clip: gameBox([say, cv], dev, { top: 3 }), spots: { door: cell(6, -.5, .1), hole: cell(12.5, 7, .1) } };
+  const cell = wormCell(cv); return { clip: gameBox([say, cv, ...$$(".wormpad")], dev, { top: 3 }), spots: { door: cell(6, -.5, .1), hole: cell(12.5, 7, .1) } };
 } };
 SHOTS["ch-wormspell"] = { async at(dev) {
   gcSeed(); settings.wormWay = "spell"; diced(() => wormDeal()); await gameAt("worm");
@@ -3999,7 +3999,7 @@ SHOTS["ch-wormspell"] = { async at(dev) {
   S.list = [{ id: S.id, t: "The Paper Fox" }]; S.i = 0; wormWord(G); S.at = 5; S.tiles = [{ ch: "A", at: [10, 5] }, { ch: "L", at: [3, 11] }, { ch: "S", at: [9, 11] }];
   Object.assign(G, { on: true, paused: "", body: [[7, 5], [6, 5], [5, 5], [4, 5], [4, 6], [4, 7], [4, 8]], dir: [1, 0], went: [1, 0], t: 1, said: "" }); wormSaid(G);
   const say = need(".wormsay"); await place(say, 20); wormDraw(G, cv); delete settings.wormWay;
-  return { clip: gameBox([say, cv], dev, { top: 3 }), spots: { word: need(".wormword"), letter: wormCell(cv)(10, 5, .2) } };
+  return { clip: gameBox([say, cv, ...$$(".wormpad")], dev, { top: 3 }), spots: { word: need(".wormword"), letter: wormCell(cv)(10, 5, .2) } };
 } };
 /* 🏠 the house of Dust in the stacks: nine rooms clean, one dusty again */
 SHOTS["ch-dusthouse"] = { async at(dev) {
