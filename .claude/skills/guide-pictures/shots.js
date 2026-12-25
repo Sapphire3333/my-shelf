@@ -3068,19 +3068,29 @@ SHOTS["fic-when"] = { async at(dev) {
   return { clip: box([w], 10), spots: { when: $('[data-ficwh="today"]', w), open: $("[data-ficwgo]", w) } };
 } };
 SHOTS["lib-fics"] = { async at(dev) {
-  ficSeed(); await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "none"; renderLibrary(); await wait(800); window.scrollTo(0, 0); fabOff();
+  ficSeed(); settings.ficBasket = true; settings.goodOldDone = true; await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "none"; renderLibrary(); await wait(800); window.scrollTo(0, 0); fabOff();
+  if (dev === "ph") $$("#ficBasket .goodbar, #ficBasket .hrow2:has([data-ficdrive]), #ficBasket .libline").forEach(x => { x.style.display = "none"; });
   const tab = need('.kindtabs [data-kt="fanfic"]'), deck = $("[data-fdkopen]"), rows = $$(".row").filter(r => $(".ficans", r)).slice(0, dev === "ph" ? 1 : 2), a = need(".ficans", rows[0]);
   const els = [tab, deck, ...(dev === "ph" ? [$(".rtitle", rows[0]), a, $(".ficline", rows[0])] : rows)];
   return libMain(dev, els, { tab, deck, heart: a });
 } };
 /* 👍 Good: the two pills, the button for many, and a fic marked */
 SHOTS["lib-good"] = { async at(dev) {
-  ficSeed(); delete settings.goodOldDone; const fics = books.filter(b => kindOf(b) === "fanfic"); fics.forEach((b, i) => { b.created = GOOD_FROM - 864e5 * (i + 1); });
+  ficSeed(); delete settings.goodOldDone; settings.ficBasket = true; const fics = books.filter(b => kindOf(b) === "fanfic"); fics.forEach((b, i) => { b.created = GOOD_FROM - 864e5 * (i + 1); });
   await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "none"; statusFilter = "all"; renderLibrary(); await wait(400);
   const first = books.find(b => b.id === need(".row").dataset.open); first.good = "2026-12-19"; renderLibrary(); await wait(600); window.scrollTo(0, 0); fabOff();
   const bar = need(".goodbar"), rows = $$(".row").filter(r => $(".ficab.gd", r)).slice(0, dev === "ph" ? 1 : 2), t = need(".ficab.gd", rows[0]);
   await place(bar, dev === "ph" ? 20 : 30);
   return { clip: box(dev === "ph" ? [bar, $(".rtitle", rows[0]), t] : [bar, ...rows], dev === "ph" ? 6 : 14), spots: { thumb: t, good: need('[data-goodsf="good"]'), not: need('[data-goodsf="nogood"]'), all: need("[data-goodall]") } };
+} };
+/* the Fics tab as it opens: a pile a fandom, a ribbon where one is being read, and the basket */
+SHOTS["lib-ficpiles"] = { async at(dev) {
+  ficSeed(); settings.ficBasket = false; settings.goodOldDone = true; settings.pileBy = { "fic|fandom": true };
+  [["The Bell Under the Ice", "lanternmoth", "Tidewater", 9], ["Low Water", "paperferry", "Tidewater", 11], ["Six Letters Unsent", "quietharbour", "The Salt Court", 13], ["The Long Watch", "orrery_of_salt", "Glasshouse Nine", 15]].forEach(([title, author, f, d], i) =>
+    books.push(Object.assign(blankBook("guide-fp" + i), { title, author, kind: "fanfic", status: i ? "want" : "reading", fandoms: [f], pages: 120 + i * 20, progress: i ? 0 : 48, readings: i ? [] : [{ id: "gfp", start: dayBackOf(3), end: "", open: true }], created: Date.now() - d * 864e5, modified: Date.now() - d * 864e5 })));
+  await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "fandom"; renderLibrary(); await wait(900); window.scrollTo(0, 0); fabOff();
+  const bar = need(".ficbar"), piles = $$("#main [data-pile]"), rib = need(".pilerib");
+  return libMain(dev, [need('.kindtabs [data-kt="fanfic"]'), bar, ...piles.slice(0, dev === "ph" ? 2 : 3)], { pile: piles[1], rib, long: need('[data-pileway="0"]', bar), bask: need("[data-ficbask]", bar) });
 } };
 SHOTS["lib-deck"] = { async at(dev) {
   ficSeed(); await goTab("library"); await wait(300); setKindTab("fanfic"); await wait(500); fabOff();
