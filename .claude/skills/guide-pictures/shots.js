@@ -942,6 +942,18 @@ SHOTS["ch-month"] = { async at(dev) {
   const { b, card } = await chBand(2, "#customGo");
   return { clip: box(cardTo(card, b), dev === "ph" ? 6 : 14, { top: 44 }), spots: { make: b } };
 } };
+/* the year's twelve as a window: five lit by books finished this year, one grey pane pressed */
+SHOTS["ch-twelve"] = { async at(dev) {
+  const y = String(quests.year), N = ["Fantasy", "Mystery", "Romance", "Horror", "Science Fiction", "Historical", "Poetry", "Thriller", "Adventure", "Humor", "Travel", "Contemporary"];
+  const own = books.filter(b => !isColl(b) && b.kind !== "ai"), fin = own.filter(b => statusOf(b) === "finished").slice(0, 5), todo = own.filter(b => statusOf(b) !== "finished").slice(0, 5);
+  own.forEach(b => { b.genres = []; });
+  fin.forEach((b, i) => { b.genres = [N[[0, 2, 4, 7, 8][i]]]; b.readings = [{ id: "tw" + i, start: y + "-01-01", end: y + "-01-0" + (i + 2) }]; b.dateFinished = y + "-01-0" + (i + 2); });
+  todo.forEach(b => { b.genres = ["Mystery"]; }); fin.slice(0, 3).forEach(b => { b.genres.push("Mythology"); });
+  N.forEach(g => { genres[g] = SHELF_SECTIONS[g] || genreColor(g); });
+  questInit(); delete quests.gFrom; quests.round = 1; quests.genres = N.map(g => ({ g, got: false })); quests.wins12 = {}; q12On = "Mystery"; quests.xp = 9000; questCheck();
+  const { b, card } = await chBand(3, ".qtwelve"), c = need(".q12card", card);
+  return { clip: box(cardTo(card, c), dev === "ph" ? 6 : 14, { top: 44 }), spots: { lit: need(".q12pane.lit", card), dim: need('.q12pane[aria-expanded="true"]', card), three: need(".q12three", c), swap: need("#q12Swap", c) } };
+} };
 SHOTS["ch-year"] = { async at(dev) {
   const { b, card } = await chBand(3, "#roadGo");
   return { clip: box(cardTo(card, $("details", card) || b), dev === "ph" ? 6 : 14, { top: 44 }), spots: { road: b } };
@@ -4103,7 +4115,7 @@ SHOTS["set-fold"] = { async at(dev) {
 
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "ai-top": {"ph": 1100}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "ai-top": {"ph": 1100}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
