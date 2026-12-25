@@ -752,6 +752,7 @@ const vis = e => e && e.getClientRects().length ? e : null;
 
 /* the head: stage, ✓ Finish it, ★, ♡, the Reading card, ✎ Edit and 🔎 Auto-fill. On a phone the bar stands at the foot: the whole screen */
 SHOTS["book-head"] = { async at(dev) {
+  if (dev === "ph") vHeadOpen = "guide-b0";   /* the list behind ⋯, where ✓ Finish it and ♡ stand */
   const pg = await bookAt("guide-b0");
   const st = need("#vStatus"), timer = vis($("#vTimer")), amb = vis($("#vAmb")), card = need("#secReadCard");
   const fin = [...pg.querySelectorAll("[data-vst]")].find(b => /Finish it/.test(b.textContent));
@@ -807,7 +808,7 @@ SHOTS["book-guess"] = { async at(dev) {
 
 /* the Reading card: the bar and the page, ⏱ Start, the sound, 🏃 Sprint, 📖 Read it here, ☁ From Drive; ▸ More for this book and ▸ readings under it */
 SHOTS["book-tools"] = { async at(dev) {
-  settings.rcMore = true;   /* its buttons stand behind the reading card's ⋯ */
+  settings.rcMore = settings.rcWide = true;   /* its buttons stand behind the reading card's ⋯, and on a phone the card opens at its bar */
   const pg = await bookAt("guide-b0");
   const card = need("#secReadCard");
   fabOff();
@@ -1255,7 +1256,7 @@ const readerSelect = async (words) => {
 const rdBar = () => need(".rdtop .rdbar"), rdFoot = () => need(".rdbottom");
 /* the book's page: 📖 Read it here, ⤓ Another file, ☁ From Drive */
 SHOTS["rd-open"] = { async at(dev) {
-  settings.rcMore = true;   /* its buttons stand behind the reading card's ⋯ */
+  settings.rcMore = settings.rcWide = true;   /* its buttons stand behind the reading card's ⋯, and on a phone the card opens at its bar */
   const b = books.find(x => x.id === "guide-b0"); b.readFile = { name: "the-lantern-keeper.epub", size: 120000 };
   const keep = CFG.googleClientId; CFG.googleClientId = "guide.apps.googleusercontent.com";
   try { drvLoadGis = async () => {}; } catch (e) {}
@@ -3503,7 +3504,7 @@ SHOTS["book-ereader"] = { async at(dev) {
 
 /* a paper book's Reading card with the photo of its page */
 SHOTS["book-stopped"] = { async at(dev) {
-  settings.rcMore = true;   /* its buttons stand behind the reading card's ⋯ */
+  settings.rcMore = settings.rcWide = true;   /* its buttons stand behind the reading card's ⋯, and on a phone the card opens at its bar */
   const b = at_("guide-b0"), at = Date.now(); await dbPut("images", { key: bmKey("guide-b0"), data: artPage(140), v: at }); b.bmPhoto = { at, v: at, page: 140 };
   await bookAt("guide-b0"); await wait(400); fabOff(); const c = need("#secReadCard"); await place(c, dev === "ph" ? 190 : 20);
   return { clip: box(c, dev === "ph" ? 6 : 14), spots: { thumb: need(".bmthumb", c), again: need("#bmShot", c), x: need("#bmX", c), page: need("#vProg", c) } };
