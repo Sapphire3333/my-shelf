@@ -226,8 +226,33 @@ SHOTS["qt-web"] = { async at(dev) {
   a.quotes = ["<p>The lantern was still warm when she found it, and older than the lore about it.</p>"]; b.quotes = ["<p>What is kept lit is kept for someone.</p>"]; c.quotes = ["<p>A light nobody asked for is still a light.</p>"];
   const k = x => quoteKey({ b: x, t: x.quotes[0] }); a.qLinks = [[k(a), k(b)], [k(a), k(c)]].map(p => p[0] < p[1] ? p : [p[1], p[0]]); delete b.qLinks; delete c.qLinks;
   [b, c].forEach(x => { const mine = a.qLinks.filter(p => p[0].split("|")[0] === x.id); if (mine.length) { x.qLinks = mine; } }); a.qLinks = a.qLinks.filter(p => p[0].split("|")[0] === a.id); if (!a.qLinks.length) delete a.qLinks;
-  QL.at = k(a); QL.trail = []; QL.find = ""; await goTab("quotes"); const w = await until(() => $("#qlWeb"), 6000); fabOff(); await wait(400); await place(w, 14);
+  QL.at = k(a); QL.trail = []; QL.find = ""; await goTab("quotes"); const w = await until(() => $("#qlWeb"), 6000); fabOff(); await wait(400); if (dev === "ph") $$(".qlq", w)[2].style.display = "none"; await place(w, 14);
   return { clip: gameBox([w], dev, { top: 3 }), spots: { here: need(".qlhere", w), linked: need("[data-qlgo]", w), find: need("#qlFind", w) } };
+} };
+/* the quotes wall: the slips, the day's quote with its word missing, and one opened */
+const wallSeed = () => {
+  const L = [["guide-b0", ["The lantern was still warm when she found it.", "What is kept lit is kept for someone."]], ["guide-b1", ["The sea does not knock."]], ["guide-b2", ["Courage came late, as usual, and out of breath."]], ["guide-b3", ["The map was wrong about the river and right about everything else, which is the most dangerous way for a map to be wrong."]], ["guide-b4", ["Home is the place where the kettle knows your name."]]];
+  books.forEach(b => { b.quotes = []; b.quotesFrom = []; b.quotesAt = []; delete b.qLinks; }); L.forEach(([id, q]) => { const b = books.find(x => x.id === id); if (!b) throw new Error("no " + id); b.quotes = q.map(t => "<p>" + t + "</p>"); });
+  const K = allQuotes().map(quoteKey), at = t => K.filter(k => t.some(w => k.includes(w)));
+  settings.quoteSort = { at: todayStr(), n: K.length, of: K.length, best: "", why: "", groups: [{ name: "Home", about: "", keys: at(["lantern", "kept lit", "kettle"]) }, { name: "The sea", about: "", keys: at(["knock", "river"]) }, { name: "Courage", about: "", keys: at(["Courage"]) }] };
+  settings.qtTab = "all"; settings.qtDrawer = false; QT.group = "book"; QT.word = ""; QT.q = ""; QT.hand = null; QT.more = false; QL.at = ""; QL.sky = false; settings.qodSkipPin = { d: todayStr(), key: K.find(k => k.includes("Courage")) }; settings.wqGap = null;
+};
+SHOTS["qt-wall"] = { async at(dev) {
+  wallSeed(); await goTab("quotes"); await wait(500); fabOff(); $("#wqDay").style.display = "none"; const w = need(".wqrow[role=group]"), last = $$(".qwall").pop(); await place(w, 60);
+  return libMain(dev, [w, ...$$("#main .wqs").slice(0, dev === "ph" ? 4 : 6)], { slip: need(".wqs"), words: w, sort: need("#qtDrawer") });
+} };
+SHOTS["qt-day"] = { async at(dev) {
+  wallSeed(); await goTab("quotes"); await wait(500); fabOff(); const d = need("#wqDay"); need("[data-wqgap]", d); await place(d, 60); return { clip: gameBox([d], dev, { top: 3 }), spots: { day: need(".wqopts", d) } };
+} };
+SHOTS["qt-sheet"] = { async at(dev) {
+  wallSeed(); const b = books.find(x => x.id === "guide-b0"); b.kind = "ai"; b.chapters = [{ id: "gc1", title: "Chapter 1", text: "Nobody had climbed the stair since the autumn. She counted the steps twice, because the second number was kinder. The lantern was still warm when she found it. Somebody had trimmed the wick, and somebody had wiped the glass, and nobody in the house would say who.", words: 50, at: "" }];
+  await goTab("quotes"); await wait(400); fabOff(); need(".wqs"); $$(".wqs").find(x => /still warm/.test(x.textContent)).click(); const s = await until(() => $("#wqSheet"), 4000); await wait(700);
+  return { clip: gameBox([s], dev, { top: 6 }), spots: { open: need(".wqpr", s), acts: need(".wqact", s) } };
+} };
+SHOTS["qt-sky"] = { async at(dev) {
+  wallSeed(); QL.pos.clear(); const K = [...qlKeys().keys()], k = w => K.find(x => x.includes(w)); for (const [a, b] of [["still warm", "kept lit"], ["kept lit", "kettle"], ["still warm", "knock"], ["knock", "river"]]) await qlSet(k(a), k(b), true);
+  QL.at = k("kept lit"); QL.sky = true; QL.pick = k("still warm"); await goTab("quotes"); const w = await until(() => $("#qlSky"), 5000); await wait(3500); fabOff(); await place(need("#qlWeb"), 40);
+  return { clip: gameBox([need("#qlWeb .heading"), w], dev, { top: 3 }), spots: { sky: need("svg", w), say: need("#qlSay", w) } };
 } };
 /* and with a word typed: the names, a title, Also in */
 SHOTS["se-typed"] = { async at(dev) {
