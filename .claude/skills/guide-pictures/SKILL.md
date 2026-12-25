@@ -45,6 +45,7 @@ In `shots.js`, `SHOTS["name"] = { async at(dev) { … return {clip, spots} } }`:
 - `place(el)` scrolls a thing to just under the sticky tab bar; `box()` cuts
   between that bar and a phone's bottom bar.
 - `spots` are named; a guide page lists the keys its steps point at.
+- A scene longer than the screen says how tall a window it wants, near the foot of `shots.js` (`"lib-sort": {"ph": 1330}`); a step whose thing stands in one device's picture alone has `"pc"` or `"ph"` as its third part.
 
 Then add the way to `GUIDE` in index.html, with its steps pointing at the
 spots by key and its `show` naming the real selectors ▶ Show me rings.

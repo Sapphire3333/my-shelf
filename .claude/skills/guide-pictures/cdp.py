@@ -12,7 +12,7 @@ CHROMES = [
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-    "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
+    "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/opt/pw-browsers/chromium",
 ]
 
 
@@ -123,6 +123,9 @@ class Chrome:
                 "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
                 "--disable-backgrounding-occluded-windows", "--force-color-profile=srgb",
                 "--lang=en-GB", "about:blank"]
+        # a cloud container runs as root, where Chrome refuses to start with its own sandbox
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            args.insert(1, "--no-sandbox")
         self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL if quiet else None,
                                      stderr=subprocess.DEVNULL if quiet else None)
         self.ws = None
