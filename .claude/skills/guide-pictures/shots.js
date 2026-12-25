@@ -2157,14 +2157,14 @@ SHOTS["in-finish"] = { async at(dev) {
   r.spots.ysday = d; return r;
 } };
 /* 📈 Your reading, drawn */
-SHOTS["in-drawn"] = { async at(dev) { return insCard(dev, "time", "#secTimeline", { tlmove: "#secTimeline [data-tlmove]", tlzoom: "#secTimeline [data-tlzoom]", tlview: "#secTimeline [data-tlview]", tlbig: "#secTimeline [data-tlbig]" }); } };
+SHOTS["in-drawn"] = { async at(dev) { tlMoreOpen = true; return insCard(dev, "time", "#secTimeline", { tlmove: "#secTimeline [data-tlmove]", tlzoom: "#secTimeline [data-tlzoom]", tlview: "#secTimeline [data-tlview]", tlbig: "#secTimeline [data-tlbig]" }); } };
 /* 🗓 What you read, and when */
 SHOTS["in-period"] = { async at(dev) { return insCard(dev, "time", "[data-insby]", { insby: "[data-insby]", insWhen: "#insWhen" }); } };
 /* 🕰 Your shelf on a day: sixty days back */
 SHOTS["in-onaday"] = { async at(dev) { insSeed(); const T = todayStr(), ago = n => tmAdd(T, -n), ms = d => new Date(d + "T12:00").getTime();
   books.filter(b => !isColl(b)).slice(0, 14).forEach((b, i) => { b.created = ms(ago(400 - i * 22)); if (i < 5) { b.status = "finished"; b.dateFinished = ago(190 - i * 28); b.readings = [{ id: "g" + i, start: ago(205 - i * 28), end: ago(190 - i * 28) }]; b.rating = [8, 9, 7, 8.5, 6][i]; }
     else if (i < 7) { b.status = "reading"; b.pages = "360"; b.readings = [{ id: "g" + i, start: ago(75 - i), end: "", open: true }]; b.progLog = [{ d: ago(72), p: 40 + i * 9 }, { d: ago(63), p: 118 + i * 20 }, { d: ago(20), p: 300 }]; } else { b.status = "want"; b.readings = []; } });
-  drawMemoDrop(); TM_DAY = ago(60); return insCard(dev, "time", "#secTm", { slide: "#tmSlide", tiles: "#secTm .tmtiles", rows: "#secTm .tmrow" }); } };
+  drawMemoDrop(); TM_DAY = ago(60); TM_ANY = true; return insCard(dev, "time", "#secTm", { slide: "#tmSlide", tiles: "#secTm .tmtiles", rows: "#secTm .tmrow" }); } };
 /* 📖 Scripture in your words: three references, one open, the concordance at "mercy" (the verses are set by hand: no text is fetched for a picture) */
 SHOTS["in-scripture"] = { async at(dev) { insSeed(); const bs = books.filter(b => !isColl(b));
   bs[0].canvasText = "<p>The keeper's patience reads like grace: unearned, as in John 3:16. Mercy comes late in it; see Rom. 8:1.</p>"; bs[1].quotes = ["<p>No guilt is too old for mercy.</p>"]; bs[1].canvasText = "<p>Psalm 23 is under the whole book.</p>"; drawMemoDrop();
@@ -2184,7 +2184,7 @@ SHOTS["in-passport"] = { async at(dev) { return insCard(dev, "places", "#secPass
 /* 🗺 The atlas */
 SHOTS["in-atlas"] = { async at(dev) { return insCard(dev, "places", "#secAtlas", { atlasbig: "#atlasBig", atpin: "#secAtlas .atpin" }); } };
 /* ⛰ The mountain of unread books */
-SHOTS["in-tbr"] = { async at(dev) { return insCard(dev, "places", "#secTbr", { tbrpic: '#secTbr [data-tbrpic="peak"]', tbrme: '#secTbr [data-tbrpic="me"]', tbrcamp: "#secTbr [data-tbrcamp]" }); } };
+SHOTS["in-tbr"] = { async at(dev) { return insCard(dev, "places", "#secTbr", { tbrpic: '#secTbr [data-tbrpic="peak"]', tbrme: '#secTbr [data-tbrpic="me"]' }); } };
 
 /* ---- 🏠 Today, the pages it never had ----
    🌅 Your day opened on one tile: the tile and what opens under it, cut together.
