@@ -752,6 +752,7 @@ const vis = e => e && e.getClientRects().length ? e : null;
 
 /* the head: stage, ✓ Finish it, ★, ♡, the Reading card, ✎ Edit and 🔎 Auto-fill. On a phone the bar stands at the foot: the whole screen */
 SHOTS["book-head"] = { async at(dev) {
+  if (dev === "ph") vHeadOpen = "guide-b0";   /* the list behind ⋯, where ✓ Finish it and ♡ stand */
   const pg = await bookAt("guide-b0");
   const st = need("#vStatus"), timer = vis($("#vTimer")), amb = vis($("#vAmb")), card = need("#secReadCard");
   const fin = [...pg.querySelectorAll("[data-vst]")].find(b => /Finish it/.test(b.textContent));
@@ -807,7 +808,7 @@ SHOTS["book-guess"] = { async at(dev) {
 
 /* the Reading card: the bar and the page, ⏱ Start, the sound, 🏃 Sprint, 📖 Read it here, ☁ From Drive; ▸ More for this book and ▸ readings under it */
 SHOTS["book-tools"] = { async at(dev) {
-  settings.rcMore = true;   /* its buttons stand behind the reading card's ⋯ */
+  settings.rcMore = settings.rcWide = true;   /* its buttons stand behind the reading card's ⋯, and on a phone the card opens at its bar */
   const pg = await bookAt("guide-b0");
   const card = need("#secReadCard");
   fabOff();
@@ -1067,13 +1068,12 @@ SHOTS["ch-games"] = { async at(dev) {
   { const ks = chTiles().map(t => t.k); quests.gplay = { ym: questToday().slice(0, 7), d: { guide: { [ks[0]]: 5, [ks[7]]: 3, [ks[12]]: 2 } } }; }
   chRoomSet("games"); chGameSet(""); await goTab("challenges"); window.scrollTo(0, 0); await wait(900); fabOff();
   gDoorFor(need(".gfam")); await wait(500);
-  const fam = () => $$(".gfam").filter(e => e.getClientRects().length), pick = fam().find(e => e.dataset.gfam === "Which book?") || fam()[1];
-  pick.click(); await wait(700);
+  const fam = $$(".gfam").filter(e => e.getClientRects().length);
   const row = need(".gfams"), tiles = $$(".gtile[data-chgame]").filter(e => e.getClientRects().length && !row.contains(e));
   await place(row, dev === "ph" ? 20 : 30);
-  const m = need("#main").getBoundingClientRect(), r = box([row, ...tiles.slice(0, dev === "ph" ? 4 : 8)], 0);
+  const m = need("#main").getBoundingClientRect(), r = box([row, ...tiles.slice(0, dev === "ph" ? 6 : 12)], 0);
   return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, innerHeight - r.y - 4) }, dev === "ph" ? 6 : 14),
-    spots: { family: fam().find(e => e.classList.contains("on")), yours: fam()[0], tile: tiles[0] } };
+    spots: { family: fam.find(e => e.dataset.gfam === "Words"), yours: fam[0], tile: tiles[0] } };
 } };
 
 /* a game opened: 🙈 hides it, ‹ All games goes back */
@@ -1256,7 +1256,7 @@ const readerSelect = async (words) => {
 const rdBar = () => need(".rdtop .rdbar"), rdFoot = () => need(".rdbottom");
 /* the book's page: 📖 Read it here, ⤓ Another file, ☁ From Drive */
 SHOTS["rd-open"] = { async at(dev) {
-  settings.rcMore = true;   /* its buttons stand behind the reading card's ⋯ */
+  settings.rcMore = settings.rcWide = true;   /* its buttons stand behind the reading card's ⋯, and on a phone the card opens at its bar */
   const b = books.find(x => x.id === "guide-b0"); b.readFile = { name: "the-lantern-keeper.epub", size: 120000 };
   const keep = CFG.googleClientId; CFG.googleClientId = "guide.apps.googleusercontent.com";
   try { drvLoadGis = async () => {}; } catch (e) {}
@@ -3504,7 +3504,7 @@ SHOTS["book-ereader"] = { async at(dev) {
 
 /* a paper book's Reading card with the photo of its page */
 SHOTS["book-stopped"] = { async at(dev) {
-  settings.rcMore = true;   /* its buttons stand behind the reading card's ⋯ */
+  settings.rcMore = settings.rcWide = true;   /* its buttons stand behind the reading card's ⋯, and on a phone the card opens at its bar */
   const b = at_("guide-b0"), at = Date.now(); await dbPut("images", { key: bmKey("guide-b0"), data: artPage(140), v: at }); b.bmPhoto = { at, v: at, page: 140 };
   await bookAt("guide-b0"); await wait(400); fabOff(); const c = need("#secReadCard"); await place(c, dev === "ph" ? 190 : 20);
   return { clip: box(c, dev === "ph" ? 6 : 14), spots: { thumb: need(".bmthumb", c), again: need("#bmShot", c), x: need("#bmX", c), page: need("#vProg", c) } };
@@ -3978,7 +3978,7 @@ SHOTS["ch-worm"] = { async at(dev) {
   G.on = true; G.body = [[7, 6], [6, 6], [5, 6], [4, 6], [4, 7], [4, 8], [3, 8], [2, 8], [2, 9]]; G.dir = [1, 0]; G.page = [10, 6]; G.book = { b: G.bk[0], at: [8, 10] }; G.bookT = 6; G.t = 1; G.said = ""; wormSaid(G);
   await place(cv, 20); wormDraw(G, cv);
   const cell = wormCell(cv);
-  return { clip: gameBox([cv], dev, { top: 3 }), spots: { worm: cell(7, 6, .3), page: cell(10, 6, .2), book: cell(8, 10, .2) } };
+  return { clip: gameBox([cv, ...$$(".wormpad")], dev, { top: 3 }), spots: { worm: cell(7, 6, .3), page: cell(10, 6, .2), book: cell(8, 10, .2) } };
 } };
 /* 🕸 Dust in the stacks: a small floor half swept, one flag planted */
 SHOTS["ch-dust"] = { async at(dev) {
@@ -3992,7 +3992,7 @@ SHOTS["ch-wormroom"] = { async at(dev) {
   const cv = need("#wormCv"), G = WORMG; CVG.now = null; cancelAnimationFrame(CVG.raf);
   Object.assign(G, { on: true, paused: "", won: true, room: 4, door: true, body: [[6, 2], [5, 2], [4, 2], [3, 2], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7], [6, 8], [6, 9], [5, 9], [4, 9], [3, 9], [2, 9]], dir: [1, 0], went: [1, 0], page: [9, 9], t: 1, said: "" }); wormSaid(G);
   const say = need(".wormsay"); await place(say, 20); wormDraw(G, cv);
-  const cell = wormCell(cv); return { clip: gameBox([say, cv], dev, { top: 3 }), spots: { door: cell(6, -.5, .1), hole: cell(12.5, 7, .1) } };
+  const cell = wormCell(cv); return { clip: gameBox([say, cv, ...$$(".wormpad")], dev, { top: 3 }), spots: { door: cell(6, -.5, .1), hole: cell(12.5, 7, .1) } };
 } };
 SHOTS["ch-wormspell"] = { async at(dev) {
   gcSeed(); settings.wormWay = "spell"; diced(() => wormDeal()); await gameAt("worm");
@@ -4000,7 +4000,7 @@ SHOTS["ch-wormspell"] = { async at(dev) {
   S.list = [{ id: S.id, t: "The Paper Fox" }]; S.i = 0; wormWord(G); S.at = 5; S.tiles = [{ ch: "A", at: [10, 5] }, { ch: "L", at: [3, 11] }, { ch: "S", at: [9, 11] }];
   Object.assign(G, { on: true, paused: "", body: [[7, 5], [6, 5], [5, 5], [4, 5], [4, 6], [4, 7], [4, 8]], dir: [1, 0], went: [1, 0], t: 1, said: "" }); wormSaid(G);
   const say = need(".wormsay"); await place(say, 20); wormDraw(G, cv); delete settings.wormWay;
-  return { clip: gameBox([say, cv], dev, { top: 3 }), spots: { word: need(".wormword"), letter: wormCell(cv)(10, 5, .2) } };
+  return { clip: gameBox([say, cv, ...$$(".wormpad")], dev, { top: 3 }), spots: { word: need(".wormword"), letter: wormCell(cv)(10, 5, .2) } };
 } };
 /* 🏠 the house of Dust in the stacks: nine rooms clean, one dusty again */
 SHOTS["ch-dusthouse"] = { async at(dev) {
