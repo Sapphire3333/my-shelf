@@ -718,15 +718,32 @@ SHOTS["lib-country"] = { async at(dev) {
 } };
 
 /* Library: ⛶ Your bookcases */
-SHOTS["lib-cases"] = { async at(dev) {
-  quests = Object.assign({}, quests, { cases: [{ id: "gcase", name: "By the window", shelves: 3, at: 1 }] });
-  books.filter(b => bcPhysical(b)).slice(0, dev === "ph" ? 10 : 12).forEach((b, i) => { b.place = { c: "gcase", s: i % 2, o: i }; });
-  await goTab("library"); await wait(500);
-  openBookcases("guide-b3"); await wait(800);
-  const p = await until(() => { const x = $("#bcPanel"); return x && x.getClientRects().length && x; });
-  if (!p) throw new Error("the bookcases did not open");
+const caseSeed = dev => {
+  const W1 = ["Lantern", "Salt", "Harbour", "Ember", "Willow", "Quill", "Hollow", "Paper", "Glass", "Copper", "Tide", "Juniper"], W2 = ["Letters", "Garden", "Lights", "Winter", "Atlas", "Bell"], CO = ["#17324d", "#8d2f45", "#2f5d50", "#d9793a", "#f1e7cf", "#5b4b8a", "#23395b", "#e9b9c7"], CK = ["#f2c14e", "#f7d9c4", "#f1e7cf", "#23395b", "#a3322b", "#f3e06b", "#e0d2b0", "#5b2a4a"];
+  BQC = BQC || {};
+  for (let i = 0; i < 34; i++) { const b = Object.assign(blankBook("gcb" + i), { title: "The " + W1[i % 12] + " " + W2[(i * 5 + (i / 12 | 0)) % 6], author: "Mira Vantwell", pages: String(150 + (i * 137) % 420), status: "finished" }); books.unshift(b); BQC[b.id] = { v: b.coverV || 0, b: CO[(i * 3) % 8], k: CK[(i * 3) % 8], t: Date.now() }; }
+  quests = Object.assign({}, quests, { cases: [{ id: "gcase", name: "By the window", shelves: dev === "ph" ? 2 : 3, wood: "walnut", at: 1 }, { id: "gcase2", name: "The hall", shelves: 3, wood: "white", at: 1 }] });
+  const L = books.filter(b => bcPhysical(b)); const n1 = dev === "ph" ? 13 : 19; L.slice(0, 34).forEach((b, i) => { b.place = { c: i < n1 ? "gcase" : "gcase2", s: i % (i < n1 && dev === "ph" ? 2 : 3), o: i }; });
+  loanStart(L[4], "lent", "Mira"); return L;
+};
+SHOTS["lib-casenew"] = { async at(dev) {
+  quests = Object.assign({}, quests, { cases: [] }); await goTab("library"); await wait(400); openBookcases(); await wait(400);
+  const p = need("#bcPanel"); $("#bqName", p).value = "By the window"; bqDraft.name = "By the window"; $('[data-bqwood="walnut"]', p).click(); await wait(300);
   const r = p.getBoundingClientRect();
-  return { clip: box({ x: r.left, y: r.top, w: r.width, h: Math.min(r.height, innerHeight - r.top) }, 4), spots: { add: $("#bcAdd", p), shelf: $(".bcshelf", p), find: $("#bcFind", p) } };
+  return { clip: box({ x: r.left, y: r.top, w: r.width, h: Math.min(r.height, innerHeight - r.top) }, 4), spots: { foot: need("#bqFootSay", p), plate: need("#bqName", p) } };
+} };
+SHOTS["lib-cases"] = { async at(dev) {
+  caseSeed(dev); await goTab("library"); await wait(500);
+  openBookcases(); await wait(1200);
+  const p = need("#bcPanel"); if (dev === "ph") $$(".bcase", p).slice(1).forEach(x => { x.style.display = "none"; }); $$(".bcchip", p).slice(0, 2).forEach((x, i) => $$(".bcchip", p)[i].click()); await wait(300);
+  if (dev === "ph") $$(".bcase", p).slice(1).forEach(x => { x.style.display = "none"; });
+  const r = p.getBoundingClientRect();
+  return { clip: box({ x: r.left, y: r.top, w: r.width, h: Math.min(r.height, innerHeight - r.top) }, 4), spots: { tray: need(".bctray .bcchip.on", p), shelf: need(".bcshelf", p), cam: $$(".bqcam", p)[1], room: need("#bqRoomGo", p) } };
+} };
+SHOTS["lib-caseroom"] = { async at(dev) {
+  caseSeed(dev); await goTab("library"); await wait(400); fabOff(); bqRoomOpen(); await wait(1200);
+  const R = need("#bqRoom"); R.className = "bqroom day"; $$(".bcsp:not(.bqgap)", R)[2].click(); await wait(700);
+  return { clip: box({ x: 0, y: 0, w: innerWidth, h: innerHeight }, 0), spots: { out: need(".bcsp.out", R) } };
 } };
 
 /* A BOOK'S PAGE. guide-b0 is being read (pages, a mark, a series); guide-b5 is finished, a favourite */
@@ -4176,7 +4193,7 @@ SHOTS["set-fold"] = { async at(dev) {
 
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "ai-top": {"ph": 1100}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
