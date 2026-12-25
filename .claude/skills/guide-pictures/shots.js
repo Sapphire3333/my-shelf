@@ -190,23 +190,35 @@ const careAt = async () => {
 const careShow = async el => { if (el) { careShowFor(el); const c = CARE_CARDS.find(x => x[0] === (el.closest("[data-cc]") || { dataset: {} }).dataset.cc); if (c) careTabSet(c[1]); await wait(250); } return el; };
 /* 🔍 Search with the box empty: the nine doors, Tags open and narrowed */
 SHOTS["se-doors"] = { async at(dev) {
-  S.q = ""; S.filter = null; S.stages = []; S.pane = ""; S.door = "gen"; S.doorQ = "";
-  await goTab("search"); await wait(500); fabOff();
-  const doors = need(".srdoors"), bx = need("#srDoorBox");
+  S.q = ""; S.filter = null; S.stages = []; S.pane = ""; S.door = ""; S.doorQ = "";
+  localStorage.setItem("shelfSearched", JSON.stringify(["lantern", "salt road", "found family"]));
+  srchReadyToday = () => [["Under 150 pages, still waiting", 4], ["Fantasy I own and never opened", 7], ["Unfinished since summer", 2]].map(([l, n]) => ({ l, n, v: { k: "eve" } }));
+  await goTab("search"); await until(() => $("[data-srready]"), 5000); await wait(500); fabOff();
   await place(need("#sq"), 20);
-  const m = need("#main").getBoundingClientRect(), r = box([need("#sq"), doors, bx], 0);
-  return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { door: $('[data-srdoor="gen"]'), narrow: $("#srDoorQ"), pane: $('[data-srpane="stage"]') } };
+  const m = need("#main").getBoundingClientRect(), r = box([need("#sq"), need(".srdoors"), need("#sReady")], 0);
+  return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { late: $(".srword"), door: $('[data-srdoor="gen"]'), ready: $("[data-srready]"), pane: $('[data-srpane="stage"]') } };
+} };
+/* the Authors' door: the most read as fans, the rest by letter; the seed has few names, so invented ones are added */
+SHOTS["se-authors"] = { async at(dev) {
+  const F = ["Ada", "Bo", "Cy", "Di", "Eli"], L = "Alder Brook Cask Dunne Eame Fenn Garrow Holt Ivers Juno Kestle Lomax Marr Noon Orme Pike Quill Rook Sallow Tarn Ulm Vane Wick Yarrow Zell".split(" ");
+  for (let i = 0; i < 75; i++) books.push(Object.assign(blankBook("guide-au" + i), { title: "A Book " + i, author: F[(i + Math.floor(i / 25)) % 5] + " " + L[i % 25], status: "want" }));
+  S.q = ""; S.filter = null; S.stages = []; S.pane = ""; S.door = "au"; S.doorQ = "";
+  await goTab("search"); await until(() => $(".srabc"), 5000); await wait(600); fabOff();
+  /* one row of fans, so the letters are in the picture on a phone too */
+  $$(".srfan").slice(dev === "ph" ? 3 : 6).forEach(x => { x.hidden = true; x.style.display = "none"; }); need(".srabclist").style.height = dev === "ph" ? "330px" : "300px";
+  const bx = need("#srDoorBox"); await place(bx, 20); await wait(200);
+  return { clip: gameBox([bx], dev, { top: 3 }), spots: { narrow: $("#srDoorQ"), fan: $(".srfan"), letter: $('[data-srabc="G"]') } };
 } };
 /* 🧭 Search by meaning: three near books under a search no title answers, each with the line that matched (the rows are set by hand: no model is fetched for a picture) */
 SHOTS["se-meaning"] = { async at(dev) {
-  aiSeed(); settings.meanOn = true; delete settings.meanOff; MEAN.ex = async () => ({ data: new Float32Array(MEAN_D), dims: [1, MEAN_D] }); MEAN.got = true; meanGo = async () => {};
+  aiSeed(); settings.meanOn = true; settings.meanOpen = true; delete settings.meanOff; MEAN.ex = async () => ({ data: new Float32Array(MEAN_D), dims: [1, MEAN_D] }); MEAN.got = true; meanGo = async () => {};
   S.filter = null; S.stages = []; S.pane = ""; S.door = "";
   await goTab("search"); const i = need("#sq"); i.value = "who keeps the light"; i.dispatchEvent(new Event("input", { bubbles: true }));
   const box2 = await until(() => $("#sMean"), 6000); fabOff(); await wait(400);
   const pick = (id, src, snip) => ({ b: books.find(x => x.id === id), s: .4, src, snip });
   MEAN.rows = [pick("guide-as0", "ch3", "Ilse trimmed the wick and set the lamp back in its iron cradle, and counted the boats again from the wall."), pick("guide-b0", "blurb", "A keeper counts the boats in each night, until one night there is a boat too many."), pick("guide-b2", "quote", "The lantern was still warm when she found it.")].filter(r => r.b);
-  box2.innerHTML = meanHtml(); wireOpen(box2, false); hydrateCovers(box2); await wait(500); await place(box2, 20);
-  return { clip: gameBox([box2], dev, { top: 3 }), spots: { box: need(".lbl", box2), row: need(".row", box2), why: need(".meansnip", box2) } };
+  meanPaint(); await wait(500); await place(box2, 20);
+  return { clip: gameBox([box2], dev, { top: 3 }), spots: { box: need("[data-meanfold]", box2), row: need(".row", box2), why: need(".meansnip", box2) } };
 } };
 /* 🕸 The web of quotes: one quote in the middle, two linked with it */
 SHOTS["qt-web"] = { async at(dev) {
@@ -214,19 +226,46 @@ SHOTS["qt-web"] = { async at(dev) {
   a.quotes = ["<p>The lantern was still warm when she found it, and older than the lore about it.</p>"]; b.quotes = ["<p>What is kept lit is kept for someone.</p>"]; c.quotes = ["<p>A light nobody asked for is still a light.</p>"];
   const k = x => quoteKey({ b: x, t: x.quotes[0] }); a.qLinks = [[k(a), k(b)], [k(a), k(c)]].map(p => p[0] < p[1] ? p : [p[1], p[0]]); delete b.qLinks; delete c.qLinks;
   [b, c].forEach(x => { const mine = a.qLinks.filter(p => p[0].split("|")[0] === x.id); if (mine.length) { x.qLinks = mine; } }); a.qLinks = a.qLinks.filter(p => p[0].split("|")[0] === a.id); if (!a.qLinks.length) delete a.qLinks;
-  QL.at = k(a); QL.trail = []; QL.find = ""; await goTab("quotes"); const w = await until(() => $("#qlWeb"), 6000); fabOff(); await wait(400); await place(w, 14);
+  QL.at = k(a); QL.trail = []; QL.find = ""; await goTab("quotes"); const w = await until(() => $("#qlWeb"), 6000); fabOff(); await wait(400); if (dev === "ph") $$(".qlq", w)[2].style.display = "none"; await place(w, 14);
   return { clip: gameBox([w], dev, { top: 3 }), spots: { here: need(".qlhere", w), linked: need("[data-qlgo]", w), find: need("#qlFind", w) } };
+} };
+/* the quotes wall: the slips, the day's quote with its word missing, and one opened */
+const wallSeed = () => {
+  const L = [["guide-b0", ["The lantern was still warm when she found it.", "What is kept lit is kept for someone."]], ["guide-b1", ["The sea does not knock."]], ["guide-b2", ["Courage came late, as usual, and out of breath."]], ["guide-b3", ["The map was wrong about the river and right about everything else, which is the most dangerous way for a map to be wrong."]], ["guide-b4", ["Home is the place where the kettle knows your name."]]];
+  books.forEach(b => { b.quotes = []; b.quotesFrom = []; b.quotesAt = []; delete b.qLinks; }); L.forEach(([id, q]) => { const b = books.find(x => x.id === id); if (!b) throw new Error("no " + id); b.quotes = q.map(t => "<p>" + t + "</p>"); });
+  const K = allQuotes().map(quoteKey), at = t => K.filter(k => t.some(w => k.includes(w)));
+  settings.quoteSort = { at: todayStr(), n: K.length, of: K.length, best: "", why: "", groups: [{ name: "Home", about: "", keys: at(["lantern", "kept lit", "kettle"]) }, { name: "The sea", about: "", keys: at(["knock", "river"]) }, { name: "Courage", about: "", keys: at(["Courage"]) }] };
+  settings.qtTab = "all"; settings.qtDrawer = false; QT.group = "book"; QT.word = ""; QT.q = ""; QT.hand = null; QT.more = false; QL.at = ""; QL.sky = false; settings.qodSkipPin = { d: todayStr(), key: K.find(k => k.includes("Courage")) }; settings.wqGap = null;
+};
+SHOTS["qt-wall"] = { async at(dev) {
+  wallSeed(); await goTab("quotes"); await wait(500); fabOff(); $("#wqDay").style.display = "none"; const w = need(".wqrow[role=group]"), last = $$(".qwall").pop(); await place(w, 60);
+  return libMain(dev, [w, ...$$("#main .wqs").slice(0, dev === "ph" ? 4 : 6)], { slip: need(".wqs"), words: w, sort: need("#qtDrawer") });
+} };
+SHOTS["qt-day"] = { async at(dev) {
+  wallSeed(); await goTab("quotes"); await wait(500); fabOff(); const d = need("#wqDay"); need("[data-wqgap]", d); await place(d, 60); return { clip: gameBox([d], dev, { top: 3 }), spots: { day: need(".wqopts", d) } };
+} };
+SHOTS["qt-sheet"] = { async at(dev) {
+  wallSeed(); const b = books.find(x => x.id === "guide-b0"); b.kind = "ai"; b.chapters = [{ id: "gc1", title: "Chapter 1", text: "Nobody had climbed the stair since the autumn. She counted the steps twice, because the second number was kinder. The lantern was still warm when she found it. Somebody had trimmed the wick, and somebody had wiped the glass, and nobody in the house would say who.", words: 50, at: "" }];
+  await goTab("quotes"); await wait(400); fabOff(); need(".wqs"); $$(".wqs").find(x => /still warm/.test(x.textContent)).click(); const s = await until(() => $("#wqSheet"), 4000); await wait(700);
+  return { clip: gameBox([s], dev, { top: 6 }), spots: { open: need(".wqpr", s), acts: need(".wqact", s) } };
+} };
+SHOTS["qt-sky"] = { async at(dev) {
+  wallSeed(); QL.pos.clear(); const K = [...qlKeys().keys()], k = w => K.find(x => x.includes(w)); for (const [a, b] of [["still warm", "kept lit"], ["kept lit", "kettle"], ["still warm", "knock"], ["knock", "river"]]) await qlSet(k(a), k(b), true);
+  QL.at = k("kept lit"); QL.sky = true; QL.pick = k("still warm"); await goTab("quotes"); const w = await until(() => $("#qlSky"), 5000); await wait(3500); fabOff(); await place(need("#qlWeb"), 40);
+  return { clip: gameBox([need("#qlWeb .heading"), w], dev, { top: 3 }), spots: { sky: need("svg", w), say: need("#qlSay", w) } };
 } };
 /* and with a word typed: the names, a title, Also in */
 SHOTS["se-typed"] = { async at(dev) {
   const b = books.find(x => x.id === "guide-b0"); if (b) { b.quotes = ["<p>The lantern was still warm when she found it, and older than the lore about it.</p>"]; b.keywords = (b.keywords || []).concat("Lantern lore"); }
   S.filter = null; S.stages = []; S.pane = ""; S.door = "";
-  await goTab("search"); const i = need("#sq"); i.value = dev === "ph" ? "lore" : "lantern";   /* a phone's picture has room for a word no title has */ i.dispatchEvent(new Event("input", { bubbles: true }));
+  await goTab("search"); const i = need("#sq"); i.value = "the"; i.dispatchEvent(new Event("input", { bubbles: true }));
   await until(() => ALSO.done && $("[data-sralso]"), 6000); fabOff();
   $$('[data-sralso][aria-expanded="true"]').forEach(x => x.click()); await wait(200);
+  /* the first of the list only, so the picture has room for Also in */
+  $$("#sHits .row").slice(1).forEach(x => { x.style.display = "none"; }); $$("#sHits [data-freesrgo], #sHits .collhits").forEach(x => { x.style.display = "none"; });
   await place(i, 20);
-  const m = need("#main").getBoundingClientRect(), els = [i, $("#sNames"), $("#sAlso")].filter(Boolean), r = box(els, 0);
-  return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { names: $("#sNames"), also: $("[data-sralso]"), pane: $('[data-srpane="stage"]') } };
+  const m = need("#main").getBoundingClientRect(), els = [i, $("#sTop"), $("#sNames"), $("#sHits .heading"), $("#sHits .row"), $("#sAlso")].filter(Boolean), r = box(els, 0);
+  return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { top: $("#sTop"), names: $("#sNames"), count: $("#sHits .heading"), also: $("[data-sralso]"), pane: $('[data-srpane="stage"]') } };
 } };
 /* 🧰 Shelf care's import card */
 const impAt = async (dev, road, sels) => {
@@ -679,15 +718,32 @@ SHOTS["lib-country"] = { async at(dev) {
 } };
 
 /* Library: ⛶ Your bookcases */
-SHOTS["lib-cases"] = { async at(dev) {
-  quests = Object.assign({}, quests, { cases: [{ id: "gcase", name: "By the window", shelves: 3, at: 1 }] });
-  books.filter(b => bcPhysical(b)).slice(0, dev === "ph" ? 10 : 12).forEach((b, i) => { b.place = { c: "gcase", s: i % 2, o: i }; });
-  await goTab("library"); await wait(500);
-  openBookcases("guide-b3"); await wait(800);
-  const p = await until(() => { const x = $("#bcPanel"); return x && x.getClientRects().length && x; });
-  if (!p) throw new Error("the bookcases did not open");
+const caseSeed = dev => {
+  const W1 = ["Lantern", "Salt", "Harbour", "Ember", "Willow", "Quill", "Hollow", "Paper", "Glass", "Copper", "Tide", "Juniper"], W2 = ["Letters", "Garden", "Lights", "Winter", "Atlas", "Bell"], CO = ["#17324d", "#8d2f45", "#2f5d50", "#d9793a", "#f1e7cf", "#5b4b8a", "#23395b", "#e9b9c7"], CK = ["#f2c14e", "#f7d9c4", "#f1e7cf", "#23395b", "#a3322b", "#f3e06b", "#e0d2b0", "#5b2a4a"];
+  BQC = BQC || {};
+  for (let i = 0; i < 34; i++) { const b = Object.assign(blankBook("gcb" + i), { title: "The " + W1[i % 12] + " " + W2[(i * 5 + (i / 12 | 0)) % 6], author: "Mira Vantwell", pages: String(150 + (i * 137) % 420), status: "finished" }); books.unshift(b); BQC[b.id] = { v: b.coverV || 0, b: CO[(i * 3) % 8], k: CK[(i * 3) % 8], t: Date.now() }; }
+  quests = Object.assign({}, quests, { cases: [{ id: "gcase", name: "By the window", shelves: dev === "ph" ? 2 : 3, wood: "walnut", at: 1 }, { id: "gcase2", name: "The hall", shelves: 3, wood: "white", at: 1 }] });
+  const L = books.filter(b => bcPhysical(b)); const n1 = dev === "ph" ? 13 : 19; L.slice(0, 34).forEach((b, i) => { b.place = { c: i < n1 ? "gcase" : "gcase2", s: i % (i < n1 && dev === "ph" ? 2 : 3), o: i }; });
+  loanStart(L[4], "lent", "Mira"); return L;
+};
+SHOTS["lib-casenew"] = { async at(dev) {
+  quests = Object.assign({}, quests, { cases: [] }); await goTab("library"); await wait(400); openBookcases(); await wait(400);
+  const p = need("#bcPanel"); $("#bqName", p).value = "By the window"; bqDraft.name = "By the window"; $('[data-bqwood="walnut"]', p).click(); await wait(300);
   const r = p.getBoundingClientRect();
-  return { clip: box({ x: r.left, y: r.top, w: r.width, h: Math.min(r.height, innerHeight - r.top) }, 4), spots: { add: $("#bcAdd", p), shelf: $(".bcshelf", p), find: $("#bcFind", p) } };
+  return { clip: box({ x: r.left, y: r.top, w: r.width, h: Math.min(r.height, innerHeight - r.top) }, 4), spots: { foot: need("#bqFootSay", p), plate: need("#bqName", p) } };
+} };
+SHOTS["lib-cases"] = { async at(dev) {
+  caseSeed(dev); await goTab("library"); await wait(500);
+  openBookcases(); await wait(1200);
+  const p = need("#bcPanel"); if (dev === "ph") $$(".bcase", p).slice(1).forEach(x => { x.style.display = "none"; }); $$(".bcchip", p).slice(0, 2).forEach((x, i) => $$(".bcchip", p)[i].click()); await wait(300);
+  if (dev === "ph") $$(".bcase", p).slice(1).forEach(x => { x.style.display = "none"; });
+  const r = p.getBoundingClientRect();
+  return { clip: box({ x: r.left, y: r.top, w: r.width, h: Math.min(r.height, innerHeight - r.top) }, 4), spots: { tray: need(".bctray .bcchip.on", p), shelf: need(".bcshelf", p), cam: $$(".bqcam", p)[1], room: need("#bqRoomGo", p) } };
+} };
+SHOTS["lib-caseroom"] = { async at(dev) {
+  caseSeed(dev); await goTab("library"); await wait(400); fabOff(); bqRoomOpen(); await wait(1200);
+  const R = need("#bqRoom"); R.className = "bqroom day"; $$(".bcsp:not(.bqgap)", R)[2].click(); await wait(700);
+  return { clip: box({ x: 0, y: 0, w: innerWidth, h: innerHeight }, 0), spots: { out: need(".bcsp.out", R) } };
 } };
 
 /* A BOOK'S PAGE. guide-b0 is being read (pages, a mark, a series); guide-b5 is finished, a favourite */
@@ -828,22 +884,34 @@ SHOTS["book-view"] = { async at(dev) {
 } };
 
 /* ✎ Edit: the folds of a book's page being written */
+/* a book with half its card written, for the three pictures of ✎ Edit */
+const edCard = async () => {
+  Object.assign(at_("guide-b0"), { setIn: ["Norway"], from: "Nell", pubYear: "2019", format: "print", lang: "", isbn: "", summary: "A keeper, a harbour and a winter that will not end, told across three seasons.",
+    pros: ["The lamp scenes", "She never explains the tide"], cons: ["The uncle"], meh: [], quotes: [], notes: "" });
+  await bookAt("guide-b0"); need("#toEdit").click(); await wait(900); fabOff();
+  const h = $$("#edPage .edsechead").find(x => /Your words/.test(x.textContent)); if (h.getAttribute("aria-expanded") !== "true") { h.click(); await wait(400); }
+};
 SHOTS["book-edit"] = { async at(dev) {
-  const pg = await bookAt("guide-b0");
-  need("#toEdit").click(); await wait(900);
-  const heads = [...document.querySelectorAll("#edPage .edsechead")];
-  const h = re => heads.find(x => re.test(x.textContent));
-  const words = h(/Your words/), how = h(/How you read it/), itself = h(/The book itself/), filing = h(/Filing/);
-  /* the first fold, ✍ Your words, stands open on a new edit: shut it so the four heads stand together */
-  if (words && words.getAttribute("aria-expanded") === "true") { words.click(); await wait(400); }
-  const done = vis($("#toView")) || vis($("[data-tov]"));
-  const hs = [words, how, itself, filing].filter(Boolean);
-  fabOff();
-  await place(hs[0], dev === "ph" ? 60 : 40);
-  /* ✎ Edit drew the page again: measure the new one */
-  const m = need("#edPage").getBoundingClientRect(), r = box(hs, 0);
-  return { clip: box({ x: m.left, y: r.y, w: m.width, h: r.h }, dev === "ph" ? 6 : 14),
-    spots: { words, how, itself, filing } };
+  await edCard();
+  const card = need(".eiccard"), itself = need('#edPage .edsechead[aria-controls="edsec-book"]');
+  await place(card, dev === "ph" ? 120 : 60);
+  const line = $$(".eicl", card).find(x => /Set in/.test(x.textContent));
+  return { clip: box(card, dev === "ph" ? 6 : 14), spots: { itself, line, add: need(".eicadd button", card), gaps: need("[data-eicgaps]", card) } };
+} };
+SHOTS["book-edwords"] = { async at(dev) {
+  await edCard();
+  const sec = need('#edPage .edsechead[aria-controls="edsec-words"]'), l = need("#secLists");
+  await place(sec, dev === "ph" ? 120 : 60);
+  const m = need("#edPage").getBoundingClientRect(), r = box([sec, l], 0);
+  return { clip: box({ x: m.left, y: r.y, w: m.width, h: r.h }, dev === "ph" ? 6 : 14), spots: { words: sec, pt: need("#eicPt"), stamps: need(".eicst") } };
+} };
+SHOTS["book-gaps"] = { async at(dev) {
+  await edCard();
+  need("[data-eicgaps]").click(); await wait(400);
+  const d = need(".eicgap");
+  for (let k = 0; k < 8 && !/language/.test(need("#eicQ").textContent); k++) { need("[data-eicgo]", d).click(); await wait(120); }
+  const i = need("#fLang"); i.value = "English"; i.dispatchEvent(new Event("input", { bubbles: true })); await wait(400); i.blur();
+  return { clip: ownClip(d, dev), spots: { next: need("[data-eicgo]", d) } };
 } };
 
 /* 🎲 Challenges: its three rooms and the Reading room's bands */
@@ -2712,6 +2780,16 @@ SHOTS["ai-prompts"] = { async at(dev) {
   const els = [sw, need("#aiPrShelf .prhead"), need("#prLately"), $(".prline", st), $(".practs", st), ...rows.slice(0, dev === "ph" ? 1 : 3)];
   return libMain(dev, els, { show: need("[data-ktpr]", sw), find: need("#prFind"), line: need(".prlname", st), use: need("[data-prpin]", st), copy: need(".prcp", row), dots: need("[data-prdots]", row) });
 } };
+/* the prompts as index cards: one turned over, one not, and 🎲 */
+SHOTS["ai-cards"] = { async at(dev) {
+  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; promptUse = {}; PR.used.clear(); PR.ticks.clear(); PR.lopen.clear(); PR.turn.clear(); PR.top = ""; PR.deal = null;
+  const more = (id, title, text) => books.push(Object.assign(blankBook(id), { title, kind: "ai", model: "F5.2", fandoms: ["The Salt Court"], status: "finished", pages: "60", chapters: [{ id: id + "c", title: "Chapter 1", text: "The lamp was lit.", words: 900, at: "" }], prompts: [text, "Next: the weir in flood.", "Let the two of them argue first."].map((x, i) => ({ id: id + "p" + i, text: x, at: "" })), created: Date.now() - 9 * 864e5 }));
+  more("guide-pc1", "The Second Ferryman", "A ferry that crosses only when nobody is watching, and the clerk who has to keep its timetable."); more("guide-pc2", "Nine Lamps", "Every lamp on the harbour wall belongs to someone who has left. Tell it as letters.");
+  await aiPrOpen(); await wait(500); const g = aiPrGroups().find(x => x.stories.some(b => b.id === "guide-pc1")); PR.top = g.key; PR.turn.add("guide-pc1"); aiPrList(); await wait(700); fabOff();
+  const cards = $$("#prList .prcard"), t = need("#prs-guide-pc1"), f = need("#prs-guide-pc2"), hd = need("#aiPrShelf .prhead"); if (dev === "ph") cards.forEach(c => { if (c !== t && c !== f) c.style.display = "none"; });
+  await place(hd, dev === "ph" ? 60 : 60);
+  return libMain(dev, [hd, t, f], { card: need(".prcf", f), back: need(".prcb", t), deal: need("[data-prdeal]", hd) });
+} };
 /* a chat's list open: what is used folded, the next one framed, 📋 and ⋯ */
 SHOTS["ai-used"] = { async at(dev) {
   aiSeed(); await goTab("library"); await wait(300); groupBy = "none";
@@ -2745,14 +2823,16 @@ SHOTS["ai-plots"] = { async at(dev) {
 /* 🤖 the four tabs over the AI stories, Being written open, and the fandoms' circles under them */
 SHOTS["ai-top"] = { async at(dev) {
   aiSeed(); const day = n => new Date(Date.now() - n * 864e5).toISOString(), mk = (id, title, fd, n, ago, x) => books.push(Object.assign(blankBook(id), { title, kind: "ai", fandoms: [fd], status: "reading", pages: "90", chapters: Array.from({ length: n }, (_, i) => ({ id: id + i, title: "Chapter " + (i + 1), text: "The lamp was lit.", words: 900, at: day(ago + (n - 1 - i)) })), prompts: Array.from({ length: n }, (_, i) => ({ id: id + "p" + i, text: "Next: the weir in flood." })), created: Date.now() - (n + ago) * 864e5 }, x || {}));
-  mk("guide-at1", "The Weir Keeper's Second Winter", "The Salt Court", 14, 0); mk("guide-at2", "Nine Lanterns, One Boat", "Glasshouse Nine", 6, 1); mk("guide-at3", "A Cartographer of Small Rooms", "Starfall", 31, 3, { favorite: true });
+  mk("guide-at1", "The Weir Keeper's Second Winter", "The Salt Court", 14, 0, { readPos: { f: .7, c: .7, at: Date.now() - 2.5 * 864e5 } }); mk("guide-at2", "Nine Lanterns, One Boat", "Glasshouse Nine", 6, 1); mk("guide-at3", "A Cartographer of Small Rooms", "Starfall", 31, 3, { favorite: true });
   settings.aiTab = "now"; await goTab("library"); await wait(300); settings.kindGroup = Object.assign({}, settings.kindGroup || {}, { ai: "fandom" }); setKindTab("ai"); groupBy = "fandom"; settings.gavPicsBy = { fandom: true }; renderLibrary(); await wait(700); fabOff();
-  const t = need("#aiTop"), gv = need(".gavatars"), first = need(".aicard", t); await place(t, dev === "ph" ? 70 : 60); const g = k => need('[data-aitab="' + k + '"]', t);
-  return { clip: box([t, gv], dev === "ph" ? 8 : 14), spots: { now: g("now"), chat: need("[data-prside]", first), fav: g("fav"), hist: g("hist"), pin: g("pin"), circ: $$(".gavatar", gv)[0] } };
+  const t = need("#aiTop"), gv = need(".gavatars"), first = need(".aish", t); if (dev === "ph") $$(".aish", t).slice(2).forEach(x => { x.style.display = "none"; });
+  /* on a phone what stands between the desk and the round fandoms is left out, so both are in one picture */
+  if (dev === "ph") $$("#main *").forEach(x => { if (!x.contains(gv) && !t.contains(x) && !x.contains(t) && !gv.contains(x) && (t.compareDocumentPosition(x) & 4) && (gv.compareDocumentPosition(x) & 2)) x.style.display = "none"; }); await place(t, dev === "ph" ? 70 : 60); const g = k => need('[data-aitab="' + k + '"]', t);
+  return { clip: box([t, gv], dev === "ph" ? 8 : 14), spots: { now: g("now"), sheaf: need(".aislip", first), box: need(".aidth", t), chat: need("[data-prside]", first), fav: g("fav"), hist: g("hist"), pin: g("pin"), circ: $$(".gavatar", gv)[0] } };
 } };
 /* the 🤖 AI stories tab of the Library: the Show: row with ❝ Paste a quote at its end, over the stories */
 SHOTS["ai-aitab"] = { async at(dev) {
-  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; setKindTab("ai"); await wait(700); window.scrollTo(0, 0); await wait(200); fabOff();
+  aiSeed(); AIT.plus = true; settings.aiTab = ""; await goTab("library"); await wait(300); groupBy = "none"; setKindTab("ai"); await wait(700); window.scrollTo(0, 0); await wait(200); fabOff();
   const sw = need(".aisw"), tab = need('.kindtabs [data-kt="ai"]'), rows = $$("#main .row").filter(r => r.getClientRects().length).slice(0, dev === "ph" ? 1 : 2);
   return libMain(dev, [tab, sw, ...rows], { tab, show: need("[data-ktpr]", sw), stories: need('.aisw [data-kt="ai"]:not([data-ktpr])'), paste: need("[data-aiqpaste]", sw), writeups: $("[data-wuopen]", sw), row: rows[0] });
 } };
@@ -3054,19 +3134,29 @@ SHOTS["fic-when"] = { async at(dev) {
   return { clip: box([w], 10), spots: { when: $('[data-ficwh="today"]', w), open: $("[data-ficwgo]", w) } };
 } };
 SHOTS["lib-fics"] = { async at(dev) {
-  ficSeed(); await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "none"; renderLibrary(); await wait(800); window.scrollTo(0, 0); fabOff();
+  ficSeed(); settings.ficBasket = true; settings.goodOldDone = true; await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "none"; renderLibrary(); await wait(800); window.scrollTo(0, 0); fabOff();
+  if (dev === "ph") $$("#ficBasket .goodbar, #ficBasket .hrow2:has([data-ficdrive]), #ficBasket .libline").forEach(x => { x.style.display = "none"; });
   const tab = need('.kindtabs [data-kt="fanfic"]'), deck = $("[data-fdkopen]"), rows = $$(".row").filter(r => $(".ficans", r)).slice(0, dev === "ph" ? 1 : 2), a = need(".ficans", rows[0]);
   const els = [tab, deck, ...(dev === "ph" ? [$(".rtitle", rows[0]), a, $(".ficline", rows[0])] : rows)];
   return libMain(dev, els, { tab, deck, heart: a });
 } };
 /* 👍 Good: the two pills, the button for many, and a fic marked */
 SHOTS["lib-good"] = { async at(dev) {
-  ficSeed(); delete settings.goodOldDone; const fics = books.filter(b => kindOf(b) === "fanfic"); fics.forEach((b, i) => { b.created = GOOD_FROM - 864e5 * (i + 1); });
+  ficSeed(); delete settings.goodOldDone; settings.ficBasket = true; const fics = books.filter(b => kindOf(b) === "fanfic"); fics.forEach((b, i) => { b.created = GOOD_FROM - 864e5 * (i + 1); });
   await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "none"; statusFilter = "all"; renderLibrary(); await wait(400);
   const first = books.find(b => b.id === need(".row").dataset.open); first.good = "2026-12-19"; renderLibrary(); await wait(600); window.scrollTo(0, 0); fabOff();
   const bar = need(".goodbar"), rows = $$(".row").filter(r => $(".ficab.gd", r)).slice(0, dev === "ph" ? 1 : 2), t = need(".ficab.gd", rows[0]);
   await place(bar, dev === "ph" ? 20 : 30);
   return { clip: box(dev === "ph" ? [bar, $(".rtitle", rows[0]), t] : [bar, ...rows], dev === "ph" ? 6 : 14), spots: { thumb: t, good: need('[data-goodsf="good"]'), not: need('[data-goodsf="nogood"]'), all: need("[data-goodall]") } };
+} };
+/* the Fics tab as it opens: a pile a fandom, a ribbon where one is being read, and the basket */
+SHOTS["lib-ficpiles"] = { async at(dev) {
+  ficSeed(); settings.ficBasket = false; settings.goodOldDone = true; settings.pileBy = { "fic|fandom": true };
+  [["The Bell Under the Ice", "lanternmoth", "Tidewater", 9], ["Low Water", "paperferry", "Tidewater", 11], ["Six Letters Unsent", "quietharbour", "The Salt Court", 13], ["The Long Watch", "orrery_of_salt", "Glasshouse Nine", 15]].forEach(([title, author, f, d], i) =>
+    books.push(Object.assign(blankBook("guide-fp" + i), { title, author, kind: "fanfic", status: i ? "want" : "reading", fandoms: [f], pages: 120 + i * 20, progress: i ? 0 : 48, readings: i ? [] : [{ id: "gfp", start: dayBackOf(3), end: "", open: true }], created: Date.now() - d * 864e5, modified: Date.now() - d * 864e5 })));
+  await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "fandom"; renderLibrary(); await wait(900); window.scrollTo(0, 0); fabOff();
+  const bar = need(".ficbar"), piles = $$("#main [data-pile]"), rib = need(".pilerib");
+  return libMain(dev, [need('.kindtabs [data-kt="fanfic"]'), bar, ...piles.slice(0, dev === "ph" ? 2 : 3)], { pile: piles[1], rib, long: need('[data-pileway="0"]', bar), bask: need("[data-ficbask]", bar) });
 } };
 SHOTS["lib-deck"] = { async at(dev) {
   ficSeed(); await goTab("library"); await wait(300); setKindTab("fanfic"); await wait(500); fabOff();
@@ -3375,7 +3465,8 @@ const fdBoxSeed = () => {
 const fdBoxOpen = async (dev) => {
   await bookAt("guide-f1"); need("#toEdit").click(); await wait(900); fabOff();
   const w = need("#ffWrap"), body = w.closest(".edsecbody"); if (body && body.hidden) { body.previousElementSibling.click(); await wait(400); }   /* the section it stands in may be folded */
-  const bx = need(".ffbox", w); await place(bx, dev === "ph" ? 90 : 60); return { w, bx };
+  eicShow(w); await wait(200);   /* and its line on the card is shut */
+  const bx = need(".ffbox", w); await place(bx, dev === "ph" ? 150 : 60); return { w, bx };
 };
 SHOTS["book-fdbox"] = { async at(dev) {
   fdBoxSeed(); signedIn();
@@ -3383,7 +3474,7 @@ SHOTS["book-fdbox"] = { async at(dev) {
   const { w, bx } = await fdBoxOpen(dev);
   const inp = need("#fdIn", w); inp.value = "Star"; inp.dispatchEvent(new Event("input")); await wait(250);
   const sug = need("#fdSug [data-fdsug]", w), cast = need("[data-ch]", w);
-  return { clip: box(bx, dev === "ph" ? 8 : 14, dev === "ph" ? { top: 48 } : { left: 236 }), spots: { in: inp, sug, cast, more: need("[data-fdcopen]", w), tidy: need("#fdTidy", w) } };
+  return { clip: box(bx, dev === "ph" ? 8 : 14), spots: { in: inp, sug, cast, more: need("[data-fdcopen]", w), tidy: need("#fdTidy", w) } };
 } };
 SHOTS["book-fdtidy"] = { async at(dev) {
   fdBoxSeed(); const { w } = await fdBoxOpen(dev);
@@ -4115,7 +4206,7 @@ SHOTS["set-fold"] = { async at(dev) {
 
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "ai-top": {"ph": 1100}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
