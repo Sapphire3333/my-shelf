@@ -52,6 +52,10 @@ def shoot(c, base, shots_js, name, dev):
     c.navigate(base + "index.html?db=smoke&shot=" + name + "-" + dev + "-" + str(int(time.time() * 1000)))
     c.js("new Promise(r=>setTimeout(r,700))")
     c.js(shots_js + ";1")
+    # a scene longer than the screen says how tall a window it wants: SHOTS[x].tall = {ph: 1150}
+    tall = c.js(f"((__guideShots[{json.dumps(name)}]||{{}}).tall||{{}})[{json.dumps(dev)}]||0")
+    if tall:
+        c.call("Emulation.setDeviceMetricsOverride", **dict(DEVICES[dev], height=tall))
     c.js(f"__guideSeed({json.dumps(dev)}).then(()=>{{if(typeof render==='function')render();return new Promise(r=>setTimeout(r,500));}})")
     got = c.js(f"__guideShot({json.dumps(name)},{json.dumps(dev)})")
     clip = got["clip"]
