@@ -90,6 +90,20 @@ self.addEventListener("install", e => {
    The road taken goes along as Server-Timing, the one thing about its own
    file a page can read: Opening the app, in Settings, says it. */
 const ROAD_WAIT = 2500;
+/* ---- THE SAVED COPY OPENS, AND THE SERVER IS ASKED AFTERWARDS ----
+   With a saved copy beside it the page still waited for the server's word on
+   it, 2.5 s at the longest. On a phone every other opening ran that clock out
+   and then opened the saved copy anyway, three seconds late. So the files a
+   build is made of (SHELL) are answered from this build's own cache, all of
+   them, and nothing is asked on the way. What is newer is found by the page:
+   it reads the server's stamp past every cache (A NEWER BUILD, in index.html),
+   has the new worker put its whole build away, and offers it; the next opening
+   is that build in any case. Not a file on its own late in the background, as
+   before: a new page put into the old build's cache stood there beside the old
+   stamp. On this computer's own server the files change without a stamp, so
+   there the race still runs. */
+const OWN_SERVER = /^(localhost|127\.|\[::1\])/.test(new URL(self.location.href).hostname);
+const inShell = path => SHELL.some(f => path === new URL(f, self.location.href).pathname) || path === new URL("./", self.location.href).pathname;
 const etagOf = r => String((r && r.headers.get("etag")) || "").replace(/^W\//, "");
 function fileRoad(res, road, t0) {
   const h = new Headers();
@@ -436,6 +450,14 @@ self.addEventListener("fetch", e => {
     }
     /* not into a cache a newer worker has already thrown away */
     const keep = copy => caches.has(CACHE).then(y => y && caches.open(CACHE).then(c => c.put(key, copy)));
+    if (!OWN_SERVER && inShell(url.pathname)) {
+      const own = await caches.match(key, { cacheName: CACHE });
+      /* the stamp only beside its own page: a page that had to come off the network brings a newer one */
+      if (own && (shell || !/\/version\.js$/.test(url.pathname) || await caches.match("./index.html", { cacheName: CACHE }))) {
+        if (shell) shellFromCacheAt = Date.now();
+        return fileRoad(own, "kept", Date.now());
+      }
+    }
     const cached = await caches.match(key);
     // The page is the fallback for a PAGE only. Handed back for any file, it
     // arrived as the body of config.js or version.js — HTML read as a script —
