@@ -1067,13 +1067,12 @@ SHOTS["ch-games"] = { async at(dev) {
   { const ks = chTiles().map(t => t.k); quests.gplay = { ym: questToday().slice(0, 7), d: { guide: { [ks[0]]: 5, [ks[7]]: 3, [ks[12]]: 2 } } }; }
   chRoomSet("games"); chGameSet(""); await goTab("challenges"); window.scrollTo(0, 0); await wait(900); fabOff();
   gDoorFor(need(".gfam")); await wait(500);
-  const fam = () => $$(".gfam").filter(e => e.getClientRects().length), pick = fam().find(e => e.dataset.gfam === "Which book?") || fam()[1];
-  pick.click(); await wait(700);
+  const fam = $$(".gfam").filter(e => e.getClientRects().length);
   const row = need(".gfams"), tiles = $$(".gtile[data-chgame]").filter(e => e.getClientRects().length && !row.contains(e));
   await place(row, dev === "ph" ? 20 : 30);
-  const m = need("#main").getBoundingClientRect(), r = box([row, ...tiles.slice(0, dev === "ph" ? 4 : 8)], 0);
+  const m = need("#main").getBoundingClientRect(), r = box([row, ...tiles.slice(0, dev === "ph" ? 6 : 12)], 0);
   return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, innerHeight - r.y - 4) }, dev === "ph" ? 6 : 14),
-    spots: { family: fam().find(e => e.classList.contains("on")), yours: fam()[0], tile: tiles[0] } };
+    spots: { family: fam.find(e => e.dataset.gfam === "Words"), yours: fam[0], tile: tiles[0] } };
 } };
 
 /* a game opened: 🙈 hides it, ‹ All games goes back */
