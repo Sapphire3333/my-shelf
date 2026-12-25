@@ -468,7 +468,7 @@ SHOTS["today-series"] = { async at(dev) {
   todayTabSet("series"); await wait(700);
   const sec = need("#secSeries");
   await place(sec);
-  const coll = $("#secContinue .rnrow", sec), next = $("#secNextLine", sec), start = $("#secNextLine [data-setst]", sec);
+  const coll = $("#secContinue .serrow", sec), next = $("#secNextLine", sec), start = $("#secContinue [data-serstart]", sec);
   const r = sec.getBoundingClientRect();
   const clip = box({ x: r.left, y: r.top, w: r.width, h: Math.min(r.height, dev === "ph" ? innerHeight - r.top - 4 : 760) }, dev === "ph" ? 6 : 14);
   return { clip, spots: { coll, next: next && ($(".rtitle", next) || next), start, nxlook: $("[data-nxopen]", sec) } };
@@ -480,7 +480,7 @@ SHOTS["today-nxlook"] = { async at(dev) {
   await goTab("overview"); await wait(700);
   todayTabSet("series"); await wait(700);
   const sec = need("#secSeries"), nx = need("[data-nxopen]", sec), row = nx.parentElement;
-  const start = $("#secNextLine [data-setst]", sec), from = (start && start.parentElement) || row;
+  const start = null, from = $("#secNextLine", sec) || row;
   await place(from, dev === "ph" ? 30 : 40);
   const r = sec.getBoundingClientRect(), a = from.getBoundingClientRect(), b = row.getBoundingClientRect();
   return { clip: box({ x: r.left, y: a.top, w: r.width, h: b.bottom - a.top }, dev === "ph" ? 6 : 14), spots: { nxlook: nx } };
