@@ -2726,6 +2726,16 @@ SHOTS["ai-prompts"] = { async at(dev) {
   const els = [sw, need("#aiPrShelf .prhead"), need("#prLately"), $(".prline", st), $(".practs", st), ...rows.slice(0, dev === "ph" ? 1 : 3)];
   return libMain(dev, els, { show: need("[data-ktpr]", sw), find: need("#prFind"), line: need(".prlname", st), use: need("[data-prpin]", st), copy: need(".prcp", row), dots: need("[data-prdots]", row) });
 } };
+/* the prompts as index cards: one turned over, one not, and 🎲 */
+SHOTS["ai-cards"] = { async at(dev) {
+  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; promptUse = {}; PR.used.clear(); PR.ticks.clear(); PR.lopen.clear(); PR.turn.clear(); PR.top = ""; PR.deal = null;
+  const more = (id, title, text) => books.push(Object.assign(blankBook(id), { title, kind: "ai", model: "F5.2", fandoms: ["The Salt Court"], status: "finished", pages: "60", chapters: [{ id: id + "c", title: "Chapter 1", text: "The lamp was lit.", words: 900, at: "" }], prompts: [text, "Next: the weir in flood.", "Let the two of them argue first."].map((x, i) => ({ id: id + "p" + i, text: x, at: "" })), created: Date.now() - 9 * 864e5 }));
+  more("guide-pc1", "The Second Ferryman", "A ferry that crosses only when nobody is watching, and the clerk who has to keep its timetable."); more("guide-pc2", "Nine Lamps", "Every lamp on the harbour wall belongs to someone who has left. Tell it as letters.");
+  await aiPrOpen(); await wait(500); const g = aiPrGroups().find(x => x.stories.some(b => b.id === "guide-pc1")); PR.top = g.key; PR.turn.add("guide-pc1"); aiPrList(); await wait(700); fabOff();
+  const cards = $$("#prList .prcard"), t = need("#prs-guide-pc1"), f = need("#prs-guide-pc2"), hd = need("#aiPrShelf .prhead"); if (dev === "ph") cards.forEach(c => { if (c !== t && c !== f) c.style.display = "none"; });
+  await place(hd, dev === "ph" ? 60 : 60);
+  return libMain(dev, [hd, t, f], { card: need(".prcf", f), back: need(".prcb", t), deal: need("[data-prdeal]", hd) });
+} };
 /* a chat's list open: what is used folded, the next one framed, 📋 and ⋯ */
 SHOTS["ai-used"] = { async at(dev) {
   aiSeed(); await goTab("library"); await wait(300); groupBy = "none";
@@ -2759,14 +2769,16 @@ SHOTS["ai-plots"] = { async at(dev) {
 /* 🤖 the four tabs over the AI stories, Being written open, and the fandoms' circles under them */
 SHOTS["ai-top"] = { async at(dev) {
   aiSeed(); const day = n => new Date(Date.now() - n * 864e5).toISOString(), mk = (id, title, fd, n, ago, x) => books.push(Object.assign(blankBook(id), { title, kind: "ai", fandoms: [fd], status: "reading", pages: "90", chapters: Array.from({ length: n }, (_, i) => ({ id: id + i, title: "Chapter " + (i + 1), text: "The lamp was lit.", words: 900, at: day(ago + (n - 1 - i)) })), prompts: Array.from({ length: n }, (_, i) => ({ id: id + "p" + i, text: "Next: the weir in flood." })), created: Date.now() - (n + ago) * 864e5 }, x || {}));
-  mk("guide-at1", "The Weir Keeper's Second Winter", "The Salt Court", 14, 0); mk("guide-at2", "Nine Lanterns, One Boat", "Glasshouse Nine", 6, 1); mk("guide-at3", "A Cartographer of Small Rooms", "Starfall", 31, 3, { favorite: true });
+  mk("guide-at1", "The Weir Keeper's Second Winter", "The Salt Court", 14, 0, { readPos: { f: .7, c: .7, at: Date.now() - 2.5 * 864e5 } }); mk("guide-at2", "Nine Lanterns, One Boat", "Glasshouse Nine", 6, 1); mk("guide-at3", "A Cartographer of Small Rooms", "Starfall", 31, 3, { favorite: true });
   settings.aiTab = "now"; await goTab("library"); await wait(300); settings.kindGroup = Object.assign({}, settings.kindGroup || {}, { ai: "fandom" }); setKindTab("ai"); groupBy = "fandom"; settings.gavPicsBy = { fandom: true }; renderLibrary(); await wait(700); fabOff();
-  const t = need("#aiTop"), gv = need(".gavatars"), first = need(".aicard", t); await place(t, dev === "ph" ? 70 : 60); const g = k => need('[data-aitab="' + k + '"]', t);
-  return { clip: box([t, gv], dev === "ph" ? 8 : 14), spots: { now: g("now"), chat: need("[data-prside]", first), fav: g("fav"), hist: g("hist"), pin: g("pin"), circ: $$(".gavatar", gv)[0] } };
+  const t = need("#aiTop"), gv = need(".gavatars"), first = need(".aish", t); if (dev === "ph") $$(".aish", t).slice(2).forEach(x => { x.style.display = "none"; });
+  /* on a phone what stands between the desk and the round fandoms is left out, so both are in one picture */
+  if (dev === "ph") $$("#main *").forEach(x => { if (!x.contains(gv) && !t.contains(x) && !x.contains(t) && !gv.contains(x) && (t.compareDocumentPosition(x) & 4) && (gv.compareDocumentPosition(x) & 2)) x.style.display = "none"; }); await place(t, dev === "ph" ? 70 : 60); const g = k => need('[data-aitab="' + k + '"]', t);
+  return { clip: box([t, gv], dev === "ph" ? 8 : 14), spots: { now: g("now"), sheaf: need(".aislip", first), box: need(".aidth", t), chat: need("[data-prside]", first), fav: g("fav"), hist: g("hist"), pin: g("pin"), circ: $$(".gavatar", gv)[0] } };
 } };
 /* the 🤖 AI stories tab of the Library: the Show: row with ❝ Paste a quote at its end, over the stories */
 SHOTS["ai-aitab"] = { async at(dev) {
-  aiSeed(); await goTab("library"); await wait(300); groupBy = "none"; setKindTab("ai"); await wait(700); window.scrollTo(0, 0); await wait(200); fabOff();
+  aiSeed(); AIT.plus = true; settings.aiTab = ""; await goTab("library"); await wait(300); groupBy = "none"; setKindTab("ai"); await wait(700); window.scrollTo(0, 0); await wait(200); fabOff();
   const sw = need(".aisw"), tab = need('.kindtabs [data-kt="ai"]'), rows = $$("#main .row").filter(r => r.getClientRects().length).slice(0, dev === "ph" ? 1 : 2);
   return libMain(dev, [tab, sw, ...rows], { tab, show: need("[data-ktpr]", sw), stories: need('.aisw [data-kt="ai"]:not([data-ktpr])'), paste: need("[data-aiqpaste]", sw), writeups: $("[data-wuopen]", sw), row: rows[0] });
 } };
