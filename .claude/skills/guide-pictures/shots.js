@@ -190,23 +190,35 @@ const careAt = async () => {
 const careShow = async el => { if (el) { careShowFor(el); const c = CARE_CARDS.find(x => x[0] === (el.closest("[data-cc]") || { dataset: {} }).dataset.cc); if (c) careTabSet(c[1]); await wait(250); } return el; };
 /* 🔍 Search with the box empty: the nine doors, Tags open and narrowed */
 SHOTS["se-doors"] = { async at(dev) {
-  S.q = ""; S.filter = null; S.stages = []; S.pane = ""; S.door = "gen"; S.doorQ = "";
-  await goTab("search"); await wait(500); fabOff();
-  const doors = need(".srdoors"), bx = need("#srDoorBox");
+  S.q = ""; S.filter = null; S.stages = []; S.pane = ""; S.door = ""; S.doorQ = "";
+  localStorage.setItem("shelfSearched", JSON.stringify(["lantern", "salt road", "found family"]));
+  srchReadyToday = () => [["Under 150 pages, still waiting", 4], ["Fantasy I own and never opened", 7], ["Unfinished since summer", 2]].map(([l, n]) => ({ l, n, v: { k: "eve" } }));
+  await goTab("search"); await until(() => $("[data-srready]"), 5000); await wait(500); fabOff();
   await place(need("#sq"), 20);
-  const m = need("#main").getBoundingClientRect(), r = box([need("#sq"), doors, bx], 0);
-  return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { door: $('[data-srdoor="gen"]'), narrow: $("#srDoorQ"), pane: $('[data-srpane="stage"]') } };
+  const m = need("#main").getBoundingClientRect(), r = box([need("#sq"), need(".srdoors"), need("#sReady")], 0);
+  return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { late: $(".srword"), door: $('[data-srdoor="gen"]'), ready: $("[data-srready]"), pane: $('[data-srpane="stage"]') } };
+} };
+/* the Authors' door: the most read as fans, the rest by letter; the seed has few names, so invented ones are added */
+SHOTS["se-authors"] = { async at(dev) {
+  const F = ["Ada", "Bo", "Cy", "Di", "Eli"], L = "Alder Brook Cask Dunne Eame Fenn Garrow Holt Ivers Juno Kestle Lomax Marr Noon Orme Pike Quill Rook Sallow Tarn Ulm Vane Wick Yarrow Zell".split(" ");
+  for (let i = 0; i < 75; i++) books.push(Object.assign(blankBook("guide-au" + i), { title: "A Book " + i, author: F[(i + Math.floor(i / 25)) % 5] + " " + L[i % 25], status: "want" }));
+  S.q = ""; S.filter = null; S.stages = []; S.pane = ""; S.door = "au"; S.doorQ = "";
+  await goTab("search"); await until(() => $(".srabc"), 5000); await wait(600); fabOff();
+  /* one row of fans, so the letters are in the picture on a phone too */
+  $$(".srfan").slice(dev === "ph" ? 3 : 6).forEach(x => { x.hidden = true; x.style.display = "none"; }); need(".srabclist").style.height = dev === "ph" ? "330px" : "300px";
+  const bx = need("#srDoorBox"); await place(bx, 20); await wait(200);
+  return { clip: gameBox([bx], dev, { top: 3 }), spots: { narrow: $("#srDoorQ"), fan: $(".srfan"), letter: $('[data-srabc="G"]') } };
 } };
 /* 🧭 Search by meaning: three near books under a search no title answers, each with the line that matched (the rows are set by hand: no model is fetched for a picture) */
 SHOTS["se-meaning"] = { async at(dev) {
-  aiSeed(); settings.meanOn = true; delete settings.meanOff; MEAN.ex = async () => ({ data: new Float32Array(MEAN_D), dims: [1, MEAN_D] }); MEAN.got = true; meanGo = async () => {};
+  aiSeed(); settings.meanOn = true; settings.meanOpen = true; delete settings.meanOff; MEAN.ex = async () => ({ data: new Float32Array(MEAN_D), dims: [1, MEAN_D] }); MEAN.got = true; meanGo = async () => {};
   S.filter = null; S.stages = []; S.pane = ""; S.door = "";
   await goTab("search"); const i = need("#sq"); i.value = "who keeps the light"; i.dispatchEvent(new Event("input", { bubbles: true }));
   const box2 = await until(() => $("#sMean"), 6000); fabOff(); await wait(400);
   const pick = (id, src, snip) => ({ b: books.find(x => x.id === id), s: .4, src, snip });
   MEAN.rows = [pick("guide-as0", "ch3", "Ilse trimmed the wick and set the lamp back in its iron cradle, and counted the boats again from the wall."), pick("guide-b0", "blurb", "A keeper counts the boats in each night, until one night there is a boat too many."), pick("guide-b2", "quote", "The lantern was still warm when she found it.")].filter(r => r.b);
-  box2.innerHTML = meanHtml(); wireOpen(box2, false); hydrateCovers(box2); await wait(500); await place(box2, 20);
-  return { clip: gameBox([box2], dev, { top: 3 }), spots: { box: need(".lbl", box2), row: need(".row", box2), why: need(".meansnip", box2) } };
+  meanPaint(); await wait(500); await place(box2, 20);
+  return { clip: gameBox([box2], dev, { top: 3 }), spots: { box: need("[data-meanfold]", box2), row: need(".row", box2), why: need(".meansnip", box2) } };
 } };
 /* 🕸 The web of quotes: one quote in the middle, two linked with it */
 SHOTS["qt-web"] = { async at(dev) {
@@ -221,12 +233,14 @@ SHOTS["qt-web"] = { async at(dev) {
 SHOTS["se-typed"] = { async at(dev) {
   const b = books.find(x => x.id === "guide-b0"); if (b) { b.quotes = ["<p>The lantern was still warm when she found it, and older than the lore about it.</p>"]; b.keywords = (b.keywords || []).concat("Lantern lore"); }
   S.filter = null; S.stages = []; S.pane = ""; S.door = "";
-  await goTab("search"); const i = need("#sq"); i.value = dev === "ph" ? "lore" : "lantern";   /* a phone's picture has room for a word no title has */ i.dispatchEvent(new Event("input", { bubbles: true }));
+  await goTab("search"); const i = need("#sq"); i.value = "the"; i.dispatchEvent(new Event("input", { bubbles: true }));
   await until(() => ALSO.done && $("[data-sralso]"), 6000); fabOff();
   $$('[data-sralso][aria-expanded="true"]').forEach(x => x.click()); await wait(200);
+  /* the first of the list only, so the picture has room for Also in */
+  $$("#sHits .row").slice(1).forEach(x => { x.style.display = "none"; }); $$("#sHits [data-freesrgo], #sHits .collhits").forEach(x => { x.style.display = "none"; });
   await place(i, 20);
-  const m = need("#main").getBoundingClientRect(), els = [i, $("#sNames"), $("#sAlso")].filter(Boolean), r = box(els, 0);
-  return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { names: $("#sNames"), also: $("[data-sralso]"), pane: $('[data-srpane="stage"]') } };
+  const m = need("#main").getBoundingClientRect(), els = [i, $("#sTop"), $("#sNames"), $("#sHits .heading"), $("#sHits .row"), $("#sAlso")].filter(Boolean), r = box(els, 0);
+  return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, stuckFoot() - r.y) }, dev === "ph" ? 6 : 14), spots: { top: $("#sTop"), names: $("#sNames"), count: $("#sHits .heading"), also: $("[data-sralso]"), pane: $('[data-srpane="stage"]') } };
 } };
 /* 🧰 Shelf care's import card */
 const impAt = async (dev, road, sels) => {
@@ -4115,7 +4129,7 @@ SHOTS["set-fold"] = { async at(dev) {
 
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "ai-top": {"ph": 1100}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "ai-top": {"ph": 1100}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
