@@ -884,22 +884,34 @@ SHOTS["book-view"] = { async at(dev) {
 } };
 
 /* ✎ Edit: the folds of a book's page being written */
+/* a book with half its card written, for the three pictures of ✎ Edit */
+const edCard = async () => {
+  Object.assign(at_("guide-b0"), { setIn: ["Norway"], from: "Nell", pubYear: "2019", format: "print", lang: "", isbn: "", summary: "A keeper, a harbour and a winter that will not end, told across three seasons.",
+    pros: ["The lamp scenes", "She never explains the tide"], cons: ["The uncle"], meh: [], quotes: [], notes: "" });
+  await bookAt("guide-b0"); need("#toEdit").click(); await wait(900); fabOff();
+  const h = $$("#edPage .edsechead").find(x => /Your words/.test(x.textContent)); if (h.getAttribute("aria-expanded") !== "true") { h.click(); await wait(400); }
+};
 SHOTS["book-edit"] = { async at(dev) {
-  const pg = await bookAt("guide-b0");
-  need("#toEdit").click(); await wait(900);
-  const heads = [...document.querySelectorAll("#edPage .edsechead")];
-  const h = re => heads.find(x => re.test(x.textContent));
-  const words = h(/Your words/), how = h(/How you read it/), itself = h(/The book itself/), filing = h(/Filing/);
-  /* the first fold, ✍ Your words, stands open on a new edit: shut it so the four heads stand together */
-  if (words && words.getAttribute("aria-expanded") === "true") { words.click(); await wait(400); }
-  const done = vis($("#toView")) || vis($("[data-tov]"));
-  const hs = [words, how, itself, filing].filter(Boolean);
-  fabOff();
-  await place(hs[0], dev === "ph" ? 60 : 40);
-  /* ✎ Edit drew the page again: measure the new one */
-  const m = need("#edPage").getBoundingClientRect(), r = box(hs, 0);
-  return { clip: box({ x: m.left, y: r.y, w: m.width, h: r.h }, dev === "ph" ? 6 : 14),
-    spots: { words, how, itself, filing } };
+  await edCard();
+  const card = need(".eiccard"), itself = need('#edPage .edsechead[aria-controls="edsec-book"]');
+  await place(card, dev === "ph" ? 120 : 60);
+  const line = $$(".eicl", card).find(x => /Set in/.test(x.textContent));
+  return { clip: box(card, dev === "ph" ? 6 : 14), spots: { itself, line, add: need(".eicadd button", card), gaps: need("[data-eicgaps]", card) } };
+} };
+SHOTS["book-edwords"] = { async at(dev) {
+  await edCard();
+  const sec = need('#edPage .edsechead[aria-controls="edsec-words"]'), l = need("#secLists");
+  await place(sec, dev === "ph" ? 120 : 60);
+  const m = need("#edPage").getBoundingClientRect(), r = box([sec, l], 0);
+  return { clip: box({ x: m.left, y: r.y, w: m.width, h: r.h }, dev === "ph" ? 6 : 14), spots: { words: sec, pt: need("#eicPt"), stamps: need(".eicst") } };
+} };
+SHOTS["book-gaps"] = { async at(dev) {
+  await edCard();
+  need("[data-eicgaps]").click(); await wait(400);
+  const d = need(".eicgap");
+  for (let k = 0; k < 8 && !/language/.test(need("#eicQ").textContent); k++) { need("[data-eicgo]", d).click(); await wait(120); }
+  const i = need("#fLang"); i.value = "English"; i.dispatchEvent(new Event("input", { bubbles: true })); await wait(400); i.blur();
+  return { clip: ownClip(d, dev), spots: { next: need("[data-eicgo]", d) } };
 } };
 
 /* 🎲 Challenges: its three rooms and the Reading room's bands */
@@ -3453,7 +3465,8 @@ const fdBoxSeed = () => {
 const fdBoxOpen = async (dev) => {
   await bookAt("guide-f1"); need("#toEdit").click(); await wait(900); fabOff();
   const w = need("#ffWrap"), body = w.closest(".edsecbody"); if (body && body.hidden) { body.previousElementSibling.click(); await wait(400); }   /* the section it stands in may be folded */
-  const bx = need(".ffbox", w); await place(bx, dev === "ph" ? 90 : 60); return { w, bx };
+  eicShow(w); await wait(200);   /* and its line on the card is shut */
+  const bx = need(".ffbox", w); await place(bx, dev === "ph" ? 150 : 60); return { w, bx };
 };
 SHOTS["book-fdbox"] = { async at(dev) {
   fdBoxSeed(); signedIn();
@@ -3461,7 +3474,7 @@ SHOTS["book-fdbox"] = { async at(dev) {
   const { w, bx } = await fdBoxOpen(dev);
   const inp = need("#fdIn", w); inp.value = "Star"; inp.dispatchEvent(new Event("input")); await wait(250);
   const sug = need("#fdSug [data-fdsug]", w), cast = need("[data-ch]", w);
-  return { clip: box(bx, dev === "ph" ? 8 : 14, dev === "ph" ? { top: 48 } : { left: 236 }), spots: { in: inp, sug, cast, more: need("[data-fdcopen]", w), tidy: need("#fdTidy", w) } };
+  return { clip: box(bx, dev === "ph" ? 8 : 14), spots: { in: inp, sug, cast, more: need("[data-fdcopen]", w), tidy: need("#fdTidy", w) } };
 } };
 SHOTS["book-fdtidy"] = { async at(dev) {
   fdBoxSeed(); const { w } = await fdBoxOpen(dev);
@@ -4193,7 +4206,7 @@ SHOTS["set-fold"] = { async at(dev) {
 
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
