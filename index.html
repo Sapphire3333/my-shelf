@@ -28076,6 +28076,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-25.27",go:["el:challenges:.qrainbow"],noguide:"the card says what the number is",lines:["<b>🌈 The number on a colour is as long as its list.</b> In 🎲 Challenges → 📖 Reading → The rainbow, Purple could say 1 and open a whole list. The number left out books kept inside a collection, and the list mixed in the ones you have finished. The number counts every waiting book now, the list opens on those, and the finished ones stand behind <b>And … to read again</b> at its foot."]},
   {v:"2026-12-25.26",nogo:1,noguide:"a line in the diary that is copied for Claude",lines:["<b>⏱ A press is timed by its own answer.</b> While the shelf was sending to your cloud, the diary counted those changes as the page still answering, and wrote 4 seconds for presses that had been answered long before. They are left out now, and a slow press says when the page first showed something."]},
   {v:"2026-12-25.25",go:["el:challenges:.qmwork"],noguide:"the card says it in words under the picture",lines:["<b>📆 The month's climb has its real days.</b> It drew one straight line for everything counted before the app began to note the days. The steps come from the work itself now: the day each quote was kept, the day a book was finished. Whatever has no day is a dashed line, and the card says how many."]},
   {v:"2026-12-25.24",go:["el:challenges:.qmwork"],noguide:"the card says it in words under the picture",lines:["<b>📆 The month's work is a climb.</b> In 🎲 Challenges → 📖 Reading → This month. The calendar with only numbers in it is gone. Steps show what you did and when, a dotted line is an even pace to the goal, and between them it says how far ahead or behind you are.","<b>The books it came from</b> stand under it, the ones that gave most first, each with its number. Press one to open it."]},
@@ -109050,7 +109051,9 @@ function rainbowPay(s){
 let rbWaitMemo=null;
 function rbWaits(){
   if(rbWaitMemo&&rbWaitMemo.n===books.length&&Date.now()-rbWaitMemo.at<60000)return rbWaitMemo.m;
-  const m={};books.forEach(b=>{if(!b||isColl(b)||b.unowned||statusOf(b)!=="want")return;const c=hueOf(b);if(c)m[c]=(m[c]||0)+1;});
+  /* the very units a press lists (hueUnits), a book inside a collection by its own picture: counted from single
+     books alone, a colour said 1 and its list held a dozen */
+  const m={};hueUnits(false).forEach(u=>{const c=hueOf(u.b||u.s);if(c)m[c]=(m[c]||0)+1;});
   rbWaitMemo={n:books.length,at:Date.now(),m};return m;
 }
 /* sixteen half rings, the first colour outermost: on ones in full, the rest a thread */
@@ -109750,7 +109753,7 @@ let hueRbSig="";
    grouping, and until the last cover is read the list says it is still
    looking. hueWaitN: covers still to look at, -1 while the saved colours
    themselves are still being read. */
-let hueWaitN=0;
+let hueWaitN=0,rbAgainN=0;   /* rbAgainN: finished ones of the colour, not in the list as it stands */
 const huePickShowing=()=>view==="search"&&S.filter&&S.filter.type==="pick"&&/^rainbow:/.test(String(S.filter.value||""));
 /* none: the run found every cover looked at already, so neither the signs nor the goals are asked again */
 function hueChanged(last,none){
@@ -109761,7 +109764,7 @@ function hueChanged(last,none){
   if(view==="library"&&(groupBy==="colour"||layout==="spines"||libSeriesMode||(layout==="list"&&rowSize()==="titles"))&&!typing&&typeof renderMain==="function")renderMain();
   if((huePickShowing()||customPickShowing())&&!typing&&q("#sbody"))renderSearchBody();
   if(last){
-    if(!none){fillMemo=null;   /* see 🎯 WHAT A BOOK WOULD FILL: the colours it could not name are in */
+    if(!none){rbWaitMemo=null;fillMemo=null;   /* see 🎯 WHAT A BOOK WOULD FILL: the colours it could not name are in */
       if(view==="challenges")try{questCheck();}catch(e){}else checksSoon(400);}
     if(view==="challenges"&&q(".rbrow,.rbbooks")&&!typing){
       let sig="";try{const t=rainbowTicks(rainbowCard());sig=Object.keys(t.got).sort().join(",")+"|"+t.wait;}catch(e){}
@@ -112411,7 +112414,7 @@ function pickDef(key){
   if(k==="rainbow"){const c=RAINBOW.find(r=>r[0]===v)||["",v],every=!!S.rbAll;
     return {label:"The rainbow — "+c[1].toLowerCase()+" covers",
       note:every?"Every book and story on your shelf whose cover is mostly "+c[1].toLowerCase()+" — finished, given up, waiting or not yours yet. Only one finished this month ticks the colour."
-        :"Waiting books whose covers are mostly "+c[1].toLowerCase()+", then the ones you've finished, marked ↻ Read again. Finish one this month, or read one again, and it ticks the colour.",
+        :"Waiting books whose covers are mostly "+c[1].toLowerCase()+". Finish one this month and it ticks the colour. One you've finished ticks it too if you read it again: those are marked ↻ Read again, and stand behind the button at the foot.",
       rows:()=>{
         /* a collection with books inside is listed ONCE, when a waiting book
            in it with a picture of its own is this colour (the way bingo lists
@@ -112435,12 +112438,15 @@ function pickDef(key){
           if(!u.s||hueOf(u.s)!==v)return;
           const e=byC.get(u.c.id)||{c:u.c,hits:[]};byC.set(u.c.id,e);e.hits.push(u.s.id.slice(u.s.id.indexOf("|")+1));});
         const out=[...rows,...[...byC.values()].map(x=>Object.assign({},x.c,{_hits:x.hits}))];
-        if(every)return out;
+        rbAgainN=0;if(every)return out;
         /* then the finished ones this colour, to read again — see A FINISHED BOOK, READ AGAIN.
            A cover not looked at yet is asked for, as the waiting ones' are */
-        const w2=[],res=withAgain(out,u=>{const hb=u.en?hueStory(u.book,u.en):u.book;if(!hb)return false;
-          const c=hueOf(hb);if(c===undefined){if(!hb.story)w2.push(hb.id);return false;}return c===v;});
+        let ag=0;const w2=[],res=withAgain(out.map(r=>r._hits?Object.assign({},r,{_hits:r._hits.slice()}):r),u=>{const hb=u.en?hueStory(u.book,u.en):u.book;if(!hb)return false;
+          const c=hueOf(hb);if(c===undefined){if(!hb.story)w2.push(hb.id);return false;}if(c===v)ag++;return c===v;});
         if(w2.length){if(hueWaitN>=0)hueWaitN+=w2.length;hueQueue(w2);}
+        /* the finished ones stand behind a button at the foot (S.fillAg, as 🎯 Fills something has it), so the list
+           opens as long as the number on the colour; with none waiting they are the list */
+        if(out.length&&!S.fillAg){rbAgainN=ag;return out;}
         return res;}};}
   if(k==="medal"){const d=PICK_MEDAL[v];if(d)return {label:d[0],note:d[1],rows:d[2]};}
   if(k==="fills")return {label:"🎯 Would fill something",note:"Finish one this month and it fills a goal still open. The ones that fill the most stand first.",rows:()=>fillRows()};
@@ -124328,7 +124334,7 @@ function renderSearchBody(target){
   };
   /* all but 🎯 Fills something, whose stories each stand as a row — see 🎯 SEEN AND SORTED BY WHAT THEY WOULD FILL */
   if(results&&!fillPickShowing())results=foldRows(results);
-  let fillAg=0;
+  let fillAg=huePickShowing()?rbAgainN:0;   /* see THE RAINBOW, IN COVERS */
   if(results&&fillPickShowing()){fillAg=results.filter(r=>r._reread).length;if(fillAg&&!S.fillAg&&fillAg<results.length)results=results.filter(r=>!r._reread);else fillAg=0;
     fillChipsCount(results);const g=S.fillGoals||[];
     if(g.length){results=results.filter(r=>{const f=fillsOfRow(r);return g.every(x=>f.includes(x));});heading+=" · "+g.map(esc).join(" and ");}}
