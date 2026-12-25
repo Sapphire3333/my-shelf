@@ -336,7 +336,7 @@ SHOTS["lib-tools"] = { async at(dev) {
     { t: "The Winter Almanac", a: "Ruth Elsworthy", ser: "", why: "" },
     { t: "Lanterns Over the Harbour", a: "Ines Kowalczyk", ser: "", why: "" },
     { t: "A Map of Quiet Rooms", a: "Ada Brennagh", ser: "", why: "" }] } };
-  settings.libBench = true;
+  CF.tab = "more"; settings.libBench = true;
   await goTab("library"); await wait(600);
   const tog = need("#benchTog");
   if (tog.getAttribute("aria-expanded") !== "true") { tog.click(); await wait(400); }
@@ -749,10 +749,10 @@ SHOTS["book-cover"] = { async at(dev) {
   g.fillStyle = "#fff"; g.textAlign = "center"; g.font = "38px Georgia,serif"; g.fillText("The Lantern", 200, 520); g.fillText("Keeper", 200, 566);
   curCover = art.toDataURL("image/jpeg", .9);
   renderBookView(); await wait(500);
-  need(dev === "ph" ? "#vCover" : "#vCovMore").click(); await wait(600);
+  coverBig(); await wait(600);
   /* on a phone that press opens the picture large too: put away, as a reader does, the buttons stand under the cover */
   const big = $("#picView"); if (big && !big.hidden) { big.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); await wait(500); }
-  const cov = need("#vCover"), paste = need("#vCovPaste"), all = $$(".covunder button").filter(vis), title = need("#secDetails").querySelector(".vtitle,h1,h2") || cov;
+  const cov = need("#coverBig .covbigv"), paste = need("#vCovPaste"), all = $$(".covunder button").filter(vis), title = cov;
   window.scrollTo(0, 0); await wait(200);
   const pg = need("#edPage"), m = pg.getBoundingClientRect(), r = box([cov, ...all], 0);
   return { clip: dev === "ph" ? box({ x: m.left, y: r.y, w: m.width, h: r.h }, 6) : box({ x: r.x, y: r.y, w: 760, h: r.h }, 14), spots: { cover: cov, paste, edit: vis($("#vCovEdit")) } };
@@ -2817,7 +2817,7 @@ SHOTS["lib-shopcard"] = { async at(dev) {
 } };
 /* 🎲 Choose for me open, with 🎯 Fills something */
 SHOTS["lib-choose"] = { async at(dev) {
-  settings.libBench = true; await goTab("library"); window.scrollTo(0, 0); await wait(700); fabOff();
+  CF.tab = "more"; settings.libBench = true; await goTab("library"); window.scrollTo(0, 0); await wait(700); fabOff();
   const tog = need("#benchTog"), fills = need("[data-fillsopen]"), row = fills.closest(".pills");
   return libMain(dev, [tog, row], { tools: tog, fills, again: $("[data-fillagain]"), wait: $("[data-waitopen]") });
 } };
@@ -3282,9 +3282,9 @@ SHOTS["book-notesread"] = { async at(dev) {
 const fandomPic = async (name, k) => { const id = "gfd" + k, key = "fandom|" + name; gartCache.set(id, artScene(600, 800, k).toDataURL("image/jpeg", .9)); groupArt[key] = { img: id, w: 40 }; };
 SHOTS["book-fandom"] = { async at(dev) {
   ficSeed(); await bookAt("guide-f1"); fabOff();
-  if (dev === "ph") { need("#vCover").click(); await wait(500); const big = $("#picView"); if (big && !big.hidden) { big.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); await wait(400); } }
+  coverBig(); await wait(500);
   window.scrollTo(0, 0); await wait(200);
-  const cov = need("#vCover"), fd = need("#vFdArt"), all = $$(".covunder button").filter(vis), m = need("#edPage").getBoundingClientRect(), r = box([cov, ...all], 0);
+  const cov = need("#coverBig .covbigv"), fd = need("#vFdArt"), all = $$(".covunder button").filter(vis), m = need("#edPage").getBoundingClientRect(), r = box([cov, ...all], 0);
   return { clip: dev === "ph" ? box({ x: m.left, y: r.y, w: m.width, h: r.h }, 6) : box({ x: r.x, y: r.y, w: 760, h: r.h }, 14), spots: { cover: cov, fd } };
 } };
 SHOTS["lib-fandom"] = { async at(dev) {
