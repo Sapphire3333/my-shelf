@@ -3155,7 +3155,7 @@ SHOTS["lib-ficpiles"] = { async at(dev) {
     books.push(Object.assign(blankBook("guide-fp" + i), { title, author, kind: "fanfic", status: i ? "want" : "reading", fandoms: [f], pages: 120 + i * 20, progress: i ? 0 : 48, readings: i ? [] : [{ id: "gfp", start: dayBackOf(3), end: "", open: true }], created: Date.now() - d * 864e5, modified: Date.now() - d * 864e5 })));
   await goTab("library"); await wait(300); setKindTab("fanfic"); groupBy = "fandom"; renderLibrary(); await wait(900); window.scrollTo(0, 0); fabOff();
   const bar = need(".ficbar"), piles = $$("#main [data-pile]"), rib = need(".pilerib");
-  return libMain(dev, [need('.kindtabs [data-kt="fanfic"]'), bar, ...piles.slice(0, dev === "ph" ? 2 : 3)], { pile: piles[1], rib, long: need('[data-pileway="0"]', bar), bask: need("[data-ficbask]", bar) });
+  return libMain(dev, [need('.kindtabs [data-kt="fanfic"]'), bar, ...piles.slice(0, dev === "ph" ? 2 : 3)], { pile: need(".pilen", piles[1]), pic: need(".pilepic", piles[1].parentElement), rib, long: need('[data-pileway="0"]', bar), bask: need("[data-ficbask]", bar) });
 } };
 SHOTS["lib-deck"] = { async at(dev) {
   ficSeed(); await goTab("library"); await wait(300); setKindTab("fanfic"); await wait(500); fabOff();
