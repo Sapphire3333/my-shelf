@@ -1036,8 +1036,8 @@ SHOTS["ch-gtop"] = { async at(dev) {
   return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, innerHeight - r.y - (dev === "ph" ? 70 : 4)) }, dev === "ph" ? 6 : 14), spots: { games: g, find } };
 } };
 SHOTS["ch-dare"] = { async at(dev) {
-  const { b, card } = await chBand(4, "#qDraw");
-  return { clip: box(card, dev === "ph" ? 6 : 14), spots: { dare: b } };
+  const { b, card } = await chBand(4, "#qDraw"), cell = card.closest(".qcell") || card; await place(cell, 20);
+  return { clip: box(cell, dev === "ph" ? 6 : 14), spots: { dare: b } };
 } };
 
 /* Around the world, a round a month old: what is still to find, and a finish that named no place */
@@ -2248,14 +2248,13 @@ SHOTS["in-wrap"] = { async at(dev) {
   const pg = need("#wrapPage");
   return { clip: box(pg, 0), spots: { wprooms: $(".wp-rooms", pg), wpsave: $("#wpSave", pg), wpprint: $("#wpPrint", pg), wpx: $("#wpX", pg) } };
 } };
-/* You, as a reader: the sentences and 🧰 Show me which */
+/* You, as a reader: the poster's tiles and 🧰 Show me which under them */
 SHOTS["in-reader"] = { async at(dev) {
-  const m = await insAt("reader");
-  const gap = need("#gapGo"), card = gap.closest(".sec") || gap;
-  /* the sentences run long: the fold is brought to the top, with a few lines above it */
-  gap.scrollIntoView({ block: "start" }); await wait(200); window.scrollBy(0, -(stuckTop() + (dev === "ph" ? 160 : 120))); await wait(300);
-  const mm = m.getBoundingClientRect(), g = gap.getBoundingClientRect(), top = Math.max(stuckTop(), g.top - (dev === "ph" ? 160 : 120));
-  return { clip: box({ x: mm.left, y: top, w: mm.width, h: Math.min(card.getBoundingClientRect().bottom, stuckFoot()) - top }, dev === "ph" ? 6 : 14), spots: { gaptog: gap } };
+  await insAt("reader"); insLarge(".rdposter"); await wait(300); const p = need(".rdposter"), gap = need("#gapGo");
+  /* on the phone the last rows are not shown, so the picture holds the genre's tile and the button */
+  if (dev === "ph") { $$(".rdt", p).slice(6).forEach(x => { x.style.display = "none"; }); await wait(100); }
+  await place(p, 14); const r = p.getBoundingClientRect(), g = gap.getBoundingClientRect(), c = p.parentElement.getBoundingClientRect();
+  return { clip: box({ x: c.left, y: r.top, w: c.width, h: Math.min(g.bottom, stuckFoot()) - r.top }, dev === "ph" ? 6 : 14), spots: { gaptog: gap } };
 } };
 /* 🏷 Genres, honestly rated */
 SHOTS["in-genres"] = { async at(dev) { return insCard(dev, "reader", "[data-gord]", { gord: "[data-gord]" }); } };
@@ -4206,7 +4205,7 @@ SHOTS["set-fold"] = { async at(dev) {
 
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
