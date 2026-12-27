@@ -3345,7 +3345,7 @@ SHOTS["book-abk"] = { async at(dev) {
 } };
 /* the 🎧 window holding a reading, paused (nothing is ever played): the player, with its chapters beside it on the computer */
 const playerAt = async v => {
-  listenBook({ progress: 141, lvAt: { id: "abk:gw", c: 2, t: 754, at: Date.now() } }); musicSeed(); await goTab("library"); await wait(400);
+  listenBook({ progress: 141, driveFile: { id: "guide-lvf", name: "The Weathercock of Saltmere.epub", size: 400000 }, lvAt: { id: "abk:gw", c: 2, t: 754, at: Date.now() } }); musicSeed(); await goTab("library"); await wait(400);
   const L = [["The Village and Its Weathercock", 1482], ["The First Lie", 1710], ["What the Ferryman Saw", 1634], ["A Cold Easter", 1398], ["The Vane Turns", 1805], ["Saltmere in Snow", 1522]];
   MP.lv = { key: "guide-lv", id: "abk:gw", title: "The Weathercock of Saltmere", by: "Augusta Pellwyn", files: L.map((x, i) => ({ f: "s" + i, t: x[0], l: x[1], s: 1e7 })), abk: true, note: true, of: 6 };
   MP.kind = "lv"; MP.q = L.map((t, i) => "lv:" + i); MP.i = 2; MP.state = "pause"; settings.lvVol = 100; settings.abSide = v || "chapters"; AB.sheet = v; AB.cnt = null;
@@ -3353,8 +3353,11 @@ const playerAt = async v => {
   updateFab(true); abCard(true); await wait(400); return need("#abCard");
 };
 SHOTS["book-player"] = { async at(dev) {
-  const card = await playerAt(""), fab = need("#fabAudio"), g = v => need('.abgrid [data-v="' + v + '"]', card);
-  return { clip: box([card, fab], dev === "ph" ? 4 : 10), spots: { fab, left: need("#abLeft", card), bar: need('[data-ab="seek"]', card), say: need("#abSay", card), play: need(".abkeys .pp", card), chs: g("chapters"), find: g("find"), snd: g("sound"), read: g("read"), others: g("books") } };
+  const card = await playerAt("");
+  /* the small sample phone has no room for the whole window over its tabs: the picture shows it whole */
+  if (dev === "ph") { card.style.maxHeight = "none"; card.style.height = (card.offsetHeight + need(".abx", card).querySelector(".abgrid").getBoundingClientRect().bottom - card.getBoundingClientRect().bottom + 16) + "px"; await wait(150); }
+  const fab = need("#fabAudio"), g = v => need('.abgrid [data-v="' + v + '"]', card);
+  return { clip: box([card, fab], dev === "ph" ? 4 : 10), spots: { fab, left: need("#abLeft", card), bar: need('[data-ab="seek"]', card), say: need("#abSay", card), play: need(".abkeys .pp", card), chs: g("chapters"), find: g("find"), snd: g("sound"), read: g("read"), page: need('.abgrid [data-ab="topage"]', card), others: g("books") } };
 } };
 /* 🗣 Google's voices: a key saved, a chapter chosen (nothing is ever asked) */
 SHOTS["set-gvoice"] = { async at(dev) {
