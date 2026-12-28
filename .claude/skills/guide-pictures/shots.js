@@ -3410,6 +3410,17 @@ const audioTab = async (dev, page) => {
   const sh = need("#abShelf"), tab = need('.kindtabs [data-kt="audio"]'), H = $$(".abh", sh), it = $$(".abit", sh); await placeUnder(tab, 8);
   return { clip: dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([tab.closest(".kindtabs"), sh], 12), spots: page === "audio" ? { tab, pages: need(".abpages"), ready: vis(H[0]), listen: vis($('[data-ab="listen"]', it[0])) } : { made: vis(H[0]), wait: vis(H[1]), look: vis($('[data-ab="look"]', sh)) } };
 };
+/* ▶ YouTube in Audiobooks: one waiting, two being listened to, four heard; the videos and channels are invented */
+SHOTS["lib-youtube"] = { async at(dev) {
+  const D = n => dayBack(todayStr(), n), V = (i, ch, len, at, end, d, parts) => { const b = at_("guide-b" + i), id = "guideVid1" + (10 + i); Object.assign(b, { format: "audio", yt: { id, ch, chUrl: "https://www.youtube.com/@" + ch.replace(/ /g, "") }, link: ytWatch(id), dnf: false, hold: false }, ytStand(parts || [{ id, len, at, fin: end, day: D(d), d0: D(d) }])); if (parts) b.yt.parts = parts; syncReads(b); };
+  const P = (n, len, at, fin, d) => ({ id: "guideVid2" + (10 + n), n, len, at, day: D(d), d0: D(d), ...(fin ? { fin: 1 } : {}) });
+  V(0, "The Fireside Reader", 6120, 2400, 0, 1); V(1, "Moth and Candle", 0, 0, 0, 2, [P(1, 5400, 5400, 1, 4), P(2, 4900, 0, 0, 0), P(3, 4400, 0, 0, 0)]);
+  V(2, "The Fireside Reader", 3480, 3480, 1, 6); V(3, "Moth and Candle", 7800, 7800, 1, 9); V(4, "The Fireside Reader", 4500, 4500, 1, 12);
+  ytHeard = { guideVid014: { t: "The Night Ferry | Full Audiobook", ch: "Slow River Audio", cu: "", len: 4080, at: 4080, p: 4000, d0: D(1), day: D(1), end: D(1), m: 5 } };
+  await goTo("lib:youtube"); await wait(700); fabOff(); const im = $("#ytRoom .ythr img"); if (im) { im.onerror = null; im.src = artCover("The Night|Ferry", 2); im.style.visibility = ""; await wait(200); }
+  const pg = need(".abpages"), sh = need("#abShelf"), H = t => $$("#ytRoom .abh").find(e => e.textContent.startsWith(t)); await place(pg, 14);
+  return { clip: dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([pg, sh], 12), spots: { page: need('[data-abpage="yt"]'), top: vis($("#ytRoom .ythsay")), wait: vis(H("Waiting")), go: vis($('#ytRoom .ythac a')), chan: vis(H("The Fireside")) } };
+} };
 SHOTS["lib-audio"] = { at: dev => audioTab(dev, "audio") };
 SHOTS["lib-making"] = { at: dev => audioTab(dev, "making") };
 /* 🧠 Test yourself, a question answered; and the fold after two goes */
