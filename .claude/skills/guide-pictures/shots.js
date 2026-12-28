@@ -3347,11 +3347,12 @@ SHOTS["book-free"] = { async at(dev) {
 /* your own audiobook on Drive: its row, its files out */
 SHOTS["book-abk"] = { async at(dev) {
   musicSeed(); const N = ["Part 1 - The Lamp Room", "Part 2 - Nine Boats", "Part 3 - The Outer Light", "Part 4 - Low Water"];
-  Object.assign(at_("guide-b0"), { format: "audio", lvAt: { id: "abk:gaf1", c: 1, t: 1325, at: Date.now() }, abk: { id: "abk:gaf1", name: "The Lantern Keeper", files: N.map((t, i) => ({ f: "gab" + i, t, s: 52e6 + i * 3e6, l: i < 2 ? 3480 + i * 190 : 0 })) } });
+  Object.assign(at_("guide-b0"), { format: "audio", lvAt: { id: "abk:gaf1", c: 1, t: 1325, at: Date.now() }, abk: { id: "abk:gaf1", name: "The Lantern Keeper", files: N.map((t, i) => ({ f: "gab" + i, t, s: 52e6 + i * 3e6, l: i < 2 ? 3480 + i * 190 : 0 })) },
+    abkHad: { "abk:gaf2": { abk: { id: "abk:gaf2", name: "The Lantern Keeper", note: 1, of: 26, gv: "en-GB-Chirp3-HD-Aoede", files: [1, 2, 3].map(n => ({ f: "gag" + n, t: "Chapter " + n, s: 9e6, l: 900, n })) } } } });
   await bookAt("guide-b0"); await whereAt(dev); need('#abkLine [data-abk="files"]').click(); await wait(500);
   const c = await whereAt(dev), ch = need("#lvChapters");
   if (dev === "ph") need('#abkLine [data-abk="files"]').style.marginLeft = "28px";
-  return { clip: box(c, dev === "ph" ? 6 : 12), spots: { row: need("#abkLine .whlab"), go: need('#abkLine [data-abk="play"]'), files: need('#abkLine [data-abk="files"]'), off: need('#abkLine [data-abk="off"]'), one: $$('[data-lv="ch"]', ch)[0] } };
+  return { clip: box(c, dev === "ph" ? 6 : 12), spots: { row: need("#abkLine .whlab"), go: need('#abkLine [data-abk="play"]'), files: need('#abkLine [data-abk="files"]'), off: need('#abkLine [data-abk="off"]'), alt: need('#abkLine [data-abk="swap"]'), one: $$('[data-lv="ch"]', ch)[0] } };
 } };
 /* the 🎧 window holding a reading, paused (nothing is ever played): the player, with its chapters beside it on the computer */
 const playerAt = async v => {
