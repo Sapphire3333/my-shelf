@@ -1057,10 +1057,10 @@ SHOTS["ch-daily"] = { async at(dev) {
     [[12, 3], [11, 8], [10, 8], [9, 2], [7, 1], [6, 8], [5, 8], [3, 4], [2, 8], [1, 2]].forEach(([n, c]) => GDAY_GAMES.slice(0, c).forEach(k => { quests.led[gdayKey(k, dayBack(t, n))] = [5, now]; }));
     ["gwy", "ptg"].forEach(k => { quests.led[gdayKey(k)] = [5, now]; }); }
   chRoomSet("games"); chGameSet(""); await goTab("challenges"); window.scrollTo(0, 0); await wait(1000); fabOff();
-  const shelf = need(".gdaily"); gDoorFor(shelf); await wait(500); { const t = $('[data-gdayopen="gwy"]'); if (t) t.scrollIntoView({ inline: "center", block: "nearest" }); } await (dev === "ph" ? placeUnder(shelf, 10) : place(shelf, 30));
+  const shelf = need(".gdaily"); gDoorFor(shelf); await wait(500); await (dev === "ph" ? placeUnder(shelf, 10) : place(shelf, 30));
   const m = need("#main").getBoundingClientRect(), r = box(shelf, 0);
   return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, innerHeight - r.y - 4) }, dev === "ph" ? 6 : 14),
-    spots: { daily: need('[data-gdayopen="gwy"]'), days: need(".gdday.all"), row: need(".gdrow") } };
+    spots: { daily: dev === "ph" ? need(".gdc") : need('[data-gdayopen="gwy"]'), days: need(".gdday.all"), row: need(".gdrow") } };
 } };
 
 /* 🎲 Challenges → 🕹 Games: the families, one open, the ones played most first */
