@@ -3440,7 +3440,8 @@ SHOTS["lib-youtube"] = { async at(dev) {
   V(0, "The Fireside Reader", 6120, 2400, 0, 1); V(1, "Moth and Candle", 0, 0, 0, 2, [P(1, 5400, 5400, 1, 4), P(2, 4900, 0, 0, 0), P(3, 4400, 0, 0, 0)]);
   V(2, "The Fireside Reader", 3480, 3480, 1, 6); V(3, "Moth and Candle", 7800, 7800, 1, 9); V(4, "The Fireside Reader", 4500, 4500, 1, 12);
   ytHeard = { guideVid014: { t: "The Night Ferry | Full Audiobook", ch: "Slow River Audio", cu: "", len: 4080, at: 4080, p: 4000, d0: D(1), day: D(1), end: D(1), m: 5 } };
-  await goTo("lib:youtube"); await wait(700); fabOff(); const im = $("#ytRoom .ythr img"); if (im) { im.onerror = null; im.src = artCover("The Night|Ferry", 2); im.style.visibility = ""; await wait(200); }
+  await goTo("lib:youtube"); await wait(700); fabOff(); const im = $("#ytRoom .ythr img"); if (im) { im.onerror = null; im.src = artCover("The Night|Ferry", 2); im.style.visibility = ""; }
+  [["The Lantern|Keeper", 0], ["Salt and|Meridian", 3], ["A Harbour of|Small Lights", 1], ["Ember|Road", 2], ["The Orchard|Cipher", 3]].forEach(([t, i], k) => { const im = $$("#ytRoom .ytpc img")[k]; if (im) { im.onerror = null; im.loading = "eager"; im.src = artCover(t, i); } }); await wait(300);
   const pg = need(".abpages"), sh = need("#abShelf"), H = t => $$("#ytRoom .abh").find(e => e.textContent.startsWith(t)); await place(pg, 14);
   return { clip: dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([pg, sh], 12), spots: { page: need('[data-abpage="yt"]'), top: vis($("#ytRoom .ythsay")), wait: vis(H("Waiting")), go: vis($('#ytRoom .ythac a')), chan: vis(H("The Fireside")) } };
 } };
