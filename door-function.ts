@@ -60,7 +60,7 @@
 //
 // No npm packages: fetch and WebCrypto only, like the app's other functions.
 
-const FN_VERSION = 7;
+const FN_VERSION = 8;
 const BOOKS_MAX = 2000;
 const DAYS_MAX = 14;
 const GIVE_MAX = 3e6;
@@ -254,6 +254,13 @@ async function shelfFind(uid, a) {
   return (words.length ? rows.length + (rows.length === limit ? " or more" : "") + " found, newest change first:" : "The " + rows.length + " books changed most recently:") + "\n" + rows.map(line).join("\n");
 }
 
+// a story's older chapters rest in one gzipped file (OLD CHAPTERS REST, PACKED in index.html): {k: {part: data}}
+async function packOf(uid, f) {
+  const r = await fetch(base() + "/storage/v1/object/shelf/" + uid.split("eq.")[1] + "/parts/" + encodeURIComponent(f), { headers: heads({}) });
+  if (!r.ok || !r.body) return {};
+  const o = JSON.parse(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).text());
+  return (o && o.k) || {};
+}
 // a book's row, whole: its head and the part rows it points at (see THE STORIES TRAVEL LIGHT in index.html)
 async function bookWhole(uid, id) {
   const { rows } = await db("books?" + uid + "&id=eq." + encodeURIComponent(id) + "&select=id,modified,data");
@@ -262,10 +269,11 @@ async function bookWhole(uid, id) {
   const b = row.data; b.id = row.id; b.modified = row.modified || b.modified;
   const pt = b.pt; delete b.pt;
   if (pt && typeof pt === "object") {
-    const ids = [];
-    if (Array.isArray(pt.ch)) for (const x of pt.ch) if (Array.isArray(x)) ids.push("part:" + id + ":ch:" + x[0]);
-    for (const k of ["pr", "disc", "nb", "mk"]) if (pt[k]) ids.push("part:" + id + ":" + k);
-    const got = new Map();
+    const ids = [], got = new Map();
+    const z = pt.z && pt.z.f && pt.z.k ? pt.z : null, pack = z ? await packOf(uid, z.f) : {};
+    const want = (key, hash) => { const rid = "part:" + id + ":" + key; if (z && z.k[key] === hash && pack[key] !== undefined) got.set(rid, pack[key]); else ids.push(rid); };
+    if (Array.isArray(pt.ch)) for (const x of pt.ch) if (Array.isArray(x)) want("ch:" + x[0], x[1]);
+    for (const k of ["pr", "disc", "nb", "mk"]) if (pt[k]) want(k, pt[k]);
     for (let i = 0; i < ids.length; i += 60) {
       const r = await db("books?" + uid + "&id=in.(" + ids.slice(i, i + 60).map((s) => '"' + s + '"').join(",") + ")&select=id,data");
       for (const p of r.rows || []) got.set(p.id, p.data);

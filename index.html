@@ -20538,6 +20538,7 @@ async function bookMergedHere(b){
    │ leaves part rows out (not like part:%); a delete takes a book's part rows │
    │ with it; the rows for chapters gone are deleted as the head goes up.      │
    │ SYNC.wire counts the bytes either way, for the rehearsal and the diary.   │
+   │ A month on, a chapter leaves its row for a pack: OLD CHAPTERS REST.       │
    └───────────────────────────────────────────────────────────────────────────┘ */
 const PART_WHOLE={pr:"prompts",disc:"discussion",nb:"nb",mk:"marks"};
 const PART_FIELDS=["chapters",...Object.values(PART_WHOLE)];
@@ -20578,15 +20579,15 @@ async function partRowsThere(s,uid,id){const out=new Set();
    Returns the pt the head must carry, or null when the book goes up whole. */
 async function bookPartsUp(s,uid,b,cloudPt){
   const pt=ptOf(b);if(!pt)return null;
-  const was=(cloudPt&&typeof cloudPt==="object")?Object.assign({},cloudPt):{};
+  const was=(cloudPt&&typeof cloudPt==="object")?Object.assign({},cloudPt):{},z=rstZ(cloudPt);   /* what rests in a pack has no row, and is there */
   const rows=[],gone=[];
   const had=new Map((Array.isArray(was.ch)?was.ch:[]).filter(Array.isArray).map(x=>[x[0],x[1]]));
   /* a head is a promise, not proof: rows it names can be gone (taken away between this copy's two
      requests by another copy's delete), and a head sent on its word alone would leave a story with
      no chapters in the cloud. What is named and not there goes up again. */
   if(cloudPt){const there=await partRowsThere(s,uid,b.id);
-    for(const id of [...had.keys()])if(!there.has(partRowId(b.id,"ch",id)))had.delete(id);
-    for(const k in PART_WHOLE)if(was[k]&&!there.has(partRowId(b.id,k)))delete was[k];}
+    for(const id of [...had.keys()])if(!there.has(partRowId(b.id,"ch",id))&&!rstHas(z,"ch:"+id,had.get(id)))had.delete(id);
+    for(const k in PART_WHOLE)if(was[k]&&!there.has(partRowId(b.id,k))&&!rstHas(z,k,was[k]))delete was[k];}
   if(pt.ch){
     pt.ch.forEach(([id,h],i)=>{if(had.get(id)!==h)rows.push({user_id:uid,id:partRowId(b.id,"ch",id),data:b.chapters[i],modified:b.modified||0});});
     const now=new Set(pt.ch.map(x=>x[0]));for(const [id] of had)if(!now.has(id))gone.push(partRowId(b.id,"ch",id));}
@@ -20599,6 +20600,7 @@ async function bookPartsUp(s,uid,b,cloudPt){
     do{const r=rows[i++];chunk.push(r);n+=JSON.stringify(r.data).length;}while(i<rows.length&&n<3e6&&chunk.length<80);
     const {error}=await s.from("books").upsert(chunk);if(error)throw error;wireUp(chunk);}
   for(let i=0;i<gone.length;i+=100){const {error}=await s.from("books").delete().eq("user_id",uid).in("id",gone.slice(i,i+100));if(error)throw error;}
+  const zz=rstKeep(z,pt);if(zz)pt.z=zz;
   return pt;
 }
 /* rows {id,data,modified} read from the cloud become whole books in place: a head's parts come from the local copy
@@ -20616,20 +20618,153 @@ async function cloudRowsAssemble(s,uid,rows,localOf){
     const lch=new Map();if(lpt&&lpt.ch)lpt.ch.forEach(([id,h],i)=>lch.set(id,{h,c:lb.chapters[i]}));
     if(Array.isArray(pt.ch)){const ch=new Array(pt.ch.length);rb.chapters=ch;
       pt.ch.forEach((x,i)=>{const id=x&&x[0],h=x&&x[1],l=lch.get(id);
-        if(l&&partSame(h,l.h))ch[i]=l.c;else want.push({id:partRowId(row.id,"ch",id),put:v=>{ch[i]=v;},miss:()=>{if(l)ch[i]=l.c;else row.short=true;}});});}
+        if(l&&partSame(h,l.h))ch[i]=l.c;else want.push({rid:row.id,key:"ch:"+id,h,z:rstZ(pt),id:partRowId(row.id,"ch",id),put:v=>{ch[i]=v;},miss:()=>{if(l)ch[i]=l.c;else row.short=true;}});});}
     for(const k in PART_WHOLE){const f=PART_WHOLE[k];if(!pt[k])continue;
       if(lpt&&partSame(pt[k],lpt[k]))rb[f]=lb[f];
-      else want.push({id:partRowId(row.id,k),put:v=>{rb[f]=(v&&typeof v==="object"&&!Array.isArray(v)&&"v" in v)?v.v:v;},miss:()=>{if(lb&&partFull(lb[f]))rb[f]=lb[f];else row.short=true;}});}
+      else want.push({rid:row.id,key:k,h:pt[k],z:rstZ(pt),id:partRowId(row.id,k),put:v=>{rb[f]=(v&&typeof v==="object"&&!Array.isArray(v)&&"v" in v)?v.v:v;},miss:()=>{if(lb&&partFull(lb[f]))rb[f]=lb[f];else row.short=true;}});}
   }
-  for(let i=0;i<want.length;i+=40){const slice=want.slice(i,i+40);
+  /* what rests comes out of its pack, four books at a time; the rest, and what a pack doesn't hold, from the rows */
+  const rows1=[],packs=new Map(),lost=[],take=(w,P)=>{if(!rstGood(P,w.key,w.h))return false;wireDown(P[w.key]);w.put(P[w.key]);return true;};
+  for(const w of want)if(rstHas(w.z,w.key,w.h)){if(!packs.has(w.rid))packs.set(w.rid,[]);packs.get(w.rid).push(w);}else rows1.push(w);
+  for(let L=[...packs.values()],i=0;i<L.length;i+=4)await Promise.all(L.slice(i,i+4).map(async l=>{const P=await rstRead(s,l[0].z.f);for(const w of l)if(!take(w,P))rows1.push(w);}));
+  for(let i=0;i<rows1.length;i+=40){const slice=rows1.slice(i,i+40);
     const {data:got,error}=await s.from("books").select("id,data").eq("user_id",uid).in("id",slice.map(w=>w.id));
     if(error)throw error;
     const by=new Map((got||[]).map(r=>[r.id,r.data]));
-    for(const w of slice){if(by.has(w.id)){const v=by.get(w.id);wireDown(v);w.put(v);}else w.miss();}}
+    for(const w of slice){if(by.has(w.id)){const v=by.get(w.id);wireDown(v);w.put(v);}else lost.push(w);}}
+  /* in neither: a head written past its pack (see OLD CHAPTERS REST, PACKED) still has it in the newest one there is */
+  for(const rid of new Set(lost.map(w=>w.rid))){const P=await rstLast(s,rid);for(const w of lost)if(w.rid===rid&&!take(w,P))w.miss();}
   for(const row of rows||[]){const rb=row.data;if(!rb||!row.pt)continue;
     if(Array.isArray(rb.chapters))rb.chapters=rb.chapters.filter(c=>c!==undefined);
     if(row.short){row.modified=Math.max(0,(row.modified||0)-1);if(rb.modified)rb.modified=row.modified;console.warn("[shelf] a part of",row.id,"is not in the cloud; asked again on the next pull");}}
   return rows;
+}
+/* ┌─ OLD CHAPTERS REST, PACKED ──────────────────────────────────────────────┐
+   │ The free cloud's database holds half a gigabyte, its file storage a       │
+   │ whole one. A few hundred stories' words can be 150 MB of its rows,        │
+   │ written once and hardly read again: every copy keeps every chapter        │
+   │ itself, and the cloud's is for a new copy, or a chapter that changed. So  │
+   │ what is RST_DAYS old moves to the storage, gzipped to a third: one file a │
+   │ book, <user>/parts/<book>.<time>.z, {v, id, k:{part: its row's data}},    │
+   │ a part being "ch:<chapter>" or pr|disc|nb|mk. The head says so in         │
+   │ pt.z = {f: the file, k:{part: its hash}}, beside the hashes it had.       │
+   │ READING (cloudRowsAssemble): a part named in z under the hash the head    │
+   │ wants comes out of the pack, any other from its row, so a chapter edited  │
+   │ since is simply a row again. A part in neither is looked for in the       │
+   │ book's newest pack (rstLast) before it counts as missing. Whatever comes  │
+   │ out of a pack is held against its hash.                                   │
+   │ SENDING (bookPartsUp): a part in z is in the cloud, though it has no row; │
+   │ z stays on the head while anything in it is still wanted.                 │
+   │ PACKING is the computer's (rstTick, one of THE JOBS KEEP GOING): from     │
+   │ this copy's own parts, only those that agree with the cloud head's. The    │
+   │ file is read back and every part checked before the head names it, and    │
+   │ the head is written only if its stamp is still the one that was read; the │
+   │ stamp itself does not move, so nothing comes down anywhere. The rows go   │
+   │ RST_LAG later, on a second visit that finds the same z: a send that began │
+   │ before the pack has long ended by then. Only rows no newer than the head  │
+   │ go. A build that knows no packs would send every chapter up again, so     │
+   │ nothing is packed until every copy that spoke this week is on             │
+   │ RST_FROM or later. A file no head names is taken away after a day.        │
+   │ meta "rest" remembers, for this copy, which books have been seen to.      │
+   └───────────────────────────────────────────────────────────────────────────┘ */
+const RST_DAYS=30,RST_MIN=1e5,RST_LAG=20*60000,RST_MANY=10,RST_MS=6000,RST_LOOK=7*864e5,RST_FROM="2026-12-28.34";
+const rstPath=f=>SYNC.user.id+"/parts"+(f?"/"+f:"");
+const rstName=id=>id+"."+Date.now().toString(36)+".z";   /* the storage refuses a ~ in a name */
+const rstIdOf=f=>String(f).replace(/\.\w+\.z$/,""),rstAtOf=f=>parseInt((/\.(\w+)\.z$/.exec(String(f))||[])[1],36)||0;
+const rstZ=pt=>pt&&pt.z&&typeof pt.z==="object"&&pt.z.f&&pt.z.k&&typeof pt.z.k==="object"?pt.z:null;
+const rstHas=(z,key,h)=>!!z&&!!h&&z.k[key]===h;
+/* every part a pt names: [part, hash] */
+const ptKeys=pt=>[...(Array.isArray(pt.ch)?pt.ch:[]).filter(Array.isArray).map(([id,h])=>["ch:"+id,h]),...Object.keys(PART_WHOLE).filter(k=>pt[k]).map(k=>[k,pt[k]])];
+const rstKeep=(z,pt)=>z&&ptKeys(pt).some(([k,h])=>rstHas(z,k,h))?z:null;
+/* the value a hash was made of: a chapter as it is, a whole list out of the {v} its row holds */
+const rstVal=(key,d)=>key.slice(0,3)==="ch:"?d:(d&&typeof d==="object"&&!Array.isArray(d)&&"v" in d?d.v:d);
+const rstGood=(P,key,h)=>!!P&&P[key]!==undefined&&partSame(h,partHash(rstVal(key,P[key])));
+async function rstZip(o){return new Blob([await new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()],{type:"application/gzip"});}
+async function rstOpen(bl){return JSON.parse(await new Response(bl.stream().pipeThrough(new DecompressionStream("gzip"))).text());}
+/* a pack's parts; null when the file is not there or is no pack. A cloud that didn't answer is thrown, as a row's is */
+async function rstRead(s,f){
+  const {data,error}=await s.storage.from("shelf").download(rstPath(f));
+  if(error){if(storeNotFound(error))return null;
+    const {data:ls,error:le}=await s.storage.from("shelf").list(rstPath(),{search:f,limit:5});if(le)throw le;
+    if(!(ls||[]).some(x=>x&&x.name===f))return null;throw error;}
+  try{const o=await rstOpen(data);return o&&o.k&&typeof o.k==="object"?o.k:null;}catch(e){return null;}
+}
+async function rstFiles(s,id){if(!s.storage)return [];const {data,error}=await s.storage.from("shelf").list(rstPath(),{search:id+".",limit:50});if(error)throw error;
+  return (data||[]).map(x=>x&&x.name).filter(n=>n&&rstIdOf(n)===id).sort((a,b)=>rstAtOf(b)-rstAtOf(a));}
+async function rstLast(s,id){if(!s.storage)return null;const L=await rstFiles(s,id);return L.length?rstRead(s,L[0]):null;}
+/* the parts that may rest: a chapter written RST_DAYS ago or more, and the other lists once no chapter is newer */
+function rstOld(b,now){
+  const cut=(now||Date.now())-RST_DAYS*864e5,made=Date.parse(b.added||"")||+b.created||0,at=c=>Date.parse((c&&c.at)||"")||made,out=new Set();let last=0;
+  (b.chapters||[]).forEach(c=>{const t=at(c);if(t>last)last=t;if(t&&t<cut)out.add("ch:"+partChId(c));});
+  if(last&&last<cut)Object.keys(PART_WHOLE).forEach(k=>out.add(k));
+  return out;
+}
+const buildNo=b=>{const m=/^(\d{4})-(\d\d)-(\d\d)\.(\d+)/.exec(String(b||""));return m?+(m[1]+m[2]+m[3])*1e4+ +m[4]:0;};
+/* every copy that spoke this week knows of packs */
+const rstAllKnow=()=>Object.values((copiesRec&&copiesRec.dev)||{}).every(r=>!r||Date.now()-(+r.at||0)>7*864e5||buildNo(r.b)>=buildNo(RST_FROM));
+const RST={busy:false,files:null,filesAt:0,done:null,say:""};
+async function rstLoad(){if(!RST.done){const r=await dbGet("meta","rest");RST.done=(r&&r.v&&r.v.done)||{};}return RST.done;}
+/* one book: "packed", "gone" (its rows), "wait", "no" or "later" */
+async function rstBook(s,uid,b,lag){
+  const now=Date.now(),lp=ptOf(b);if(!lp||!/^[\w-]{1,80}$/.test(String(b.id)))return "no";
+  const {data:row,error}=await s.from("books").select("id,data,modified").eq("user_id",uid).eq("id",b.id).maybeSingle();if(error)throw error;
+  const pt=row&&row.data&&row.data.pt;if(!pt||typeof pt!=="object")return row?"no":"later";
+  if((row.modified||0)!==(b.modified||0))return "later";   /* something is on its way, up or down */
+  const cloud=new Map(ptKeys(pt)),old=rstOld(b,now);let z=rstZ(pt);if(z&&!RST.files.has(z.f))z=null;
+  const mine=ptKeys(lp).filter(([k,h])=>partSame(cloud.get(k),h)),fresh=mine.filter(([k,h])=>old.has(k)&&!rstHas(z,k,h)),size=l=>l.reduce((a,x)=>a+partLen(x[1]),0);
+  if(size(fresh)>=RST_MIN||(!z&&rstZ(pt)&&fresh.length)){
+    const take=mine.filter(([k,h])=>old.has(k)||rstHas(z,k,h)),by=new Map((b.chapters||[]).map(c=>["ch:"+partChId(c),c])),k={},hs={};
+    take.forEach(([key,h])=>{k[key]=key.slice(0,3)==="ch:"?by.get(key):{v:b[PART_WHOLE[key]]};hs[key]=h;});
+    const f=rstName(b.id),off=()=>s.storage.from("shelf").remove([rstPath(f)]);
+    await storagePut(rstPath(f),await rstZip({v:1,id:b.id,k}));
+    const P=await rstRead(s,f);if(!P||!take.every(([key,h])=>rstGood(P,key,h))){await off();return "bad";}
+    /* an old hash gives way to the one of what was packed — see A HASH OF THE WORDS, NOT OF THEIR NUMBER */
+    const ptNow=Object.assign({},pt,{z:{f,k:hs}});if(Array.isArray(pt.ch))ptNow.ch=pt.ch.map(x=>Array.isArray(x)&&hs["ch:"+x[0]]?[x[0],hs["ch:"+x[0]]]:x);Object.keys(PART_WHOLE).forEach(k=>{if(hs[k])ptNow[k]=hs[k];});
+    const {data:did,error:ue}=await s.from("books").update({data:Object.assign({},row.data,{pt:ptNow})}).eq("user_id",uid).eq("id",b.id).eq("modified",row.modified).select("id");
+    if(ue)throw ue;if(!did||!did.length){await off();return "later";}
+    RST.files.add(f);return "packed";}
+  if(!z)return "no";
+  if(now-rstAtOf(z.f)<lag)return "wait";
+  const there=await partRowsThere(s,uid,b.id),go=Object.keys(z.k).filter(k=>cloud.get(k)===z.k[k]).map(k=>"part:"+b.id+":"+k).filter(id=>there.has(id));
+  for(let i=0;i<go.length;i+=60){const {error:de}=await s.from("books").delete().eq("user_id",uid).in("id",go.slice(i,i+60)).lte("modified",row.modified);if(de)throw de;}
+  const old2=[...RST.files].filter(f=>f!==z.f&&rstIdOf(f)===b.id&&now-rstAtOf(f)>=lag);
+  if(old2.length){const {error:re}=await s.storage.from("shelf").remove(old2.map(rstPath));if(re)throw re;old2.forEach(f=>RST.files.delete(f));}
+  return "gone";
+}
+/* the files there are; those of a book the cloud no longer has are taken away once they are a day old */
+async function rstList(s,uid){
+  if(RST.files&&Date.now()-RST.filesAt<10*60000)return;
+  const F=new Set();for(let off=0;;off+=1000){const {data,error}=await s.storage.from("shelf").list(rstPath(),{limit:1000,offset:off,sortBy:{column:"name",order:"asc"}});if(error)throw error;
+    (data||[]).forEach(x=>{if(x&&/\.\w+\.z$/.test(x.name))F.add(x.name);});if(!data||data.length<1000)break;}
+  const have=new Set(books.map(b=>b.id)),lone=[...F].filter(f=>!have.has(rstIdOf(f))&&Date.now()-rstAtOf(f)>864e5).slice(0,100);
+  if(lone.length){const {data,error}=await s.from("books").select("id").eq("user_id",uid).in("id",[...new Set(lone.map(rstIdOf))]);if(error)throw error;
+    const alive=new Set((data||[]).map(r=>r.id)),go=lone.filter(f=>!alive.has(rstIdOf(f)));
+    if(go.length){const {error:re}=await s.storage.from("shelf").remove(go.map(rstPath));if(re)throw re;go.forEach(f=>F.delete(f));}}
+  RST.files=F;RST.filesAt=Date.now();
+}
+/* a few books at a time, while nothing is on its way. `hand`: the rehearsal, which waits for nothing */
+async function rstTick(hand){
+  if(RST.busy||!SYNC.on||!SYNC.supa||!SYNC.user||typeof CompressionStream==="undefined"||typeof DecompressionStream==="undefined")return null;
+  if(!hand&&(TEST_RUN||histDev()!=="computer"||!jobsMine()||!SYNC.pulledAt||navigator.onLine===false||!rstAllKnow()))return null;
+  if(SYNC.flushing||SYNC.pulling||SYNC.queue.length)return null;
+  const s=SYNC.supa,uid=SYNC.user.id,lag=hand&&hand.lag!=null?hand.lag:RST_LAG,t0=Date.now(),out={};RST.busy=true;
+  try{const D=await rstLoad();await rstList(s,uid);let n=0,diff=false;
+    for(const b of books){
+      if(!b||!partFull(b.chapters))continue;const d=D[b.id];
+      if(!hand&&d&&d.m===(b.modified||0)&&t0-d.t<(d.w?lag:RST_LOOK))continue;
+      if(n>=RST_MANY&&!hand||Date.now()-t0>RST_MS&&!hand||SYNC.queue.length||SYNC.flushing)break;
+      n++;const r=await rstBook(s,uid,b,lag);out[r]=(out[r]||0)+1;diff=true;
+      D[b.id]={m:b.modified||0,t:Date.now(),w:r==="packed"||r==="wait"||r==="later"?1:0};}
+    if(diff){const live=new Set(books.map(b=>b.id));Object.keys(D).forEach(id=>{if(!live.has(id))delete D[id];});await dbPut("meta",{k:"rest",v:{done:D}});if(out.gone||out.packed)bfCloud=null;}
+    RST.say="";
+  }catch(e){RST.say=String((e&&e.message)||e);if(hand)throw e;}finally{RST.busy=false;}
+  return out;
+}
+/* a line for Books to read here: how far the computer is */
+function rstHtml(){
+  if(!SYNC.on||!bfCloud||!bfCloud.rest)return "";
+  const D=RST.done||{},w=Object.values(D).filter(d=>d.w).length;
+  return `<div class="hint" id="rstLine" style="margin:6px 0 0">📦 The older chapters of ${bfCloud.restN===1?"one story rest":bfCloud.restN.toLocaleString()+" stories rest"} there packed, in ${fmtBytes(bfCloud.rest)}, so your cloud's database has room. Every device still has them all.${w&&histDev()==="computer"?` ${w===1?"One is":w.toLocaleString()+" are"} still on the way.`:""}</div>`;
 }
 /* ┌─ EVERY STORY TAKES THE LIGHT SHAPE ONCE ─────────────────────────────────┐
    │ A story the cloud holds whole takes the light shape only when it is next  │
@@ -20729,6 +20864,8 @@ async function runOp(op){
     /* and its part rows — see THE STORIES TRAVEL LIGHT */
     const {error:pe}=await s.from("books").delete().eq("user_id",uid).like("id",partRowId(op.id,"")+"%");
     if(pe)throw pe;
+    /* and what of it rested — see OLD CHAPTERS REST, PACKED */
+    const zs=await rstFiles(s,op.id);if(zs.length){const {error:ze}=await s.storage.from("shelf").remove(zs.map(rstPath));if(ze)throw ze;}
   }else if(op.kind==="bin"){
     /* one bin entry, one row: written as it stands, or taken away when the map no longer has it — see THE BIN TRAVELS A BOOK AT A TIME */
     const e=trashCloud[op.id];
@@ -23356,6 +23493,7 @@ function jobsPlan(t0){
     ["Audiobooks finished",10*m,FREE_START+9000,()=>abReadyTick()],
     ["corrections on Drive",m,FREE_START+9000,()=>corrDrvTick()],
     ["Google's YouTube file",YTG_EVERY,FREE_START+45000,()=>ythTick()],
+    ["old chapters packed in the cloud",m,FREE_START+60000,()=>rstTick()],
     ["questions on a book three months finished",30*m,4*m,()=>qzAutoTick()],
     ["films' and series' details",5*m,m,()=>{if(!OSC.busy)oscAskSoon(1000);}],
     ["Hardcover's stars",30*m,45000,()=>{HCS.why="";hcsSoon(1000);}],
@@ -27446,6 +27584,7 @@ const GUIDE=[
        ["other","Each other copy (a phone's app, a second browser) has a row as it last said. One with changes that hadn't left it says so in amber: open My Shelf there and they go. One that was <b>closed before it had caught up</b> says that too: keep it open there until ☁ says ✓ Caught up."],
        ["go","When changes have waited a quarter of an hour in any copy, a line at the top of 🏠 Today says which; <b>☁ My copies</b> on it opens this card. 🔎 Jump finds it as <i>my copies</i>."],
        [null,"Covers go up as smaller copies, so they fill less of the free cloud; each device keeps the covers it has. <b>⚙ Settings → 🛟 Backups and room → Books to read here</b> says how much of the cloud is full, and how far the computer has got with making the covers already there smaller, with <b>⏸ Pause</b>."],
+       [null,"The chapters of AI stories fill the cloud's database fastest. A month after they were written the computer packs them into files there, a third of the size, and <b>Books to read here</b> says how many rest. Every device keeps all of them as before, and a chapter you change goes up by itself."],
        [null,"A cover that came off Apple's or Amazon's pages can stay there: its book keeps the address, each device fetches it once and keeps it, and the cloud needs no copy. The computer checks each is the very same picture, and waits for a fresh copy of your pictures in Drive before any leaves the cloud. If a shop loses one, the computer puts its own copy up again."],
        [null,"With the backups going into your Drive, the covers go there too: see <b>☁ Backups into your Drive</b>. A new cover stands in the cloud for 30 days, so every device can fetch it, and then leaves it."],
        [null,"A copy not heard from for a month leaves the list."]],
@@ -28428,6 +28567,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-28.34",go:["set:backups:#bfCard"],guide:["set|copies"],lines:["<b>📦 Room in your cloud.</b> The chapters of AI stories filled the free cloud's database fastest. The older ones move to its file storage now, packed to a third of their size. The computer does it by itself, a few at a time, and checks each pack before anything leaves the database. Nothing changes in the stories: every device still has every chapter. <b>⚙ Settings → 🛟 Backups and room → Books to read here</b> says how many rest."]},
   {v:"2026-12-28.33",go:["set:devices:#setCopies"],noguide:"the syncing does what its guide page already says",lines:["<b>☁ Every mended chapter reaches your other devices.</b> A chapter of an AI story corrected by exactly as many letters as before was taken for unchanged, and stayed on the device where you mended it. A mark or a notebook note could be missed the same way. They all go up now."]},
   {v:"2026-12-28.32",go:["el:challenges:.gdaily"],guide:["chal|play"],lines:["<b>📅 Today's boards are all in sight.</b> <b>🎲 Challenges → 🕹 Games → 📅 Today's boards</b> showed three of its fifteen, and the rest behind a bar to slide. They stand in rows now, on a computer and on a phone."]},
   {v:"2026-12-28.31",go:["tab:care","tab:challenges","tab:overview"],noguide:"the same screens, only quicker",lines:["<b>⏱ Shelf care, Challenges and Today answer sooner on a big shelf.</b> Opening Shelf care a second time, changing a goal, and opening Today in the last days of a month could each hold the page for seconds. The app went over the whole shelf again for every card or book it named. It does so once now."]},
@@ -58594,7 +58734,7 @@ drop policy if exists "door own" on public.door;
 create policy "door own" on public.door for all using (auth.uid() = user_id) with check (auth.uid() = user_id);`;
 const DOOR_GIVE_SQL="alter table public.door add column if not exists give_hash text;";
 /* the version of door-function.ts this build ships: the card asks for it, and the smoke holds the two together */
-const DOOR_VER=7;
+const DOOR_VER=8;
 const doorBase=()=>String(CFG.url||"").replace(/\/+$/,"")+"/functions/v1/door";
 async function doorHash(key){
   const d=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(key))));
@@ -58673,7 +58813,7 @@ async function doorCheck(){
   const row=data&&data[0];
   const lives=doorAddr&&(!row||row.key_hash)?await doorLineLives(row?row.key_hash:""):null;
   if(lives===false)doorForget();
-  return [`✓ The function answers (version ${doorVer}), and its table is there.${doorVer<2?" For the 📚 button it needs the newer file: run the one line under 📚 The button, through your cloud, then 📋 Copy the function, paste it over the old one in Supabase and Deploy.":doorVer<DOOR_VER?" There is a newer file (version "+DOOR_VER+"), so Claude can answer your 🐞 reports: 📋 Copy the function, paste it over the old one in Supabase and Deploy.":""}`,
+  return [`✓ The function answers (version ${doorVer}), and its table is there.${doorVer<2?" For the 📚 button it needs the newer file: run the one line under 📚 The button, through your cloud, then 📋 Copy the function, paste it over the old one in Supabase and Deploy.":doorVer<DOOR_VER?" There is a newer file (version "+DOOR_VER+"), so Claude can still open the older chapters of your AI stories, which rest packed now: 📋 Copy the function, paste it over the old one in Supabase and Deploy.":""}`,
     !row?"No key yet: press Make the key.":`The key was made ${nudgeAgo(row.made)}. ${row.used_at?`Claude last came through ${nudgeAgo(row.used_at)}.`:"Claude hasn't come through yet."}${row.give_hash?" The 📚 button has its key.":""}`,
     ...(lives===true?["✓ The line on this card is the one that works."]:lives===false?["The line this card held has stopped working: a newer key was made since, on another device, or the door was closed."]:[])];
 }
@@ -59403,17 +59543,17 @@ const BF_FREE=1024*1024*1024;
 let bfCloud=null;   /* {total, n, files: Map(bookId → bytes)} | {err} | null, this visit */
 async function bfCloudCount(){
   if(!SYNC.on||!SYNC.supa||!SYNC.user)return null;
-  const s=SYNC.supa,files=new Map();let total=0,n=0;
-  for(const dir of ["covers","images"]){
+  const s=SYNC.supa,files=new Map(),rested=new Set();let total=0,n=0,rest=0;
+  for(const dir of ["covers","images","parts"]){
     for(let off=0;;off+=1000){
       const {data,error}=await s.storage.from("shelf").list(SYNC.user.id+"/"+dir,{limit:1000,offset:off});
       if(error)throw error;
-      (data||[]).forEach(o=>{const sz=+(o.metadata&&o.metadata.size)||0;total+=sz;n++;
+      (data||[]).forEach(o=>{const sz=+(o.metadata&&o.metadata.size)||0;total+=sz;n++;if(dir==="parts"){rest+=sz;rested.add(rstIdOf(o.name));}
         if(dir==="images"&&/^__read__/.test(o.name))files.set(o.name.slice(8).replace(/\.jpg$/,""),sz);});
       if(!data||data.length<1000)break;
     }
   }
-  return {total,n,files};
+  return {total,n,files,rest,restN:rested.size};
 }
 async function bfRows(){
   const rows=[],seen=new Set();
@@ -59514,7 +59654,7 @@ async function refreshBookFiles(again){
   const box=q("#bfCard");if(!box)return;
   drvCardWire(document);   /* the Drive card stands beside this one on Settings */
   if(again||!bfCloud){try{bfCloud=await bfCloudCount();}catch(e){bfCloud={err:(e&&e.message)||"no answer"};}}
-  try{await ccsLoad();await covAtLoad();}catch(e){}
+  try{await ccsLoad();await covAtLoad();await rstLoad();}catch(e){}
   if(!q("#bfCard"))return;
   const rows=await bfRows(),cl=bfCloud&&bfCloud.files?bfCloud.files:null,kept=await drvKeptRows();
   const here=rows.reduce((a,r)=>a+r.here,0),up=cl?rows.reduce((a,r)=>a+(cl.get(r.id)||0),0):0;
@@ -59542,7 +59682,7 @@ async function refreshBookFiles(again){
   box.innerHTML=`${rows.length?`<div class="hrow2" style="gap:8px;align-items:baseline;flex-wrap:wrap"><b>${rows.length} file${rows.length===1?"":"s"}</b><span class="none">${fmtBytes(here)} on this device${cl?` · ${fmtBytes(up)} in the cloud`:""}</span></div>
       <div style="margin-top:6px">${rows.map(line).join("")}</div>`:kept.length?"":`<div class="none">No files yet. 📖 Read it here, on a book's page, takes an EPUB, a PDF, a Word file, an FB2, a comic (.cbz), a web page or a text file of the book.</div>`}
     <div class="hint" style="margin:8px 0 0">${cloudLine}${SYNC.on?` <button class="btn smallbtn" id="bfAgain">↻ Count again</button>`:""}</div>
-    ${ccsHtml()}${covAtHtml()}${cdrHtml()}
+    ${rstHtml()}${ccsHtml()}${covAtHtml()}${cdrHtml()}
     ${ccsOff()&&bfCloud&&!bfCloud.err&&bfCloud.total>BF_FREE*0.8?`<div class="hint" style="color:var(--amber-ink);margin:6px 0 0">Past four-fifths of the free plan — forgetting files you've finished frees the most room.</div>`:""}
     <div class="hint ex" style="margin:6px 0 0">A file given here is kept on every device and once in the cloud. Forget takes it off both at once, and ↶ brings it back. A book you delete keeps its file in Recently deleted for ${TRASH_DAYS} days, then both go.</div>
     ${keptHtml}`;
