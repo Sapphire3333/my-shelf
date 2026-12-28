@@ -846,6 +846,7 @@ try{
   var FINMAP={}; FINISHES.forEach(function(f){FINMAP[f.id]=f;});
   var STATUSES=[
     {id:'wishlist', label:'Wishlist',    bg:'#EDE7FB', fg:'#5B3FA8'},
+    {id:'waiting',  label:'Waiting',     bg:'#E1EDF7', fg:'#28587F'},   /* bought, not begun */
     {id:'progress', label:'In progress', bg:'#FBF0DC', fg:'#B98A2F'},
     {id:'done',     label:'Finished',    bg:'#E6F6EE', fg:'#2F9E63'}
   ];
@@ -1087,7 +1088,7 @@ try{
         if(nph>=1){c.result++;p.ach.result=1;}
       } else {
         if(nph>=1){c.sold++;p.ach.sold=1;}
-        if(nph>=2){c.result++;p.ach.result=1;}
+        if(nph>=2&&!p.noResult){c.result++;p.ach.result=1;}
       }
       if(p.status==='done'||(p.progress||0)>=100){c.done++;p.ach.done=1;}
     });
@@ -1476,9 +1477,13 @@ try{
      everyone photographs the kit before the work. Plenty of projects only have
      a picture of the FINISHED painting: p.noSold says so, and then the first
      photo IS the Result and there is no Sold picture at all. */
+  /* a kit not finished has no Result, whatever stands second: p.noResult, set by
+     addProjects and taken off the moment a photo is made the Result */
+  function oneCover(p){return !!(p.noSold||p.noResult);}
   function coverLabels(p){
     if(kindOf(p)==='drawing')return ['Main',''];
     if(p&&p.noSold)return ['Result',''];
+    if(p&&p.noResult)return ['Sold',''];
     return ['Sold','Result'];
   }
   /* The badge on a photo. Being a cover is decided by position and wins; every
@@ -1884,6 +1889,7 @@ try{
       if(!('edit' in p))p.edit=true;
       if(!p.kind||!KINDMAP[p.kind])p.kind='diamond';   /* everything so far is a diamond painting */
       if(!('noSold' in p))p.noSold=false;
+      if(!('noResult' in p))p.noResult=false;
       if(!p.ach)p.ach={};
       if(!p.media)p.media={};
       if(!p.palette)p.palette=[];
@@ -2727,6 +2733,11 @@ try{
         '<div id="bkList"></div>'+
         '<div class="bk-note">Up to 20 are kept on this device; the oldest drops off. The app also saves one by itself just before any restore, so even restoring the wrong backup can be undone. They are not uploaded to the cloud.</div>'+
       '</div>';
+    html+='<div class="section-lbl">Add projects from a file</div>'+
+      '<div class="backup">'+
+        '<div class="bk-btns"><button class="chipbtn" id="addFile" type="button">'+ico('upload')+' Choose the file</button></div>'+
+        '<div class="bk-note" id="addNote">Puts the projects of a file beside yours, with their photos. Nothing you have is changed, and one already in your list is passed by.</div>'+
+      '</div>';
     html+='<div class="section-lbl">Backup code &amp; files</div>'+
       '<div class="backup">'+
         '<div class="bk-btns">'+
@@ -2755,6 +2766,7 @@ try{
     autoNoteFill();
     wireSaveNow();
     wireBackupBox();
+    wireAddProjects();
     renderBackupList();
     wireSync();
     wireDisplay(pg);
@@ -2890,11 +2902,73 @@ try{
       cb&&cb();
     },function(){toast('That backup could not be read',2000);cb&&cb();});
   }
+  /* ---------- PROJECTS ADDED FROM A FILE ----------
+     A file {app:'diamond-projects', v:1, projects:[…]}, each project in the
+     stored shape with its photos inline. They are put behind the ones there:
+     nothing is replaced or changed. A project is passed by when its id, or its
+     kit code, is in the list already, so the same file twice adds nothing; its
+     tombstone does not count, for the file is a wish to have it. A backup is
+     taken first. The photos are written one project after another, since all
+     at once is tens of megabytes. */
+  function readProjects(text){
+    var j=JSON.parse(text);
+    if(!j||j.app!=='diamond-projects'||!Array.isArray(j.projects)||!j.projects.length)throw new Error('bad');
+    var ids={},codes={},key=function(c){return String(c||'').toLowerCase().replace(/[^a-z0-9]/g,'');};
+    state.paintings.forEach(function(p){ids[p.id]=1;if(key(p.code))codes[key(p.code)]=1;});
+    var add=[],had=0;
+    j.projects.forEach(function(p){
+      if(!p||typeof p!=='object'||!p.name||!/^[a-z0-9_]{3,24}$/i.test(String(p.id||'')))return;
+      if(ids[p.id]||(key(p.code)&&codes[key(p.code)])){had++;return;}
+      ids[p.id]=1; if(key(p.code))codes[key(p.code)]=1; add.push(p);
+    });
+    return {add:add,had:had};
+  }
+  function addProjects(list,say,done){
+    saveBackup(false,function(){
+      var s=normalize({paintings:list}), now=nowTs();
+      achSeed();
+      s.paintings.forEach(function(p,i){   /* counted for the medals, without a word */
+        var c=state.achv.c; c.add=(c.add||0)+1; c.colors=(c.colors||0)+Object.keys(p.colors).length;
+        if(p.photos.length){p.ach.sold=1;c.sold=(c.sold||0)+1;}
+        p.updatedAt=now+i; state.paintings.push(p);
+      });
+      saveNow();
+      var i=0;
+      (function next(){
+        if(i>=s.paintings.length){historyInit();done(s.paintings.length);return;}
+        var p=s.paintings[i++]; say(i,s.paintings.length);
+        STORE.set(photoKey(p.id),JSON.stringify(p.photos||[])).then(function(){setTimeout(next,0);},function(){warnOnce();setTimeout(next,0);});
+      })();
+    },'safety');
+  }
+  function wireAddProjects(){
+    if(!$('addFile'))return;
+    $('addFile').addEventListener('click',function(){
+      var inp=document.createElement('input'); inp.type='file'; inp.accept='.json,application/json';
+      inp.addEventListener('change',function(){
+        var f=inp.files&&inp.files[0]; if(!f)return;
+        $('addNote').textContent='Reading the file…';
+        var rd=new FileReader();
+        rd.onerror=function(){$('addNote').textContent='That file could not be read.';};
+        rd.onload=function(){
+          var r; try{r=readProjects(String(rd.result||''));}catch(e){$('addNote').textContent='That is not a file of projects.';return;}
+          if(!r.add.length){$('addNote').textContent='All '+r.had+' projects in it are in your list already. Nothing was added.';return;}
+          $('addFile').disabled=true;
+          addProjects(r.add,function(i,n){var e=$('addNote');if(e)e.textContent='Adding '+i+' of '+n+'…';},function(n){
+            state.view='paintings'; render(); save();
+            toast(n+' project'+(n===1?'':'s')+' added ✓'+(r.had?' ('+r.had+' were there already)':''),4000);
+          });
+        };
+        rd.readAsText(f);
+      });
+      inp.click();
+    });
+  }
   /* the numbers as one band: a count is shown only when it is not zero, so
      an empty wishlist does not stand there as a big nought */
   function statsHtml(){
     var ps=state.paintings;
-    var byStatus={wishlist:0,progress:0,done:0};
+    var byStatus={wishlist:0,waiting:0,progress:0,done:0};
     var colors=0,spend=0,spendN=0,wish=0,wishN=0;
     ps.forEach(function(p){
       if(p.status&&byStatus.hasOwnProperty(p.status))byStatus[p.status]++;
@@ -2908,6 +2982,7 @@ try{
     var h='<div class="backup band">'+
       st(ps.length,ps.length===1?'project':'projects')+st(byStatus.done,'finished');
     if(byStatus.progress)h+=st(byStatus.progress,'in progress');
+    if(byStatus.waiting)h+=st(byStatus.waiting,'waiting');
     if(byStatus.wishlist)h+=st(byStatus.wishlist,'on the wishlist');
     if(colors)h+=st(colors,'colours chosen');
     var pp=passportUsed();
@@ -3463,7 +3538,7 @@ try{
         (isDraw
           ? '<button class="pbtn'+(i===0?' on':'')+'" id="shSold" type="button">★ Main picture</button>'
           : ('<button class="pbtn'+((!p.noSold&&i===0)?' on':'')+'" id="shSold" type="button" title="Make this the Sold cover">★ Sold</button>'+
-             '<button class="pbtn'+((i===(p.noSold?0:1))?' on':'')+'" id="shResult" type="button" title="Make this the Result cover">★ Result</button>'))+
+             '<button class="pbtn'+((!p.noResult&&i===(p.noSold?0:1))?' on':'')+'" id="shResult" type="button" title="Make this the Result cover">★ Result</button>'))+
         '</div></div>'+
         '<div class="ed-grp"><span class="ed-grp-lbl">In the gallery</span><div class="ed-ring">'+
           '<button class="pbtn" id="shLeft" type="button" aria-label="Move this photo earlier">◀ order</button>'+
@@ -3501,6 +3576,7 @@ try{
           moved(); toast(p.noSold?'★ This is the Result picture — the project simply has no Sold picture':'★ Back to being the Sold cover',2800);
           return;
         }
+        p.noResult=false;
         var a=p.photos.splice(idx(),1)[0], to=Math.min(p.noSold?0:1,p.photos.length);
         p.photos.splice(to,0,a); moved(); toast('★ Set as the Result cover ✓',1300);
       });
@@ -3667,7 +3743,7 @@ try{
     if(!p.photos||!p.photos.length)return '';
     var labels=coverLabels(p);
     var h='<div class="ovphotos frame-'+(p.frame||'landscape')+'">';
-    p.photos.slice(0,n).forEach(function(ph,i){
+    p.photos.slice(0,p.noResult?1:n).forEach(function(ph,i){
       h+='<div class="ovphoto'+(ph.z>1.001?' zoomed':'')+'"><img src="'+thumbSrc(ph)+'" alt="'+esc(p.name)+(labels[i]?(' — '+labels[i]):'')+'" style="'+photoStyle(ph)+'">'+
         (labels[i]?'<span class="ovphoto-lbl">'+labels[i]+'</span>':'')+'</div>';
     });
@@ -5117,7 +5193,7 @@ try{
         if(!p.ach.result&&p.photos.length>=1){p.ach.result=1;achAdd('result',1);}
       }
       else if(!p.ach.sold&&p.photos.length>=1){p.ach.sold=1;achAdd('sold',1);}
-      else if(!p.ach.result&&p.photos.length>=2){p.ach.result=1;achAdd('result',1);}
+      else if(!p.ach.result&&!p.noResult&&p.photos.length>=2){p.ach.result=1;achAdd('result',1);}
     });
   }
 
@@ -5421,7 +5497,7 @@ try{
        third photo onwards is free-floating there */
     /* with no Sold picture only one photo is anchored in the stage, so the
        free-floating ones start one place earlier */
-    var startIdx=p.noSold?1:2;
+    var startIdx=oneCover(p)?1:2;
     /* a drawing shows every photo in its gallery, so nothing floats there */
     if(kindOf(p)==='drawing')return;
     if(p.photos.length<=startIdx)return;
@@ -5793,6 +5869,7 @@ try{
         toast(p.noSold?'This is the Result picture — the project simply has no Sold picture':'Back to being the Sold cover',2800);
         return;
       }
+      p.noResult=false;
       var a=p.photos.splice(arrSel,1)[0]; var to=Math.min(p.noSold?0:1,p.photos.length);
       p.photos.splice(to,0,a); arrSel=to;
       renderPainting(); savePhotos(p.id); pushHistory(); toast('Set as Result cover ✓',1300);
@@ -5808,7 +5885,7 @@ try{
     $('arrReset').addEventListener('click',function(){
       var hostEl=document.getElementById('pageBody')||$('page');
       var hw=(hostEl&&hostEl.clientWidth)||360;
-      var from=p.noSold?1:2, slot=0;
+      var from=oneCover(p)?1:2, slot=0;
       p.photos.forEach(function(photo,i){
         photo.ax=null;photo.ay=null;photo.aw=null;photo.arot=null;photo.aunit=null;
         photo.op=null;photo.back=false;photo.az=null; /* fading, sending behind and the front-to-back order are part of the free layout too */
@@ -6340,7 +6417,7 @@ try{
        arranged keeps its free layout instead, and while you are arranging they
        are up on the page in your hands, so the section stands down rather than
        showing each one twice. */
-    var galleryFrom=isDraw?1:(p.noSold?1:2);
+    var galleryFrom=isDraw?1:(oneCover(p)?1:2);
     var showGallery=isDraw||(!p.arranged&&!arrangeMode);
     var galleryHtml='';
     if(p.photos.length>galleryFrom&&showGallery){
@@ -6354,12 +6431,12 @@ try{
           '</span>';
         }).join('')+'</div>';
     }
-    var canArrange=!isDraw&&p.photos.length>(p.noSold?1:2);
+    var canArrange=!isDraw&&p.photos.length>(oneCover(p)?1:2);
     var photosRow='<div class="photo-btns" style="margin:2px 0 4px;">'+
       '<button class="pbtn" id="phAdd" type="button">＋ Add photo</button>'+
       /* a camera button only where there is a camera to point: a phone or a tablet */
       (navigator.maxTouchPoints>0?'<button class="pbtn" id="phCam" type="button">'+ico('camera')+' Take a photo</button>':'')+
-      (p.photos.length>1?'<button class="pbtn" id="cmpBtn" type="button" title="See both pictures enlarged, side by side">⇔ Compare</button>':'')+
+      (p.photos.length>1&&!p.noResult?'<button class="pbtn" id="cmpBtn" type="button" title="See both pictures enlarged, side by side">⇔ Compare</button>':'')+
       (canArrange?('<button class="pbtn'+(arrangeMode?' on':'')+'" id="arrEnter2" type="button">'+(arrangeMode?'✓ Done':'⇱ Move images')+'</button>'):'')+
       '<button class="pbtn" id="phCheck" type="button" title="Why did a photo come out black or refuse to load?">'+ico('pulse')+' Photo check</button></div>'+
       '<div class="photo-hint" style="margin-bottom:8px;">'+(p.photos.length
@@ -6391,7 +6468,7 @@ try{
         '<div class="vw-stage">'+
           (isDraw?heroHtml:(p.noSold?'':sideHtml(0,'Sold')))+
           '<div class="vw-card'+(detailsOpen?' editing':'')+'" id="detailsCard">'+(detailsOpen?detailsFormHtml(p):detailsReadHtml(p))+'</div>'+
-          (isDraw?'':sideHtml(p.noSold?0:1,'Result'))+
+          (isDraw||p.noResult?'':sideHtml(p.noSold?0:1,'Result'))+
         '</div>'+
         photosRow+galleryHtml+
         (colorsOpen?coloursEditorHtml(p):coloursReadHtml(p))+
