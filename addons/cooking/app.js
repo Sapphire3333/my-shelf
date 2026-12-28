@@ -536,7 +536,103 @@ const Sync = {
   async setMeta(key, value) {
     await this.supa.from(T_META).upsert({ user_id: this.user.id, key, value });
   },
+  /* the same two, but an answer that never came is no empty row */
+  async readMeta(key) {
+    const { data, error } = await this.supa.from(T_META).select("value").eq("key", key).maybeSingle();
+    if (error) throw error;
+    return data ? data.value : null;
+  },
+  async writeMeta(key, value) {
+    const { error } = await this.supa.from(T_META).upsert({ user_id: this.user.id, key, value });
+    if (error) throw error;
+  },
 };
+
+/* ------------------------------------------------------------------ */
+/*  THE SMALL THINGS, ON EVERY DEVICE                                  */
+/*  The pantry, the week plan, the shopping list, your own times, the  */
+/*  steps ticked while cooking, the frame and the background. Each used */
+/*  to travel whole, or not at all: a pantry came down only onto an    */
+/*  empty one and otherwise wrote over the cloud's, the plan went up    */
+/*  and never came back, the list never left. So two devices could not  */
+/*  agree, and the last one opened won.                                 */
+/*  Now all of it is taken apart into single facts ("this is ticked",   */
+/*  "Thursday holds these meals"), smallFlat, each with the moment it   */
+/*  was last changed here (small.at; 1 where nobody knows). What is     */
+/*  taken away stays as null for SMALL_KEEP, or another device would    */
+/*  bring it back. smallMerge takes the newer of each fact, so a tick   */
+/*  in the shop and a meal planned at home both stay, whichever device  */
+/*  speaks first. The lot is one row of the cloud, "small", read before */
+/*  it is written (smallSync); a device's own copy is meta "small".     */
+/*  A background of your own picture stays on the device that has it.   */
+/* ------------------------------------------------------------------ */
+const SMALL_KEEP = 120 * 86400000;
+function smallFlat(s, was) {
+  const v = {};
+  const p = s.pantry || {}, sh = s.shopping || {};
+  for (const k of Object.keys(p.have || {})) v["have:" + k] = !!p.have[k];
+  for (const k of p.custom || []) v["own:" + k] = 1;
+  for (const k of Object.keys(s.plan || {})) if ((s.plan[k] || []).length) v["day:" + k] = s.plan[k];
+  for (const k of sh.mealIds || []) v["buy:" + k] = 1;
+  for (const k of sh.extra || []) v["more:" + k] = 1;
+  for (const k of Object.keys(sh.ticked || {})) if (sh.ticked[k]) v["got:" + k] = 1;
+  for (const r of s.customTemps || []) if (r && r.id) v["temp:" + r.id] = r;
+  for (const k of Object.keys(s.cookProgress || {})) v["cook:" + k] = s.cookProgress[k];
+  if (s.theme && s.theme !== "none") v["look:frame"] = s.theme;
+  if (s.background && !s.background.custom && s.background.id && s.background.id !== "paper") v["look:back"] = s.background.id;
+  else if (s.background && s.background.custom && was && was["look:back"]) v["look:back"] = was["look:back"];   // a picture of your own says nothing of the others
+  return v;
+}
+function smallBuild(small) {
+  const o = { pantry: { have: {}, custom: [] }, plan: {}, shopping: { mealIds: [], ticked: {}, extra: [] }, customTemps: [], cookProgress: {}, theme: "none", back: "paper" };
+  const keys = Object.keys(small.vals).filter((k) => small.vals[k] !== null)
+    .sort((a, b) => (small.at[a] || 0) - (small.at[b] || 0) || (a < b ? -1 : 1));
+  for (const key of keys) {
+    const i = key.indexOf(":"), kind = key.slice(0, i), k = key.slice(i + 1), v = small.vals[key];
+    if (kind === "have") o.pantry.have[k] = v;
+    else if (kind === "own") o.pantry.custom.push(k);
+    else if (kind === "day") o.plan[k] = v;
+    else if (kind === "buy") o.shopping.mealIds.push(k);
+    else if (kind === "more") o.shopping.extra.push(k);
+    else if (kind === "got") o.shopping.ticked[k] = true;
+    else if (kind === "temp") o.customTemps.push(v);
+    else if (kind === "cook") o.cookProgress[k] = v;
+    else if (key === "look:frame") o.theme = v;
+    else if (key === "look:back") o.back = v;
+  }
+  return o;
+}
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/* the facts that differ from what was last known, stamped; null when none does */
+function smallStamp(small, vals, now) {
+  const out = { vals: { ...small.vals }, at: { ...small.at } };
+  let n = 0;
+  for (const k of new Set([...Object.keys(small.vals), ...Object.keys(vals)])) {
+    const was = small.vals[k] === undefined ? null : small.vals[k], is = vals[k] === undefined ? null : vals[k];
+    if (same(was, is)) continue;
+    out.vals[k] = is; out.at[k] = now; n++;
+  }
+  return n ? out : null;
+}
+function smallMerge(a, b, now) {
+  const out = { vals: {}, at: {} };
+  for (const k of new Set([...Object.keys(a.vals), ...Object.keys(b.vals)])) {
+    const x = a.vals[k] === undefined ? null : a.vals[k], y = b.vals[k] === undefined ? null : b.vals[k];
+    const s = k in a.vals ? a.at[k] || 1 : 0, t = k in b.vals ? b.at[k] || 1 : 0;
+    /* of two from the same moment the fuller one, the same way round on both devices */
+    const rank = (v) => (v === null ? "" : v === false ? "0" : JSON.stringify(v));
+    const mine = s !== t ? s > t : rank(x).length !== rank(y).length ? rank(x).length > rank(y).length : rank(x) >= rank(y);
+    const v = mine ? x : y, at = Math.max(s, t);
+    if (v === null && at < now - SMALL_KEEP) continue;
+    out.vals[k] = v; out.at[k] = at;
+  }
+  return out;
+}
+const smallSame = (a, b) => {
+  const k = Object.keys(a.vals);
+  return k.length === Object.keys(b.vals).length && k.every((x) => x in b.vals && a.at[x] === b.at[x] && same(a.vals[x], b.vals[x]));
+};
+const smallUndated = (vals) => ({ vals, at: Object.fromEntries(Object.keys(vals).map((k) => [k, 1])) });
 
 /* ------------------------------------------------------------------ */
 /*  Timers                                                             */
@@ -2941,6 +3037,9 @@ function CookingOrganizer() {
   };
   const timers = useTimers();
   const unsynced = useRef(false);          // real edits made here since the last sync
+  const small = useRef({ vals: {}, at: {} });   // see THE SMALL THINGS, ON EVERY DEVICE
+  const smallTimer = useRef(null);
+  const smallBusy = useRef(false);
   const lastSyncAt = useRef(0);
   const savedIds = useRef([]);
   const deletions = useRef({});
@@ -2997,28 +3096,35 @@ function CookingOrganizer() {
 
   useEffect(() => {
     (async () => {
+      const now = {};                      // what is read below, for the small things
       try {
         const s = await idb.get("meta", "settings");
-        if (s && s.theme && FRAMES[s.theme]) setTheme(s.theme);
+        if (s && s.theme && FRAMES[s.theme]) { setTheme(s.theme); now.theme = s.theme; }
       } catch { /* no settings yet */ }
       try { deletions.current = (await idb.get("meta", "deletions")) || {}; } catch { /* none */ }
       try {
         const p = await idb.get("meta", "pantry");
-        if (p && p.have) setPantryState({ have: p.have || {}, custom: p.custom || [] });
+        if (p && p.have) { now.pantry = { have: p.have || {}, custom: p.custom || [] }; setPantryState(now.pantry); }
       } catch { /* none */ }
-      try { setCustomTempsState((await idb.get("meta", "customTemps")) || []); } catch { /* none */ }
+      try { now.customTemps = (await idb.get("meta", "customTemps")) || []; setCustomTempsState(now.customTemps); } catch { /* none */ }
       try {
         const b = await idb.get("meta", "background");
-        if (b && b.id) setBackgroundState(b);
+        if (b && b.id) { setBackgroundState(b); now.background = b; }
         const blob = await idb.get("images", BG_KEY);
         if (blob) setCustomBgUrl(urlFor(BG_KEY, blob));
       } catch { /* no background chosen yet */ }
       try {
         const s = await idb.get("meta", "shopping");
-        if (s && Array.isArray(s.mealIds)) setShoppingState({ mealIds: s.mealIds, ticked: s.ticked || {}, extra: s.extra || [] });
+        if (s && Array.isArray(s.mealIds)) { now.shopping = { mealIds: s.mealIds, ticked: s.ticked || {}, extra: s.extra || [] }; setShoppingState(now.shopping); }
       } catch { /* no list yet */ }
-      try { setCookProgress((await idb.get("meta", "cookProgress")) || {}); } catch { /* none */ }
-      try { setPlanState((await idb.get("meta", "plan")) || {}); } catch { /* nothing planned */ }
+      try { now.cookProgress = (await idb.get("meta", "cookProgress")) || {}; setCookProgress(now.cookProgress); } catch { /* none */ }
+      try { now.plan = (await idb.get("meta", "plan")) || {}; setPlanState(now.plan); } catch { /* nothing planned */ }
+      try {
+        /* the first time nobody knows when any of it was set; after that, what
+           differs was changed by a restored backup and counts from now */
+        const kept = await idb.get("meta", "small");
+        small.current = kept && kept.vals && kept.at ? smallStamp(kept, smallFlat(now, kept.vals), Date.now()) || kept : smallUndated(smallFlat(now));
+      } catch { small.current = smallUndated(smallFlat(now)); }
       try {
         const d = await idb.get("meta", "dark");
         if (d) setDark(d);
@@ -3046,7 +3152,6 @@ function CookingOrganizer() {
   const changeTheme = (t) => {
     setTheme(t);
     idb.put("meta", { theme: t }, "settings").catch(() => { });
-    if (Sync.user) Sync.setMeta("settings", { theme: t }).catch(() => { });
   };
   /* These two are passed straight down so callers can use functional updates —
      ticking several pantry items quickly must not clobber earlier ticks.
@@ -3057,13 +3162,11 @@ function CookingOrganizer() {
   useEffect(() => {
     if (!ready) return;
     idb.put("meta", pantry, "pantry").catch(() => { });
-    if (Sync.user) Sync.setMeta("pantry", pantry).catch(() => { });
   }, [pantry, ready]);
 
   useEffect(() => {
     if (!ready) return;
     idb.put("meta", customTemps, "customTemps").catch(() => { });
-    if (Sync.user) Sync.setMeta("customTemps", customTemps).catch(() => { });
   }, [customTemps, ready]);
 
   const setShopping = setShoppingState;
@@ -3081,8 +3184,52 @@ function CookingOrganizer() {
   useEffect(() => {
     if (!ready) return;
     idb.put("meta", plan, "plan").catch(() => { });
-    if (Sync.user) Sync.setMeta("plan", plan).catch(() => { });
   }, [plan, ready]);
+
+  /* ---------- the small things, on every device ---------- */
+  const smallShow = useCallback((next) => {
+    const o = smallBuild(next);
+    small.current = next;                  // first, or what is shown below would count as changed here
+    setPantryState(o.pantry); setPlanState(o.plan); setShoppingState(o.shopping);
+    setCustomTempsState(o.customTemps); setCookProgress(o.cookProgress);
+    setTheme(FRAMES[o.theme] ? o.theme : "none");
+    idb.put("meta", { theme: o.theme }, "settings").catch(() => { });
+    setBackgroundState((b) => {
+      if (b.custom || b.id === o.back) return b;
+      const nb = { id: o.back, custom: false };
+      idb.put("meta", nb, "background").catch(() => { });
+      return nb;
+    });
+  }, []);
+  const smallSync = useCallback(async () => {
+    if (!Sync.user || smallBusy.current) return;
+    smallBusy.current = true;
+    try {
+      let there = await Sync.readMeta("small");
+      const first = !there || !there.vals || !there.at;
+      if (first) {
+        /* before this row there was one for each, whole */
+        const [p, t, l, b, s] = await Promise.all(["pantry", "customTemps", "plan", "background", "settings"].map((k) => Sync.readMeta(k)));
+        there = smallUndated(smallFlat({ pantry: p || {}, customTemps: Array.isArray(t) ? t : [], plan: l || {}, background: b, theme: s && s.theme }));
+      }
+      const here = small.current, both = smallMerge(here, there, Date.now());
+      if (!smallSame(both, here)) { smallShow(both); idb.put("meta", both, "small").catch(() => { }); }
+      if (first || !smallSame(both, there)) await Sync.writeMeta("small", { v: 1, vals: both.vals, at: both.at });
+    } finally { smallBusy.current = false; }
+  }, [smallShow]);
+  useEffect(() => {
+    if (!ready) return;
+    const next = smallStamp(small.current, smallFlat({ pantry, plan, shopping, customTemps, cookProgress, theme, background }, small.current.vals), Date.now());
+    if (next) small.current = next;
+    idb.put("meta", small.current, "small").catch(() => { });
+    if (!next || !user) return;
+    clearTimeout(smallTimer.current);
+    const go = () => {
+      if (smallBusy.current) { smallTimer.current = setTimeout(go, 600); return; }
+      smallSync().catch(() => { /* offline: the next sync has it */ });
+    };
+    smallTimer.current = setTimeout(go, 1200);
+  }, [pantry, plan, shopping, customTemps, cookProgress, theme, background, ready, user, smallSync]);
 
   /* "auto" leaves it to the system, which is what most people want most of the
      time; the explicit settings are for when it's wrong. */
@@ -3103,7 +3250,6 @@ function CookingOrganizer() {
   const setBackground = (b) => {
     setBackgroundState(b);
     idb.put("meta", b, "background").catch(() => { });
-    if (Sync.user) Sync.setMeta("background", b).catch(() => { });
   };
   /* The picture is stored like any other photo — downscaled, as a Blob — but
      under a reserved key so the orphan sweep leaves it alone. */
@@ -3595,19 +3741,7 @@ function CookingOrganizer() {
         refreshBackups();
       } catch { /* snapshots are a convenience; never fail a sync over them */ }
 
-      const remoteSettings = await Sync.getMeta("settings");
-      if (remoteSettings && remoteSettings.theme && FRAMES[remoteSettings.theme] && remoteSettings.theme !== theme) {
-        setTheme(remoteSettings.theme);
-        await idb.put("meta", { theme: remoteSettings.theme }, "settings");
-      } else {
-        await Sync.setMeta("settings", { theme });
-      }
-      const remotePantry = await Sync.getMeta("pantry");
-      if (remotePantry && remotePantry.have && !Object.keys(pantry.have || {}).length) setPantry(remotePantry);
-      else await Sync.setMeta("pantry", pantry);
-      const remoteTemps = await Sync.getMeta("customTemps");
-      if (Array.isArray(remoteTemps) && remoteTemps.length && !customTemps.length) setCustomTemps(remoteTemps);
-      else await Sync.setMeta("customTemps", customTemps);
+      await smallSync();
 
       setDirty(true);
       lastSyncAt.current = Date.now();
@@ -3625,7 +3759,7 @@ function CookingOrganizer() {
       setSyncing(false);
       refreshUsage();
     }
-  }, [saveAll, theme, pantry, customTemps, refreshUsage, refreshBackups]);
+  }, [saveAll, smallSync, refreshUsage, refreshBackups]);
 
   const syncedOnce = useRef(false);
   useEffect(() => {
