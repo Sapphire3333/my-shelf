@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.18.2
-// @description  A 📚 button at claude.ai, AO3 and fanfiction.net: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
+// @version      2026.12.28.1
+// @description  A 📚 button at claude.ai, AO3 and fanfiction.net: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; on a community at fanfiction.net it brings the list of its stories; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
 // @match        https://archiveofourown.org/*
@@ -149,6 +149,83 @@ function ficMark(site,here,doc,prog,keep){
   }else return Promise.reject(new Error("not a fic's page"));
   return whole.then(function(got){return pack({myShelfFic:1,v:1,here:clean,site:site,chapters:got.chapters,html:got.html});})
     .then(function(packed){return keep(packed,clean);});
+}
+
+/* ┌─ 📚 A COMMUNITY'S LIST, PAGE BY PAGE ────────────────────────────────────┐
+   │ On a community's page at fanfiction.net the round 📚 opens a small box   │
+   │ (comWalk): this page, or all of them. It takes what the list itself      │
+   │ shows of each story (comRead): title, writer, link, the blurb and the    │
+   │ grey line under it. The stories' own words are never asked for.          │
+   │ All of them asks for one page after another, through this browser as the │
+   │ reader is there, with PACE ms between two. The site asks now and then    │
+   │ that a person proves to be one; then a page without its list comes back. │
+   │ That is never gone round: the walk stops, says which page to open by     │
+   │ hand, and goes on from there at the next press. Where it stands is kept  │
+   │ (o.save), so a tab closed half way loses nothing. SEND pages at a time    │
+   │ go to My Shelf (o.send), the road a fic goes. The app's side is           │
+   │ ficListTake.                                                              │
+   └───────────────────────────────────────────────────────────────────────────┘ */
+function comRead(doc,here){
+  var t=function(e){return e?String(e.textContent||"").replace(/\s+/g," ").trim():"";},rows=[];
+  var m=String(here||"").match(/\/community\/([^\/]+)\/(\d+)/),name="",of=0,on=1,pat="";
+  [].slice.call(doc.querySelectorAll("div.z-list")).forEach(function(z){
+    var a=z.querySelector("a.stitle"),id=a&&(String(a.getAttribute("href")||"").match(/\/s\/(\d+)/)||[])[1];if(!id)return;
+    var by=z.querySelector('a[href*="/u/"]'),ind=z.querySelector(".z-indent"),gr=z.querySelector(".z-padtop2"),bl="";
+    if(ind)for(var n=ind.firstChild;n;n=n.nextSibling)if(n!==gr)bl+=n.textContent||"";
+    rows.push([id,t(a),t(by),bl.replace(/\s+/g," ").trim().slice(0,600),t(gr)]);});
+  [].slice.call(doc.querySelectorAll('a[href*="/community/"]')).forEach(function(a){
+    var h=String(a.getAttribute("href")||""),x=h.match(/^(.*\/community\/[^\/]+\/(\d+)\/\d+\/\d+\/)(\d+)(\/.*)$/);
+    if(!x||!m||x[2]!==m[2])return;var k=+x[3];if(k>of&&k<100000)of=k;if(!pat)pat=x[1]+"%"+x[4];});
+  var c=[].slice.call(doc.querySelectorAll("center")).map(t).filter(function(x){return /\bPage\b/.test(x);})[0]||"",all=(c.match(/^([\d,]+)\s*\|/)||[])[1];
+  var cur=String(here||"").match(/\/community\/[^\/]+\/\d+\/\d+\/\d+\/(\d+)\//);if(cur)on=+cur[1];
+  name=t(doc.querySelector(".tcat b"))||(m?decodeURIComponent(m[1]).replace(/-/g," "):"");
+  return {id:m?m[2]:"",name:name,on:on,of:Math.max(of,on),all:all?+all.replace(/,/g,""):0,pat:pat,rows:rows};
+}
+function comWalk(o){
+  var D=o.doc||document,PACE=o.pace||6000,SEND=o.at_once||10,P=comRead(D,o.here),busy=false,stop=false,done=false,note="";
+  var K=(o.load&&o.load(P.id))||null;if(!K||K.of!==P.of||!(K.next>1)||K.next>P.of)K=null;
+  var mk=function(tag,css,text){var e=D.createElement(tag);if(css)e.style.cssText=css;if(text!=null)e.textContent=text;return e;};
+  var btn=function(css,text,f){var b=mk("button","font:600 15px/1.2 system-ui,sans-serif;padding:10px 14px;border-radius:999px;border:1px solid #cfc8be;background:#fff;color:#28231f;cursor:pointer;min-height:44px;"+(css||""),text);b.type="button";b.addEventListener("click",f);return b;};
+  var ON="background:#0f766e;color:#fff;border-color:#0f766e;";
+  var box=mk("div","position:fixed;right:10px;top:72px;z-index:2147483647;width:min(360px,calc(100vw - 20px));box-sizing:border-box;padding:14px;border-radius:16px;background:#fbf9f6;color:#28231f;border:1px solid #cfc8be;box-shadow:0 10px 40px rgba(0,0,0,.35);font:15px/1.45 system-ui,sans-serif;text-align:left;display:grid;gap:10px");
+  box.setAttribute("role","dialog");box.setAttribute("aria-label","A community's list to My Shelf");
+  var mins=function(n){var x=Math.max(1,Math.round(n*(PACE+1200)/60000));return x+" minute"+(x===1?"":"s");};
+  var shut=function(){stop=true;if(box.parentNode)box.parentNode.removeChild(box);if(o.closed)o.closed();};
+  function paint(){box.textContent="";
+    var h=mk("div","display:flex;gap:10px;align-items:flex-start");h.appendChild(mk("b","font:700 17px/1.25 Georgia,serif;flex:1;min-width:0;overflow-wrap:anywhere","📚 "+(P.name||"This community")));h.appendChild(btn("padding:6px 12px;min-height:36px;","✕",shut));box.appendChild(h);
+    if(!P.rows.length){box.appendChild(mk("div","","There is no list of stories on this page."));return;}
+    box.appendChild(mk("div","color:#6c635b",(P.all?P.all.toLocaleString()+" stories on ":"")+P.of.toLocaleString()+" page"+(P.of===1?"":"s")+". The list only: titles, writers, links and blurbs. My Shelf leaves out the ones you have."));
+    if(note){var n=mk("div","font-weight:600",note);n.setAttribute("role","status");box.appendChild(n);}
+    var f=mk("div","display:flex;flex-wrap:wrap;gap:8px");
+    if(busy)f.appendChild(btn("","■ Stop",function(){stop=true;note="Stopping after this page…";paint();}));
+    else if(!done){
+      if(P.of>1){var g=btn(ON,K?"▶ Go on from page "+K.next:"All "+P.of.toLocaleString()+" pages, "+mins(P.of-1),all);g.setAttribute("data-com","all");f.appendChild(g);}
+      var one=btn(P.of>1?"":ON,"This page",function(){busy=true;note="Sending…";paint();Promise.resolve(send([[P.on,P.rows]])).then(function(){busy=false;note="✓ "+P.rows.length+" stories sent to My Shelf.";paint();},fail);});one.setAttribute("data-com","one");f.appendChild(one);
+      if(K){var a=btn("","Begin again",function(){K=null;if(o.save)o.save(P.id,null);paint();});f.appendChild(a);}}
+    box.appendChild(f);}
+  function send(L){var rows=[],pg=[];L.forEach(function(x){pg.push(x[0]);rows=rows.concat(x[1]);});
+    return o.send({v:1,site:"ffnet",id:P.id,name:P.name,pages:pg,of:P.of,rows:rows});}
+  function fail(e){busy=false;note="⚠ "+((e&&e.message)||e);paint();}
+  function all(){
+    if(!P.pat){fail(new Error("the links to the other pages aren't on this page"));return;}
+    var next=K?K.next:1,L=[],got=0;busy=true;stop=false;
+    var keepAt=function(n){K={next:n,of:P.of};if(o.save)o.save(P.id,n>P.of?null:K);};
+    /* what has been read goes off before the place moves on: a tab closed in between reads those pages again, and loses none */
+    var flush=function(){if(!L.length)return Promise.resolve();var x=L;return Promise.resolve(send(x)).then(function(){L=[];keepAt(x[x.length-1][0]+1);});};
+    var step=function(){
+      if(stop||next>P.of)return flush();
+      note="Page "+next.toLocaleString()+" of "+P.of.toLocaleString()+(got?", "+got.toLocaleString()+" stories so far":"")+". About "+mins(P.of-next+1)+" left. Keep this tab open.";paint();
+      var k=next,p=k===P.on?Promise.resolve(P):Promise.resolve(o.get(P.pat.replace("%",k))).then(function(r){
+        var t=String((r&&r.text)||""),Q=r&&r.status>=200&&r.status<300&&/z-list/.test(t)?comRead(new DOMParser().parseFromString(t,"text/html"),P.pat.replace("%",k)):null;
+        if(!Q||!Q.rows.length){var e=new Error("fanfiction.net didn't show page "+k+" of the list"+(r&&(r.status===403||r.status===503||r.status===429)?" and asks for a pause, or to see that you are a person":"")+". Open that page yourself, wait until its stories stand there, then press 📚 again: it goes on from there.");e.wall=k;throw e;}
+        return Q;});
+      return p.then(function(Q){L.push([k,Q.rows]);got+=Q.rows.length;next=k+1;return L.length>=SEND?flush():null;}).then(function(){
+        if(stop||next>P.of)return flush();return o.pause(PACE).then(step);});};
+    paint();
+    step().then(function(){busy=false;if(next>P.of){done=true;if(o.save)o.save(P.id,null);note="✓ All "+P.of.toLocaleString()+" pages: "+got.toLocaleString()+" stories sent to My Shelf.";}
+      else note="Stopped after page "+(next-1)+". "+got.toLocaleString()+" stories sent.";paint();},
+      function(e){return flush().catch(function(){}).then(function(){if(e&&e.wall)keepAt(e.wall);fail(e);});});}
+  paint();return {el:box,all:all,read:P,note:function(){return note;},shut:shut};
 }
 
 var CHAT_TAG=/\s+([FOSH]\d+(?:\.\d+)?)((?:\s+[#(\[]?[A-Za-z]{0,3}\.?\d{1,4}[A-Za-z]?[)\]]?){0,2})\s*$|(?<!\b(?:[Rr]ank|[Cc]lass|[Gg]rade|[Tt]ier|[Pp]lan|[Pp]art|[Oo]f))\s+([FOSH])\s*$/;
@@ -298,9 +375,10 @@ function chatMany(o){
   /* on a chat it brings that chat; anywhere else but the sign-in and the settings, it opens the list of them all */
   var onChat=function(){return /\/chat\/[0-9a-f-]{36}/.test(location.pathname);};
   /* a fic's page: a work at AO3, any chapter of a story at fanfiction.net — see 📚 A FIC, WHOLE, FROM ITS OWN PAGE */
+  var onCom=function(){return SITE==="ffnet"&&/^\/community\/[^\/]+\/\d+/.test(location.pathname);};
   var onFic=function(){return SITE==="ao3"?/^\/works\/\d+/.test(location.pathname):SITE==="ffnet"?/^\/s\/\d+/.test(location.pathname):false;};
-  var show=function(){btn.style.display=SITE!=="claude"?(onFic()?"block":"none"):/^\/(?:login|settings|oauth|onboarding|share|artifact|code)\b/.test(location.pathname)?"none":"block";
-    var t=SITE!=="claude"?"Bring this fic into My Shelf, whole":onChat()?"Bring this chat into My Shelf":"Bring many chats into My Shelf";if(btn.title!==t){btn.title=t;btn.setAttribute("aria-label",t);}};
+  var show=function(){btn.style.display=SITE!=="claude"?(onFic()||onCom()?"block":"none"):/^\/(?:login|settings|oauth|onboarding|share|artifact|code)\b/.test(location.pathname)?"none":"block";
+    var t=onCom()?"Bring this community's list into My Shelf":SITE!=="claude"?"Bring this fic into My Shelf, whole":onChat()?"Bring this chat into My Shelf":"Bring many chats into My Shelf";if(btn.title!==t){btn.title=t;btn.setAttribute("aria-label",t);}};
   /* the words selected in the chat, kept a minute */
   var selNow=function(){try{return String(document.getSelection()||"").trim();}catch(e){return "";}};
   var lastSel="",lastAt=0,keepSel=function(){var t=selNow();if(t){lastSel=t;lastAt=Date.now();}};
@@ -357,7 +435,19 @@ function chatMany(o){
     if(cloudOn())return cloudSend({id:id,here:here,at:Date.now(),fic:1,chat:packed,quotes:[]}).then(function(){say("☁ Sent to your cloud: the whole fic goes onto your shelf, with its file, on whichever copy of My Shelf next syncs.");return id;},
       function(e){ficHere(packed,here,id);say("📚 Kept here instead ("+((e&&e.message)||e)+"): the whole fic goes onto your shelf when My Shelf is open in this browser.");return id;});
     ficHere(packed,here,id);say("📚 Kept in this browser: the whole fic goes onto your shelf, with its file, when My Shelf is open here. Not sent to your cloud: this browser's button has no key yet. Make it once in My Shelf (⚙ Settings → 🔑 Keys and services → 🚪 A door for Claude → 📚 The button, through your cloud), then open My Shelf in this browser: the button takes it by itself.");return id;};
-  var busyFic=false;
+  var busyFic=false,C=null;
+  /* a community's list — see 📚 A COMMUNITY'S LIST, PAGE BY PAGE */
+  var com=function(){if(C)return;var at="mscom:";
+    var pack=function(data){return new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer().then(function(buf){
+      var b=new Uint8Array(buf),s="";for(var i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");});};
+    C=comWalk({here:location.href,load:function(id){return gv(at+id,null);},save:function(id,v){if(v)sv(at+id,v);else dv(at+id);},closed:function(){C=null;},
+      pause:function(ms){return new Promise(function(r){setTimeout(r,ms);});},
+      get:function(url){return W.fetch(new URL(url,location.origin).href,{credentials:"include"}).then(function(r){return r.text().then(function(t){return {status:r.status,text:t};});});},
+      send:function(L){return pack({myShelfFic:1,v:1,html:"",list:L}).then(function(packed){
+        var id=Date.now().toString(36)+Math.random().toString(36).slice(2,7),here="https://www.fanfiction.net/community/x/"+L.id+"/#"+L.pages[0];
+        if(cloudOn())return cloudSend({id:id,here:here,at:Date.now(),fic:1,chat:packed,quotes:[]}).catch(function(){ficHere(packed,here,id);});
+        ficHere(packed,here,id);});}});
+    (document.body||document.documentElement).appendChild(C.el);};
   try{GM_addValueChangeListener(Q,function(n,o,v,remote){if(!remote)return;var q=[].concat(v||[]);
     for(var k in mine)if(!q.some(function(x){return x&&x.id===k;})){delete mine[k];say("✓ It's in My Shelf.");}});}catch(e){}
   /* the list of every chat — see 📚 MANY CHATS AT ONCE */
@@ -398,6 +488,7 @@ function chatMany(o){
   btn.addEventListener("click",function(){
     var app=gv(KEY,"");
     if(!app){alert("📚 Open My Shelf once in this browser first, so the button knows where it is. Then press it again here.");return;}
+    if(onCom()){com();return;}
     if(SITE!=="claude"){if(busyFic)return;busyFic=true;btn.textContent="⏳";
       Promise.resolve().then(function(){return ficMark(SITE,location.href,document,function(t){btn.textContent=t;},keepFic);})
         .then(function(){busyFic=false;btn.textContent="📚";},function(e){busyFic=false;btn.textContent="📚";alert("📚 My Shelf couldn't read this fic: "+((e&&e.message)||e));});return;}
