@@ -28571,6 +28571,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-28.40",nogo:1,noguide:"the reader does it by itself; no button changed",lines:["<b>📄 Scanned pages line up.</b> In a scanned book some pages stood wider or further to one side than the next. The shadow along the paper's edge was taken for print. Now only the letters count, so every page is the same width, its letters the same size, and its lines start under the ones before. Your scans are looked through once more, by themselves, while you read."]},
   {v:"2026-12-28.39",go:["lib:voices"],guide:["book|gvoice"],lines:["<b>🗣 One count for all of Google's voices.</b> The <b>Studio</b> voices had free words of their own beside the others. Google doesn't say plainly that they do, so both now count together against one month's free words, and the app stops at the same safe place. What is left stands in <b>📚 Library → 🎧 Audiobooks → 🗣 Google's voices</b>, and on a book's page."]},
   {v:"2026-12-28.38",go:["set:addons:#setAddons"],guide:["set|addons"],lines:["<b>💠 Diamond Painting takes in many kits at once.</b> In its own Settings, <b>Add projects from a file</b> puts them beside yours, with pictures, codes and colours. Nothing there is changed, and a backup is taken first.","<b>Waiting</b> is a new status, for a kit you have and haven't begun. Such a kit has no Result picture until you give it one."]},
   {v:"2026-12-28.37",go:["lib:voices"],guide:["book|gvoice"],lines:["<b>🗣 Four more voices.</b> Google's <b>Studio</b> voices, a man and a woman from Britain and from America, stand under the others in <b>📚 Library → 🎧 Audiobooks → 🗣 Google's voices</b>, and in the list of voices on a book's page."]},
@@ -69334,12 +69335,18 @@ const pdfLabel=(P,i)=>(P.labels&&P.labels[i])||String(i+1);
    │ (PDF_INK) on a printed file. A SCAN has no white: its paper is cream or  │
    │ grey to the sheet's edge, and its pages stand each a little off, so one   │
    │ drawn under another steps left or right. A sheet that is mostly not       │
-   │ white (PDF_SCAN_INK) is measured by its print instead (pdfScanBox: the    │
-   │ paper's tone is what most of the sheet has, ink what stands well below   │
-   │ it, a row or column nearly all dark is the scanner's edge, and the rim   │
-   │ is never print), and its box carries a 1 as a fifth value. When half the │
-   │ sheets seen are scans (T.scanBook) each sheet is cut to its own print,   │
-   │ so the print of every page lands at the same place and size; until then │
+   │ white (PDF_SCAN_INK) is measured by its print instead (pdfScanBox), and   │
+   │ its box carries a fifth value: 1, or 2 for paper with nothing on it. Ink  │
+   │ is what is darker than the paper right beside it (PDF_SCAN_NEAR dots). It │
+   │ was what is darker than the sheet's usual tone, so the shadow by a book's │
+   │ spine was print: measured on three children's paperbacks, one sheet in    │
+   │ three came out 4 to 19% too wide, and stood that much smaller and to one  │
+   │ side. What runs in from the sheet's edge, a line longer than letters make │
+   │ and a speck alone are none either, and a cover is shown whole. When half  │
+   │ the sheets seen are scans (T.scanBook) each sheet is cut to the width the │
+   │ print has on its side of the book (pdfScanAt), so every page is as wide   │
+   │ as the next, its letters one size (pdfScanK), its lines under theirs;     │
+   │ until then                                                               │
    │ a scan box counts as no edges (pdfBx), so a photo on a white page is     │
    │ never cut. A sheet with words in its text layer is never white.          │
    │ THE EDGES. T.typ is the median edges of the full pages. Every sheet shows │
@@ -69364,7 +69371,7 @@ const pdfLabel=(P,i)=>(P.labels&&P.labels[i])||String(i+1);
    │ shrink. pdfHold puts you back after a change of size, and moves s.jump's  │
    │ land with you, or the shift reads as having scrolled off a jump.          │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const PDF_LOOK_W=200,PDF_INK=238,PDF_SCAN_INK=.3,PDF_SCAN_RIM=.015,PDF_SCAN_SOLID=.6,PDF_WHITE_PX=2,PDF_TAIL_H=.16,PDF_TAIL_TOP=.125,PDF_TAIL_SLIP=.015,PDF_SPILL=.25,PDF_PAD=3;
+const PDF_LOOK_W=200,PDF_INK=238,PDF_SCAN_INK=.3,PDF_SCAN_RIM=.015,PDF_SCAN_SOLID=.6,PDF_SCAN_NEAR=5,PDF_SCAN_FAINT=24,PDF_SCAN_LINE=.12,PDF_SCAN_SPECK=8,PDF_SCAN_PIC=.3,PDF_SCAN_BY=9,PDF_SCAN_COL=.4,PDF_SCAN_SLIP=.07,PDF_WHITE_PX=2,PDF_TAIL_H=.16,PDF_TAIL_TOP=.125,PDF_TAIL_SLIP=.015,PDF_SPILL=.25,PDF_PAD=3;
 const PDF_LOOK_FIRST=10,PDF_LOOK_FIRST_MS=2500,PDF_LOOK_ENOUGH=30,PDF_LOOK_SETTLE=40,PDF_PAPER_AT=.9;
 const pdfWait=ms=>new Promise(r=>setTimeout(r,ms));
 const pdfPad=()=>{const v=settings.rdPdfPad;return v>=0&&v<=10?+v:PDF_PAD;};
@@ -69393,11 +69400,43 @@ function pdfLand(s,n,d){
   return n;
 }
 /* the white at each edge that doesn't show on this sheet */
+/* a scanned sheet's place. Print runs to one width all through a book, but a sheet seldom shows it: dialogue stops short of
+   the right edge, a chapter opens in the middle, and the left and the right pages were photographed from two sides, one a
+   little nearer. So a sheet asks the nearest of its own side (PDF_SCAN_BY, every other sheet) how wide their print is and
+   where it begins, and is cut there: from its own left edge or right edge where it has one, else from theirs. Returns
+   [left, right, width of the print], the width 0 for a picture wider than the print, shown whole. Kept until another sheet is seen */
+function pdfScanAt(P,i){
+  const T=P.tidy;if(T.atN!==T.seen){T.atN=T.seen;T.at=new Map();}
+  const had=T.at.get(i);if(had)return had;
+  const a=T.box[i],own=a&&a[4]===1,near=[],full=x=>x&&x[4]===1&&1-x[0]-x[1]>=PDF_SCAN_COL&&1-x[0]-x[1]<.97&&1-x[2]-x[3]>=.3;
+  for(const step of [2,1]){for(let d=step===2?0:1;d<P.n&&near.length<PDF_SCAN_BY;d+=step)for(const j of d?[i-d,i+d]:[i])if(j>=0&&j<P.n&&full(T.box[j]))near.push(T.box[j]);if(near.length>=3)break;near.length=0;}
+  let at;
+  if(near.length<3)at=own?[a[0],a[1],0]:[T.typ[0],T.typ[1],0];
+  else{
+    const pick=(v,q)=>{v.sort((x,y)=>x-y);return v[Math.floor((v.length-1)*q)];};
+    const w=pick(near.map(x=>1-x[0]-x[1]),.6),L=pick(near.map(x=>x[0]),.4);let l=L;
+    if(own){const ow=1-a[0]-a[1];
+      if(ow>w+.03)at=[a[0],a[1],0];
+      else{const by=[a[0],1-a[1]-w].sort((x,y)=>Math.abs(x-L)-Math.abs(y-L))[0];
+        l=Math.abs(ow-w)<=.03?a[0]-(w-ow)/2:Math.abs(by-L)<=PDF_SCAN_SLIP?by:L;
+        l=Math.max(Math.min(l,a[0]),1-a[1]-w);}}
+    if(!at)at=[l,1-l-w,w];}
+  T.at.set(i,at);return at;
+}
+/* how much larger or smaller than the typical page this one is drawn, so the letters of both sides are one size */
+function pdfScanK(P,i){
+  const T=P.tidy,w=pdfScanAt(P,i)[2];if(!w)return 1;
+  const pt=(P.sz.get(i)||P.size0)[0],q=(1-T.typ[0]-T.typ[1])*P.size0[0]/(w*pt);
+  return Math.max(.8,Math.min(1.25,q));
+}
 function pdfCut(s,i){
   const P=s.pdf,T=P.tidy;if(!T||!T.on||!T.typ)return [0,0,0,0];
   const [w,h]=P.sz.get(i)||P.size0,pw=pdfPad()/100,ph=pw*w/h,m=pdfBx(T,i)||T.typ,ty=T.typ,tail=pdfTail(P,i),head=pdfTail(P,i+1);
-  /* a scan: each sheet cut to its own print, so page after page the print stands at one place */
-  if(T.scanBook)return [Math.max(0,m[0]-pw),Math.max(0,m[1]-pw),Math.max(0,m[2]-ph),Math.max(0,m[3]-ph)];
+  /* a scan: every sheet as wide as its neighbours, its print where theirs is. The white round it grows and shrinks with the letters */
+  if(T.scanBook){const at=pdfScanAt(P,i),x=pw*(at[2]?at[2]/Math.max(.05,1-ty[0]-ty[1]):1),bare=m[4]===2;
+    /* print close to the sheet's own edge: the page goes on past it in the paper's colour (pdfPastEdge), or its lines would stand to one side */
+    const off=v=>at[2]?v-x:Math.max(0,v-x);
+    return [off(at[0]),off(at[1]),bare?0:Math.max(0,m[2]-ph),bare?0:Math.max(0,m[3]-ph)];}
   /* a page and its tail share their sides, or the two pieces wouldn't line up */
   const o=head?pdfBx(T,i+1):tail?pdfBx(T,i-1):m;
   let l=Math.max(0,Math.min(ty[0],m[0],o[0])-pw),r=Math.max(0,Math.min(ty[1],m[1],o[1])-pw);
@@ -69431,7 +69470,7 @@ function pdfKOf(s,i){
   if(pdfTail(P,i))return pdfKOf(s,i-1);
   const [w,h]=P.sz.get(i)||P.size0;
   if(!T||!T.on||!T.typ)return (s.mode==="pages"?Math.min(W/w,H/h):Math.min(W,PDF_WIDE)/w)*pdfZ(P);
-  const c=pdfCut(s,i),cw=w*(1-c[0]-c[1]);let k=Math.min(pdfBaseK(s,W,H),W/Math.max(1,cw));
+  const c=pdfCut(s,i),cw=w*(1-c[0]-c[1]);let k=Math.min(pdfBaseK(s,W,H)*(T.scanBook?pdfScanK(P,i):1),W/Math.max(1,cw));
   if(s.mode==="pages"){let ch=h*(1-c[2]-c[3]);
     if(pdfTail(P,i+1)){const [w2,h2]=P.sz.get(i+1)||P.size0,c2=pdfCut(s,i+1);ch+=h2*(1-c2[2]-c2[3]);}
     k=Math.min(k,H/Math.max(1,ch));}
@@ -69520,24 +69559,48 @@ async function pdfTidyMeasure(page){
     const tc=await page.getTextContent();
     return {sz,box:tc.items.some(y=>y.str&&y.str.trim())?[0,0,0,0]:0};}
   /* mostly not white: a scan's paper, measured by its print */
-  if(ink>W*H*PDF_SCAN_INK){const sb=pdfScanBox(d,W,H);if(sb)return {sz,box:sb};}
+  if(ink>W*H*PDF_SCAN_INK){return {sz,box:pdfScanBox(d,W,H)||[0,0,0,0,2]};}
   let l=0,r=W-1;while(l<W&&!cols[l])l++;while(r>=0&&!cols[r])r--;
   /* a pixel of room: the small look can't say where in the pixel the ink stops */
   const f=(a,n)=>+Math.max(0,a/n).toFixed(4);
   return {sz,box:[f(l-1,W),f(W-2-r,W),f(t-1,H),f(H-2-b,H)]};
 }
-/* the print on a scanned sheet, as the white at each edge is found on a printed one */
+/* the print on a scanned sheet, as the white at each edge is found on a printed one: a dot is print when it is darker
+   than the paper right beside it, so a page's shadow, dark but even, is none */
 function pdfScanBox(d,W,H){
-  const n=W*H,lum=new Uint8Array(n),hist=new Int32Array(256);
-  for(let p=0,q=0;p<n;p++,q+=4){const v=Math.min(d[q],d[q+1],d[q+2]);lum[p]=v;hist[v]++;}
-  let acc=0,paper=255,dark=-1;for(let v=0;v<256;v++){acc+=hist[v];if(dark<0&&acc>=n*.02)dark=v;if(acc>=n*.5){paper=v;break;}}
-  const thr=paper-Math.max(40,(paper-Math.max(0,dark))*.5);
-  if(!(thr>0))return null;
-  const rx=Math.ceil(W*PDF_SCAN_RIM),ry=Math.ceil(H*PDF_SCAN_RIM),rows=new Int32Array(H),cols=new Int32Array(W);
-  for(let y=ry;y<H-ry;y++)for(let x=rx,p=y*W+rx;x<W-rx;x++,p++)if(lum[p]<thr){rows[y]++;cols[x]++;}
-  const okR=y=>rows[y]>=3&&rows[y]<=W*PDF_SCAN_SOLID,okC=x=>cols[x]>=3&&cols[x]<=H*PDF_SCAN_SOLID;
-  let t=0,b=H-1,l=0,r=W-1;while(t<H&&!okR(t))t++;while(b>=0&&!okR(b))b--;while(l<W&&!okC(l))l++;while(r>=0&&!okC(r))r--;
-  if(t>=b||l>=r)return null;
+  const n=W*H,lum=new Uint8Array(n),hist=new Int32Array(256),R=PDF_SCAN_NEAR;
+  for(let p=0,q=0;p<n;p++,q+=4)lum[p]=Math.min(d[q],d[q+1],d[q+2]);
+  /* the outermost dots are half the sheet and half nothing: they say what the ones inside them say */
+  for(let y=0;y<H;y++)for(let k=1;k>=0;k--){lum[y*W+k]=lum[y*W+k+1];lum[y*W+W-1-k]=lum[y*W+W-2-k];}
+  for(let x=0;x<W;x++)for(let k=1;k>=0;k--){lum[k*W+x]=lum[(k+1)*W+x];lum[(H-1-k)*W+x]=lum[(H-2-k)*W+x];}
+  /* the paper beside each dot: the lightest within R across, then down */
+  const wide=(src,len,step,lines,jump)=>{const out=new Uint8Array(n);
+    for(let a=0;a<lines;a++)for(let i=0;i<len;i++){let m=0;for(let j=Math.max(0,i-R),z=Math.min(len-1,i+R);j<=z;j++){const v=src[a*jump+j*step];if(v>m)m=v;}out[a*jump+i*step]=m;}return out;};
+  const near=wide(wide(lum,W,1,H,W),H,W,W,1);
+  /* a cover or a drawing over the whole sheet: much of it far darker than its lightest paper. It is shown whole */
+  {const h=new Int32Array(256);for(let p=0;p<n;p++)h[near[p]]++;let acc=0,v=255;for(;v>0;v--){acc+=h[v];if(acc>=n*.1)break;}
+    let dark=0;for(let u=0;u<v-60;u++)dark+=h[u];if(dark>n*PDF_SCAN_PIC)return [0,0,0,0,1];}
+  for(let p=0;p<n;p++)hist[near[p]-lum[p]]++;
+  /* the darkest print of this sheet says what counts: a third of it */
+  let acc=0,top=0;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>=n*.01){top=v;break;}}
+  if(top<PDF_SCAN_FAINT)return null;
+  const thr=Math.max(PDF_SCAN_FAINT*.6,top*.4),rx=Math.ceil(W*PDF_SCAN_RIM),ry=Math.ceil(H*PDF_SCAN_RIM),ink=new Uint8Array(n),rows=new Int32Array(H),cols=new Int32Array(W);
+  for(let y=ry;y<H-ry;y++)for(let x=rx,p=y*W+rx;x<W-rx;x++,p++)if(near[p]-lum[p]>=thr){ink[p]=1;rows[y]++;cols[x]++;}
+  /* a shadow, a crease or the glass running in from the sheet's edge is no print: small pieces that touch the edge go,
+     and so does any line longer than letters make */
+  const stack=[],seenP=new Uint8Array(n);
+  const piece=p0=>{let x0=W,x1=0,y0=H,y1=0;const got=[];stack.push(p0);seenP[p0]=1;
+    while(stack.length){const p=stack.pop(),x=p%W,y=(p-x)/W;got.push(p);if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      for(let dy=-1;dy<2;dy++)for(let dx=-1;dx<2;dx++){const u=x+dx,v=y+dy,z=v*W+u;if(u>=0&&v>=0&&u<W&&v<H&&ink[z]&&!seenP[z]){seenP[z]=1;stack.push(z);}}}
+    if(x1-x0<W*.08||y1-y0<H*.03&&(y0<=ry+1||y1>=H-ry-2))for(const p of got){ink[p]=0;const x=p%W;cols[x]--;rows[(p-x)/W]--;}};
+  for(let y=ry;y<H-ry;y++)for(const x of [rx,rx+1,W-rx-2,W-rx-1])if(ink[y*W+x]&&!seenP[y*W+x])piece(y*W+x);
+  for(let x=rx;x<W-rx;x++)for(const y of [ry,ry+1,H-ry-2,H-ry-1])if(ink[y*W+x]&&!seenP[y*W+x])piece(y*W+x);
+  const long=(v,len,step,lines,jump,most)=>{for(let a=0;a<lines;a++){let run=0,best=0;for(let i=0;i<len;i++){run=ink[a*jump+i*step]?run+1:0;if(run>best)best=run;}if(best>most){const far=lines*.1;for(let k=a<far?0:a-1,z=a>lines-1-far?lines-1:a+1;k<=z;k++)if(k>=0&&k<lines)v[k]=0;}}};
+  long(cols,H,W,W,1,H*PDF_SCAN_LINE);long(rows,W,1,H,W,W*PDF_SCAN_SOLID);
+  /* from each edge inward, over specks: a run of lines with fewer than PDF_SCAN_SPECK dots in all, alone */
+  const edge=(v,from,to)=>{const d=from<to?1:-1;let at=-1,sum=0,gap=0;for(let i=from;i!==to+d;i+=d){if(v[i]>0){if(at<0)at=i;sum+=v[i];gap=0;if(sum>=PDF_SCAN_SPECK)return at;}else if(at>=0&&++gap>2){at=-1;sum=0;gap=0;}}return -1;};
+  const t=edge(rows,0,H-1),b=edge(rows,H-1,0),l=edge(cols,0,W-1),r=edge(cols,W-1,0);
+  if(t<0||l<0||t>=b||l>=r)return null;
   const f=(a,m)=>+Math.max(0,a/m).toFixed(4);
   return [f(l-1,W),f(W-2-r,W),f(t-1,H),f(H-2-b,H),1];
 }
@@ -69564,7 +69627,7 @@ function pdfTidyCount(T){
    dedication alone on its sheet. Strips were half of one file: they'd make every
    page not yet seen a few lines tall */
 function pdfTidyTyp(T){
-  const F=T.box.map((a,i)=>pdfBx(T,i)).filter(a=>a&&!pdfShort(a));
+  const F=T.box.map((a,i)=>pdfBx(T,i)).filter(a=>a&&!pdfShort(a)&&a[4]!==2);
   if(F.length<3)return null;
   const med=k=>{const v=F.map(a=>a[k]).sort((x,y)=>x-y);return v[Math.floor(v.length/2)];};
   return [med(0),med(1),med(2),med(3)];
@@ -69579,14 +69642,14 @@ function pdfTidyPaper(T){
 const pdfTidyKey=(rk,size)=>"/tidy/"+String(strHash(String(rk)+"|"+(size||0))).replace(/[^A-Za-z0-9]/g,"")+".json";
 async function pdfTidyLoad(rk,size,n){
   try{const c=await caches.open(OCR_STORE),r=await c.match(pdfTidyKey(rk,size));if(!r)return null;
-    /* v 2: a scan's sheets measured by their print; what v 1 knew of them was nothing */
-    const d=await r.json();if(!d||d.v!==2||d.n!==n||!Array.isArray(d.box))return null;
+    /* v 2: a scan's sheets measured by their print; what v 1 knew of them was nothing. v 3: a shadow is no print; a printed file's v 2 stands */
+    const d=await r.json();if(!d||!(d.v===3||d.v===2&&Array.isArray(d.box)&&!d.box.some(a=>a&&a[4]))||d.n!==n||!Array.isArray(d.box))return null;
     return d;}catch(e){return null;}
 }
 async function pdfTidySave(s){
   const P=s.pdf,T=P.tidy;if(!T)return;
   try{const c=await caches.open(OCR_STORE);
-    await c.put(pdfTidyKey(s.rk,P.size),new Response(JSON.stringify({v:2,n:P.n,done:T.done,typ:T.typ,sizes:T.sizes||null,box:Array.from(T.box,a=>a===undefined?null:a)}),{headers:{"content-type":"application/json"}}));}catch(e){}
+    await c.put(pdfTidyKey(s.rk,P.size),new Response(JSON.stringify({v:3,n:P.n,done:T.done,typ:T.typ,sizes:T.sizes||null,box:Array.from(T.box,a=>a===undefined?null:a)}),{headers:{"content-type":"application/json"}}));}catch(e){}
 }
 /* before the book opens: what this device already knows, or a few sheets looked at
    across the book, so the first page drawn already stands at its final size */
@@ -69622,7 +69685,8 @@ async function pdfTidyLook(s,i,page){
   if(!T.on)return;
   if(!T.typ){T.typ=pdfTidyTyp(T);T.paper=pdfTidyPaper(T);}
   if(wasSpill!==T.spill||hadTyp!==!!T.typ){pdfTidyApply(s);return;}
-  pdfHold(s,()=>{pdfPlace(s,i);if(i>0)pdfPlace(s,i-1);if(i+1<P.n)pdfPlace(s,i+1);});
+  /* one more sheet of a scan says more of where its neighbours stand */
+  const by=T.scanBook?PDF_SCAN_BY:1;pdfHold(s,()=>{for(let j=Math.max(0,i-by);j<=i+by&&j<P.n;j++)pdfPlace(s,j);});
   if(pdfTail(P,i))pdfSeamOf(s,i-1);
   if(s.mode==="pages"){
     const c=pdfLand(s,s.page,P.dir||1);
@@ -70066,6 +70130,14 @@ function pdfCanvasBlank(c){
        A line or two of words up there spans the page, and is never called empty */
     return dark<=4||(dark<=14&&mid<=1&&cols.size<=6);}catch(e){return false;}
 }
+/* a scan's page that shows a little more than its sheet: the strip past the edge is the colour the edge has, all down it.
+   Two strips would want two colours: a gradient from the one edge to the other holds both */
+function pdfPastEdge(s,i,c){
+  const P=s.pdf,T=P.tidy,pg=P.els[i];if(!T||!T.on||!T.typ||!T.scanBook){if(pg.style.background)pg.style.background="";return;}
+  try{const t=document.createElement("canvas");t.width=2;t.height=1;const x=t.getContext("2d",{willReadFrequently:true}),b=Math.max(2,c.width*.02);
+    x.drawImage(c,c.width*.01,c.height*.05,b,c.height*.9,0,0,1,1);x.drawImage(c,c.width*.99-b,c.height*.05,b,c.height*.9,1,0,1,1);
+    const d=x.getImageData(0,0,2,1).data;pg.style.background=`linear-gradient(90deg,rgb(${d[0]},${d[1]},${d[2]}) 50%,rgb(${d[4]},${d[5]},${d[6]}) 50%)`;}catch(e){}
+}
 async function pdfDraw(s,i){
   ocrArm(s);   /* see A SCAN'S WORDS, READ ON THE DEVICE */
   const P=s.pdf,T=P.tidy,pg=P.els[i];
@@ -70110,7 +70182,7 @@ async function pdfDraw(s,i){
       P.press={how:e.pointerType||"?",on:e.target===tl?"the page, between words":String(e.target&&e.target.tagName||"?")+(e.target&&e.target.className?"."+e.target.className:""),page:i+1};});
     pdfSelectWire(s,tl);
     const sheet=document.createElement("div");sheet.className="rdsheet";sheet.append(c,tl);
-    pg.replaceChildren(sheet);pdfPlace(s,i);
+    pg.replaceChildren(sheet);pdfPlace(s,i);pdfPastEdge(s,i,c);
     P.done.set(i,gen);
     pdfSeamOf(s,i);
     pdfPaintPage(s,i);
