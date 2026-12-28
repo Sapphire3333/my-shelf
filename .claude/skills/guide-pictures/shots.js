@@ -3398,7 +3398,7 @@ SHOTS["set-gvoice"] = { async at(dev) {
   settings.gvUse = { [gvMonth() + "|best|guide"]: 212400 }; GV = { say: "", busy: null, got: null, q: "", key: "guide-gv", ch: 0 }; gvKeySet("guide_" + "x".repeat(30)); window.gvAsk = async () => ({ ok: false, code: 0, why: "" });
   settings.gvLeftMore = false; await goTo("lib:voices"); await wait(900); const box_ = need("#gvRoom"), pg = need(".abpages"); await place(pg, 14);
   const r = dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([pg, need("#abShelf")], 12), go = need("#gvGo"); gvKeySet("");
-  return { clip: r, spots: { pages: need('[data-abpage="google"]'), left: need(".gvleft", box_), voice: need(".gvvs", box_), pick: need(".gvpick"), go } };
+  return { clip: r, spots: { pages: need('[data-abpage="google"]'), left: need(".gvleft", box_), voice: need(".gvvs", box_), studio: need("#gvStu", box_), pick: need(".gvpick"), go } };
 } };
 /* 🎧 Make this an audiobook, opened: both ways */
 SHOTS["book-ways"] = { async at(dev) {
