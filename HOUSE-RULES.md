@@ -56,6 +56,10 @@ and search the map before searching the file.
   PAGE OF THE BOOKMARKS, BY ITSELF), and the works' own download files, saved or downloaded
   by the browser into its Downloads (THE FICS' OWN FILES, ASKED OF AO3). A
   work's words never pass through the app or into the cloud by that road.
+- YouTube's words are never fetched, by the app or by a server, and its robot
+  check is never gone round. The 📚 button reads the page the reader has open,
+  its transcript with it, and only at a press (📚 A STORY FROM YOUTUBE, FROM ITS
+  OWN PAGE in chat.user.js).
 - A game is won from what the screen shows. It never asks to recall one book
   out of a shelf of thousands.
 
