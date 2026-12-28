@@ -24993,7 +24993,7 @@ const GUIDE=[
     {id:"drvnew",t:"📥 New in your Drive",sub:"files that just arrived",pics:["drive-tab"],
      say:"Files that arrive in your Drive folder, each with what it might be. Needs a Drive folder chosen in ⚙ Settings → Google Drive.",
      steps:[["tab","Open the Library's <b>☁ Drive</b> tab."],
-       [null,"<b>📥 New in your Drive</b> lists the files that have arrived."],
+       [null,"<b>📥 New in your Drive</b> lists the files that have arrived. A file counts as yours already only when the title and the author both fit; <b>✕ Leave all</b> beside those takes them off the list together."],
        ["want","<b>＋ Want to read</b> makes a book of a new file, with the file attached; <b>📥 Bring it in</b> adds one waiting on your import list; <b>＋ Add to …</b> puts the next of a series into its collection."],
        ["fic","<b>✍ Bring it in</b> adds an AO3 fic, read, with its fandom and tags."],
        [null,"<b>Bring in all</b> does a whole kind at once; <b>✕ Leave</b> keeps a file off the list."]],
@@ -28296,6 +28296,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-28.8",go:["tab:library"],guide:["add|drvnew"],lines:["<b>📥 New in your Drive no longer takes a fic for a book.</b> A fic was called yours already when any book or story had the same title. The author has to fit too now; otherwise the fic is offered as one.","<b>📥 It reads more names.</b> Files with a number in front, files from Anna's Archive with everything in the name, and the <i>(clean words)</i> copies the audiobook helper makes now show their own title and author. <b>✕ Leave all</b> puts away the ones you have already, in one press."]},
   {v:"2026-12-28.7",go:["guide:map:set|log"],guide:["book|contents"],lines:["<b>📖 → Show me opens the right page.</b> When a line here points at the guide, <b>→ Show me</b> opened the guide at its start. It opens the page the line is about now, and so do 🔎 Jump and the medals that point there."]},
   {v:"2026-12-28.6",go:["tab:library"],noguide:"the same card and buttons; only how fast they answer",lines:["<b>📥 New in your Drive answers at once.</b> On a big shelf <b>It isn't</b>, <b>✕ Leave</b> and the other buttons on that card (📚 Library → ☁ Drive) took seconds, because every press compared each new file with every title on your shelf again. The titles are looked up now, and the folders below stay as they are."]},
   {v:"2026-12-28.5",go:["guide:map:add|ficcom"],guide:["add|ficcom","add|fic"],lines:["<b>📚 A community's list from fanfiction.net.</b> On a community's page there the round 📚 brings the list of its stories, this page or all of them one after another: title, writer, link, blurb and length, never the stories' own words. The ones you have already are left out, also those you have from AO3, and the rest wait on the import list as Want to read. Press <b>📚 install the chat button</b> in Shelf care once more to get the new button."]},
@@ -59763,7 +59764,9 @@ function drvNewListNow(m){
   (got.maybe||[]).forEach(r=>[...(r.cands||[]),...(r.rest||[])].forEach(c=>{if(!kind.has(c.id))kind.set(c.id,{k:"check",r});}));
   /* what the titles alone matched to nothing is read by its name — see BRINGING IT IN FROM THE CARD */
   const imp=drvImpIdx();
-  return fs.map(f=>Object.assign({f},kind.get(f.id)||drvNewSort(f,imp))).sort((a,b)=>DRV_NEW_ORDER[a.k]-DRV_NEW_ORDER[b.k]);
+  /* a fic whose title only might be a book's is read as a fic: see A TITLE IS NOT YET THE BOOK */
+  const mine=f=>{const k=kind.get(f.id);return k&&k.k==="check"&&!isFic(k.r.b)&&drvNewIsFic(f)&&!drvSameHand(k.r,drvNewTurn(drvNewMeta(f.name),f))?null:k;};
+  return fs.map(f=>Object.assign({f},mine(f)||drvNewSort(f,imp))).sort((a,b)=>DRV_NEW_ORDER[a.k]-DRV_NEW_ORDER[b.k]);
 }
 /* ┌─ BRINGING IT IN FROM THE CARD ──────────────────────────────────────────┐
    │ An arrival that is no book's missing file is read by its name           │
@@ -59790,8 +59793,38 @@ function drvNewListNow(m){
    └──────────────────────────────────────────────────────────────────────────┘ */
 const DRV_NEW_ORDER={link:0,check:1,next:2,imp:3,fic:4,new:5,have:6};
 const drvNotFic=new Set();
+/* ---- WHAT A NAME HOLDS BESIDE THE BOOK'S ----
+   Three shapes were read as a book's own words. "05 The Low Door - Ann Doe", as 🗂 Sort your Drive writes it, kept its
+   number in the title (`lead`; the title stands first there, see drvNewTurn). "Ann Doe - The Low Door (A Door Special)"
+   had the brackets for its author; they are, only where no dash gives one. And Anna's Archive's names
+   ("Title_ Subtitle -- Doe, Ann; Roe, Sam -- Series, 2, Town, 2020 -- 978… -- <32 letters> -- Anna's Archive") were
+   one long title: drvNameAnna takes them apart. "(clean words)" is what the audiobook helper on the computer adds to
+   the copy it reads from. `more` holds other titles to look the shelf up by: the title without its subtitle, or without
+   a number that may be its own ("12 Quiet Rooms"). */
+const DRV_CLEAN=/\s*\(clean words\)\s*$/i;
+function drvNameAnna(t){
+  const p=String(t||"").split(/\s+--\s+/);
+  if(p.length<3||!(/^anna.?s\s*arch/i.test(p[p.length-1])||p.some(x=>/^[0-9a-f]{32}$/i.test(x.trim()))))return null;
+  const tidy=x=>x.replace(/(^|[\s.])(\p{Lu})_(?=[\s\p{Lu}]|$)/gu,"$1$2.").replace(/(\p{Lu}\.)(\p{Lu})_/gu,"$1$2.").replace(/_\s+/g,": ").replace(/_+/g," ").replace(/\s+/g," ").trim();
+  let title=tidy(p[0]),series="",num="";
+  const br=title.match(/^(.+?)\s*\(([^()]+?),?\s*#?(\d{1,3}(?:\.\d+)?)\)$/);if(br){title=br[1];series=br[2].trim();num=br[3];}
+  let author=/^(?:isbn\S*\s*)?[\d-]{9,}$|^[0-9a-f]{32}$|^anna/i.test(p[1].trim())?"":tidy(p[1].replace(/\[[^\]]*\]?/g," ").split(";")[0]);
+  const c=author.match(/^([^,]+),\s*([^,]+)$/);if(c)author=c[2].trim()+" "+c[1].trim();
+  const s=!series&&p.length>3&&p[2].match(/^([^,\d][^,]*?),\s*#?([1-9]\d{0,2}(?:\.\d+)?)(?:,|$)/);if(s){series=tidy(s[1]);num=s[2];}
+  const cut=title.indexOf(": ");
+  return {title,author,alt:"",series,num,...(cut>0?{more:[title.slice(0,cut)]}:{})};
+}
 function drvNewMeta(name){
-  let t=String(name||"").replace(/\.[a-z0-9]{2,5}$/i,""),series="",num="";
+  let t=String(name||"").replace(/\.[a-z0-9]{2,5}$/i,"").replace(DRV_CLEAN,""),series="",num="";
+  const an=drvNameAnna(t);if(an)return an;
+  /* the number in front, before a name with a dash in it: 05 is a place, 12 may be the title's own */
+  const ld=t.match(/^(\d{1,3})\s+(?=[^\d\s–-])(.*\s[-–]\s.+)$/);
+  if(ld){const m=drvNewMeta(ld[2]+".epub");if(m.series||m.alt.indexOf(",")>=0)return m;
+    if(/^0/.test(ld[1]))return Object.assign(m,{lead:String(+ld[1])});
+    const own=drvNewMetaOf(t,series,num);return Object.assign(own,{lead:ld[1],more:[m.title,m.alt].filter(Boolean)});}
+  return drvNewMetaOf(t,series,num);
+}
+function drvNewMetaOf(t,series,num){
   const s=t.match(/^\s*[\[(]\s*([^\])]*?)\s+(\d+(?:\.\d+)?)(?:\s*,\s*\d+(?:\.\d+)?)*\s*[\])]\s*(.+)$/);
   if(s){series=s[1].trim();num=s[2];t=s[3];}
   /* "Surname, First - [Series 3] - Title (2012, Publisher, 978…)": the series in square brackets between
@@ -59805,6 +59838,7 @@ function drvNewMeta(name){
   /* the first author of "Surname, First_ Surname, First - Title", before the underscores are read as spaces */
   const a1=(t.match(/^([^,_()\d]+,\s*[^,_()\d]+?)(?:_|\s+[-–]\s+)/)||[])[1]||"";   /* a name: no figures, no brackets ("… (Series, #3) - Author" is not one) */
   const base=drvNameMeta(t+".epub");   /* it takes an ending off, and the one that was there is gone already */
+  if(!series&&base.br){const x=base.br.match(/^(.+?),?\s*#?(\d{1,3}(?:\.\d+)?)$/);if(x){series=x[1].trim();num=x[2];}}
   let author=a1||String(base.author||"");
   const c=author.match(/^([^,]+),\s*([^,]+)$/);if(c)author=(c[2].trim()+" "+c[1].trim());
   /* a title that came out as what is in front of the dash is a file named "Title - Author" */
@@ -59826,13 +59860,20 @@ function drvNameWay(){
     const a=drvIsAuthor(p[0],S),z=drvIsAuthor(p[1].replace(/\s*\([^)]*\)\s*$/,""),S);if(a!==z){if(a)first++;else last++;}}
   const w=last>=5&&last>first*2?"title":first>=5&&first>last*2?"author":"";DRV_WAY.set(m,w);return w;
 }
+/* a folder named "Author - Series", as 🗂 Sort your Drive makes them, says the series of a numbered file in it */
 function drvNewTurn(meta,f){
+  const m=drvNewTurnOf(meta,f);if(!m.lead||m.series)return m;
+  const nm=String(((((drvFilesMemo&&drvFilesMemo.dirs)||[]).find(x=>f&&x.id===f.p))||{}).name||""),s=nm.match(/^(.+?)\s+[-–]\s+(.+)$/);
+  return s?Object.assign({},m,{series:s[2].trim(),num:m.lead}):m;
+}
+function drvNewTurnOf(meta,f){
   const a=meta.alt,t=meta.title;if(!a||a.indexOf(",")>=0||!t)return meta;
   const S=drvAuthors(),seg=t.split(/\s+[-–]\s+/),au=seg[seg.length-1],c=au.match(/^([^,]+),\s*([^,]+)$/);
   const turned=()=>Object.assign({},meta,{title:[a,...seg.slice(0,-1)].join(" - "),author:c?c[2].trim()+" "+c[1].trim():au.trim(),alt:""});
   const dir=softFold(((((drvFilesMemo&&drvFilesMemo.dirs)||[]).find(x=>f&&x.id===f.p))||{}).name||"");
   if(dir&&dir===softFold(au))return turned();if(dir&&dir===softFold(a))return meta;
   const A=drvIsAuthor(a,S),T=drvIsAuthor(au,S);if(A!==T)return T?turned():meta;
+  if(meta.lead)return turned();
   return drvNameWay()==="title"?turned():meta;
 }
 function drvNewIsFic(f){
@@ -59845,8 +59886,10 @@ function drvNewIsFic(f){
 function drvImpIdx(){const M=new Map();importQueue.forEach(it=>{const k=it&&titleKey(it.title);if(!k)return;const l=M.get(k);if(l)l.push(it);else M.set(k,[it]);});return M;}
 function drvNewSort(f,imp){
   const meta=drvNewTurn(drvNewMeta(f.name),f),not=settings.drvConnNot||{};
-  const hit=drvShelfMatch(meta);
-  if(hit){const key=hit.en?hit.b.id+"|"+hit.en.id:hit.b.id,has=hit.en?entFileHolder(hit.b,hit.en):(hit.b.driveFile||hit.b.readFile);
+  meta.file=f.name;const hit=drvShelfMatch(meta),fic=drvNewIsFic(f);let other=null;
+  /* see A TITLE IS NOT YET THE BOOK */
+  if(hit&&hit.other&&(fic||(hit.en?entFileHolder(hit.b,hit.en):(hit.b.driveFile||hit.b.readFile))))other=hit;
+  else if(hit){const key=hit.en?hit.b.id+"|"+hit.en.id:hit.b.id,has=hit.en?entFileHolder(hit.b,hit.en):(hit.b.driveFile||hit.b.readFile);
     const r={key,b:hit.b,en:hit.en,title:(hit.en||hit.b).title};
     if(has)return {k:"have",r,meta};
     if(!(not[key]||[]).includes(f.id))return {k:"check",r,meta};}
@@ -59855,8 +59898,8 @@ function drvNewSort(f,imp){
   if(row)return {k:"imp",row,meta};
   const c=meta.series?serInColl(meta.series,meta.author):null;
   if(c&&!(not[c.id]||[]).includes(f.id)&&!(c.entries||[]).some(en=>en&&titleKey(en.title)===tk))return {k:"next",c,meta};
-  if(drvNewIsFic(f))return {k:"fic",meta};
-  return {k:"new",meta};
+  if(fic)return {k:"fic",meta};
+  return Object.assign({k:"new",meta},other?{other}:{});
 }
 /* the row a file's name makes: Want to read, the file with it */
 const drvNewRow=x=>Object.assign({id:uid(),title:x.meta.title||x.f.name,author:x.meta.author||"",isbn:"",dnf:false,rating:null,pages:"",progress:"",dateFinished:"",readings:[],rereads:0,summary:"",notes:"",tags:[],
@@ -59924,7 +59967,7 @@ function drvNewHtml(list){
     :x.k==="imp"?`on your import list, ${esc(stage(x.row))}: <b>${esc(x.row.title||"Untitled")}</b>`
     :x.k==="next"?`might be the next of <b>${esc(x.c.title||"Untitled")}</b>${x.meta&&x.meta.num?`, number ${esc(x.meta.num)}`:""}`
     :x.k==="fic"?"looks like a fic, by its folder"
-    :`new to your shelf: <b>${esc((x.meta&&x.meta.title)||"Untitled")}</b>${x.meta&&x.meta.author?` by ${esc(x.meta.author)}`:""}`;
+    :`new to your shelf: <b>${esc((x.meta&&x.meta.title)||"Untitled")}</b>${x.meta&&x.meta.author?` by ${esc(x.meta.author)}`:""}${x.other?`. You have another of that name, by ${esc((x.other.en&&x.other.en.author)||x.other.b.author||"someone else")}`:""}`;
   const KIND={link:["🔗","For a book you have, with no file yet"],check:["❓","Might be one of yours"],next:["＋","Might be the next one of a series you have"],
     imp:["📥","On your import list"],fic:["✍","Fics that aren't on your shelf"],new:["❔","New to your shelf"],have:["✓","You have these already, with a file"]};
   const ALLK={imp:n=>`📥 Bring in all ${n}`,fic:n=>`✍ Bring in all ${n}`};
@@ -59948,7 +59991,8 @@ function drvNewHtml(list){
   let body="";
   if(heads)for(const k of Object.keys(DRV_NEW_ORDER)){
     const g=list.map((x,i)=>[x,i]).filter(y=>y[0].k===k);if(!g.length)continue;
-    const allK=k==="link"?all:ALLK[k]&&g.length>1?`<button class="btn smallbtn pri" data-dnallk="${k}" style="margin-left:auto">${ALLK[k](g.length)}</button>`:"";
+    const allK=k==="link"?all:ALLK[k]&&g.length>1?`<button class="btn smallbtn pri" data-dnallk="${k}" style="margin-left:auto">${ALLK[k](g.length)}</button>`
+      :k==="have"&&g.length>1?`<button class="btn smallbtn" data-dnleavek="${k}" style="margin-left:auto" title="These leave the list. The files stay in your Drive">✕ Leave all ${g.length}</button>`:"";
     body+=`<div class="hrow2" style="gap:6px 10px;align-items:center;flex-wrap:wrap;margin:12px 0 4px"><b style="font-size:14px">${KIND[k][0]} ${KIND[k][1]}</b><span class="lbl">${g.length}</span>${allK}</div>`+g.map(y=>row(y[0],y[1])).join("");
   }else body=list.map(row).join("");
   const back=drvNewLeftHere().length;
@@ -59987,6 +60031,7 @@ function drvNewWire(box,list,redo){
     if(n)undoSaid(say);else bannerNote(say,7000);
     redo();ficWhAsk(steps.map(s=>s.id));});
   qa("[data-dnleave]",box).forEach(b=>b.onclick=()=>{const x=list[+b.dataset.dnleave];if(!x)return;drvNewLeave([x.f.id]);redo(1);});
+  qa("[data-dnleavek]",box).forEach(b=>b.onclick=()=>{drvNewLeave(list.filter(x=>x.k===b.dataset.dnleavek).map(x=>x.f.id));redo(1);});
   {const la=q("#dnLeaveAll",box);if(la)la.onclick=()=>{drvNewLeave(list.map(x=>x.f.id));redo(1);};}
   {const bk=q("#dnBack",box);if(bk)bk.onclick=()=>{const back=new Set(drvNewLeftHere());
     settings.drvNewLeft=(settings.drvNewLeft||[]).filter(id=>!back.has(id));saveSettings();drvLeftNow.clear();redo(1);};}
@@ -60153,10 +60198,15 @@ const drvAgo=at=>{const m=Math.round((Date.now()-at)/60000);return m<2?"just now
 function drvNameMeta(name){
   let t=namePlain(String(name||"").replace(/\.[a-z0-9]{2,5}$/i,"")).replace(/_+/g," ");
   t=t.replace(/\s*[-–]\s*libgen\.[a-z]+$/i,"").replace(/\s*\(z-library\)/i,"").replace(/^\[[^\]]*\]\s*/,"").replace(/\s*\((?:19|20)\d\d[^)]*\)\s*$/,"").replace(/\s+/g," ").trim();
-  let author="",alt="",m=t.match(/^(.+?)\s*\(([^()]+)\)$/);
+  t=t.replace(DRV_CLEAN,"");
+  let author="",alt="",br="",m=t.match(/^(.+?)\s*\(([^()]+)\)$/);
+  /* a download site in the brackets is nobody's name */
+  if(m&&/^(?:www\.)?[a-z0-9-]+\.(?:com|org|net|pub|li|info|io|ru|to|lol|club|site|xyz|cc|sk|is|se|gs)$/i.test(m[2].trim())){t=m[1].trim();m=t.match(/^(.+?)\s*\(([^()]+)\)$/);}
+  /* brackets at the end are the author's name, unless a dash in front of them gives one: see WHAT A NAME HOLDS BESIDE THE BOOK'S */
+  if(m&&/\s[-–]\s/.test(m[1])){br=m[2].trim();t=m[1].trim();m=null;}
   if(m){t=m[1].trim();author=m[2].trim();}
   else if((m=t.match(/^(.+?)\s+[-–]\s+(.+)$/))){author=m[1].trim();alt=m[1].trim();t=m[2].trim();}
-  return {title:t||String(name||""),author,alt};
+  return Object.assign({title:t||String(name||""),author,alt},br?{br}:{});
 }
 async function drvFileMeta(blob,f){
   const isE=/\.epub$/i.test(f.name);
@@ -60178,10 +60228,23 @@ const drvTitleIdx=()=>careKeep("drvTitleIdx","",()=>{const M=new Map();let n=0;
   const put=(t,b,en)=>{const k=titleKey(t);if(!k)return;const h={b,en,n:n++},l=M.get(k);if(l)l.push(h);else M.set(k,[h]);};
   for(const b of books){if(!b||b._story)continue;for(const en of (b.entries||[]))if(en)put(en.title,b,en);if(!isColl(b))put(b.title,b,null);}
   return M;});
+/* ---- A TITLE IS NOT YET THE BOOK ----
+   Fan fiction and books share titles by the hundred, and a fic called what a story of yours is called was said to be
+   yours already, with a file, so it was never offered. A match by the title is taken first from the ones by the same
+   hand (drvSameHand: the author's whole name or surname stands in the file's); with none, the match carries `other`,
+   and drvNewSort then says a file is new, or a fic, and that another of that title is yours. A name that gives no
+   author, or a book with none, counts as the same hand: nothing says otherwise. */
+function drvSameHand(h,meta){
+  const who=[h.en&&h.en.author,h.b.author].filter(x=>x&&String(x).trim());if(!who.length||!(meta.author||meta.alt))return true;
+  const raw=[meta.author,meta.alt,meta.title,String(meta.file||"").replace(/\.[a-z0-9]{2,5}$/i,"").replace(/_/g," ")].join(" "),all=softFold(raw),W=new Set(raw.split(/[^\p{L}\p{N}\p{M}]+/u).map(softFold));
+  return who.some(w=>[String(w),...authorParts(String(w))].some(p=>{const a=softFold(p),s=softFold(String(p).trim().split(/\s+/).pop());return a.length>2&&all.includes(a)||s.length>2&&W.has(s);}));
+}
 function drvShelfMatch(meta){
-  const keys=[...new Set([meta.title,meta.alt].filter(Boolean).map(titleKey).filter(Boolean))];if(!keys.length)return null;
+  const keys=[...new Set([meta.title,meta.alt,...(meta.more||[])].filter(Boolean).map(titleKey).filter(Boolean))];if(!keys.length)return null;
   const M=drvTitleIdx(),L=keys.map(k=>M.get(k)||[]),all=L.length>1?L.flat().sort((a,c)=>a.n-c.n):L[0];
-  return all.find(h=>!(h.en?entFileHolder(h.b,h.en):(h.b.driveFile||h.b.readFile)))||all[0]||null;
+  const same=all.filter(h=>drvSameHand(h,meta)),l=same.length?same:all;
+  const h=l.find(h=>!(h.en?entFileHolder(h.b,h.en):(h.b.driveFile||h.b.readFile)))||l[0]||null;
+  return h&&!same.length?Object.assign({},h,{other:1}):h;
 }
 /* the strip over a file on no shelf — see A FILE, WHOEVER HOLDS IT */
 function rdLooseDraw(s){
