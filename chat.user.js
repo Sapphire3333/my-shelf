@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.28.2
+// @version      2026.12.28.3
 // @description  A 📚 button at claude.ai, AO3, fanfiction.net and YouTube: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; on a community at fanfiction.net it brings the list of its stories; on a video at YouTube it brings the story told there, with its length and its words; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
@@ -267,18 +267,43 @@ function ytSee(D,here,W){
     desc:String((P&&P.shortDescription)||(under&&(under.innerText||under.textContent))||"").slice(0,4000),
     wall:/confirm (?:that )?you.?re not a (?:ro)?bot/i.test(t(D.querySelector("yt-playability-error-supported-renderers,.ytp-error,ytm-player-error-message-renderer,.playerInterstitialRendererHost")))};
 }
+var YT_TIME=/^\d{1,2}(:\d{2}){1,2}$/,ytSecs=function(s){return s.split(":").reduce(function(a,b){return a*60+ +b;},0);};
+/* "1 minute, 3 seconds" said beside 1:03, in any language: its figures are the time's own */
+function ytSpoken(s,sec){
+  if(!/^\d+\s+[^\s\d]+(?:,?\s+\d+\s+[^\s\d]+){0,2}$/.test(s))return false;
+  var f=(s.match(/\d+/g)||[]).map(Number),h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;return [[h,m,x],[h,m],[h,x],[h],[m,x],[m],[x]].some(function(k){return k.join()===f.join();});}
+/* a transcript whose lines have a name this button doesn't know: the panel called a transcript, with five times in it or more */
+function ytPanel(D){
+  if(D.querySelector(YT_SEGS))return null;var L=[].slice.call(D.querySelectorAll('[target-id*="ranscript"],ytd-transcript-renderer,ytd-transcript-search-panel-renderer,ytm-transcript-renderer'));
+  for(var i=0;i<L.length;i++)if((String(L[i].textContent||"").match(/\d{1,2}:\d{2}/g)||[]).length>=5)return L[i];return null;}
+/* every line there is: [second, words], by the names YouTube gives them, or else by the times that stand between them */
+function ytLines(D){
+  var L=[].slice.call(D.querySelectorAll(YT_SEGS));if(L.length)return L.map(ytSeg).filter(function(x){return x[1];});
+  var p=ytPanel(D),out=[],cur=null,first=false,w,n;if(!p)return out;w=D.createTreeWalker(p,4);
+  while((n=w.nextNode())){var s=String(n.nodeValue||"").replace(/\s+/g," ").trim();if(!s||/^(?:SCRIPT|STYLE)$/.test(n.parentNode.nodeName))continue;
+    if(YT_TIME.test(s)){cur=[ytSecs(s),""];out.push(cur);first=true;continue;}
+    if(!cur)continue;if(first&&ytSpoken(s,cur[0])){first=false;continue;}first=false;cur[1]+=(cur[1]?" ":"")+s;}
+  return out.filter(function(x){return x[1];});
+}
+/* what stood on the page when no words came, for mending the button: names of panels and buttons, never what is written there */
+function ytSaw(D){
+  var c=function(s){return D.querySelectorAll(s).length;},a=[];
+  a.push("lines "+c(YT_SEGS),"section "+c("ytd-video-description-transcript-section-renderer,ytm-video-description-transcript-section-renderer"),"more "+c("#expand,.slim-video-information-show-more"));
+  a.push("panels "+[].slice.call(D.querySelectorAll("[target-id]")).map(function(e){return String(e.getAttribute("target-id")).slice(0,46)+(/EXPANDED/.test(e.getAttribute("visibility")||"")?"*":"");}).slice(0,9).join(","));
+  a.push("named "+[].slice.call(new Set([].slice.call(D.querySelectorAll("*")).map(function(e){return e.nodeName.toLowerCase();}).filter(function(n){return n.indexOf("transcript")>=0;}))).slice(0,9).join(","));
+  a.push("buttons "+[].slice.call(D.querySelectorAll("button")).map(function(b){return ((b.getAttribute("aria-label")||"")+" "+(b.textContent||"")).replace(/\s+/g," ").trim();}).filter(function(t){return /trans[ck]r|расшифр|транскр|текст видео/i.test(t);}).map(function(t){return t.slice(0,40);}).slice(0,4).join(","));
+  return a.join("; ").slice(0,600);
+}
 /* one line of the transcript: its second and its words. The time stands there twice, once for a screen reader ("1 minute, 3 seconds") */
 function ytSeg(e){
   var sec=-1,out=[],D=e.ownerDocument,w=D.createTreeWalker(e,4),n,after=false;
   while((n=w.nextNode())){var s=String(n.nodeValue||"").replace(/\s+/g," ").trim();if(!s)continue;
-    if(/^\d{1,2}(:\d{2}){1,2}$/.test(s)){if(sec<0){sec=s.split(":").reduce(function(a,b){return a*60+ +b;},0);after=true;continue;}}
-    else if(after&&!out.length&&/^\d+\s+[^\s\d]+(?:,?\s+\d+\s+[^\s\d]+){0,2}$/.test(s)&&spoken(s,sec)){after=false;continue;}
+    if(YT_TIME.test(s)){if(sec<0){sec=ytSecs(s);after=true;continue;}}
+    else if(after&&!out.length&&ytSpoken(s,sec)){after=false;continue;}
     out.push(s);}
-  /* "1 minute, 3 seconds" said beside 1:03, in any language: its figures are the time's own */
-  function spoken(s,sec){var f=(s.match(/\d+/g)||[]).map(Number),h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;return [[h,m,x],[h,m],[h,x],[h],[m,x],[m],[x]].some(function(k){return k.join()===f.join();});}
   return [sec,out.join(" ")];
 }
-function ytSig(D){var l=D.querySelectorAll(YT_SEGS),n=l.length;return n?n+"|"+String(l[0].textContent||"").slice(0,120)+"|"+String(l[n-1].textContent||"").slice(0,120):"";}
+function ytSig(D){var l=D.querySelectorAll(YT_SEGS),n=l.length,p;if(!n&&(p=ytPanel(D))){var x=String(p.textContent||"");return "p|"+x.length+"|"+x.slice(0,200)+"|"+x.slice(-120);}return n?n+"|"+String(l[0].textContent||"").slice(0,120)+"|"+String(l[n-1].textContent||"").slice(0,120):"";}
 /* o: doc, pause(ms), old (the mark of the last video's transcript), own (the button's own elements, never pressed) → {text, upto} or {none:why} */
 function ytWords(o){
   var D=o.doc,opened=null,wide=null,nap=o.pause;
@@ -294,8 +319,8 @@ function ytWords(o){
     var last="",same=0;
     return till(function(){var s=fresh();same=s&&s===last?same+1:0;last=s;return same>=4;},15000).then(function(){
       if(!fresh())return {none:"empty"};
-      var L=[],upto=0;[].slice.call(D.querySelectorAll(YT_SEGS)).forEach(function(e){var x=ytSeg(e);if(x[0]>upto)upto=x[0];if(x[1])L.push(x[1]);});
-      var first=D.querySelector(YT_SEGS),panel=first&&first.closest("ytd-engagement-panel-section-list-renderer,ytm-engagement-panel-section-list-renderer");
+      var L=[],upto=0;ytLines(D).forEach(function(x){if(x[0]>upto)upto=x[0];L.push(x[1]);});
+      var first=D.querySelector(YT_SEGS)||ytPanel(D),panel=first&&first.closest("ytd-engagement-panel-section-list-renderer,ytm-engagement-panel-section-list-renderer");
       if(opened&&panel){var x=panel.querySelector('#visibility-button button,button[aria-label*="lose"]');if(x)press(x);}
       if(wide){var c=D.querySelector("ytd-text-inline-expander #collapse,#description-inline-expander #collapse");if(c)press(c);}
       return L.length?{text:L.join("\n"),upto:upto}:{none:"empty"};});};
@@ -324,7 +349,7 @@ function ytPress(o){
   return ytWords({doc:o.doc,pause:o.pause,old:o.K.old}).then(function(w){
     if(ytSee(o.doc,o.here(),o.win).id!==S.id)throw new Error("another video opened while this one was read. Go back to it and press 📚 again.");
     var end=o.K.id===S.id&&o.K.end||"";
-    return {v:1,id:S.id,title:S.title.slice(0,300),ch:S.ch.slice(0,200),chUrl:S.chUrl.slice(0,300),len:S.len,at:S.at,end:end?1:0,day:end||o.day(),desc:S.desc,words:w.text||"",upto:w.upto||0,none:w.none||""};});
+    return {v:1,id:S.id,title:S.title.slice(0,300),ch:S.ch.slice(0,200),chUrl:S.chUrl.slice(0,300),len:S.len,at:S.at,end:end?1:0,day:end||o.day(),desc:S.desc,words:w.text||"",upto:w.upto||0,none:w.none||"",saw:w.text?"":ytSaw(o.doc)};});
 }
 
 var CHAT_TAG=/\s+([FOSH]\d+(?:\.\d+)?)((?:\s+[#(\[]?[A-Za-z]{0,3}\.?\d{1,4}[A-Za-z]?[)\]]?){0,2})\s*$|(?<!\b(?:[Rr]ank|[Cc]lass|[Gg]rade|[Tt]ier|[Pp]lan|[Pp]art|[Oo]f))\s+([FOSH])\s*$/;
@@ -436,7 +461,7 @@ function chatMany(o){
   if(!SITE){
     if(!document.querySelector('meta[name="my-shelf-app"]'))return;
     sv(KEY,location.origin+location.pathname.replace(/[^\/]*$/,""));
-    var de=document.documentElement;de.setAttribute("data-my-shelf-chat","6");
+    var de=document.documentElement;de.setAttribute("data-my-shelf-chat","7");
     /* a chat of many waits under a key of its own (`key`): a few at a time, GIVE_MAX characters of them */
     var give=function(){var q=list(),out=[],size=0;
       for(var i=0;i<q.length;i++){var x=q[i];if(x.key){if(out.length&&size>GIVE_MAX)break;var c=gv(x.key,"");x=Object.assign({},x,{chat:c});delete x.key;}size+=String(x.chat||"").length;out.push(x);}
