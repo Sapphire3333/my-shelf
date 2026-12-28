@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.28.4
+// @version      2026.12.28.5
 // @description  A 📚 button at claude.ai, AO3, fanfiction.net and YouTube: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; on a community at fanfiction.net it brings the list of its stories; on a video at YouTube it brings the story told there, with its length and its words, and it notices the long ones you listen to; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
@@ -359,9 +359,11 @@ function ytPress(o){
    │ A story nobody pressed 📚 on was lost to the shelf. While a video's page  │
    │ is open, the look taken once a second (show) also counts what was played  │
    │ of it (ytHear): seconds the player itself moved on by, so a jump along    │
-   │ the bar, a pause and an advertisement count nothing. Only a video longer  │
-   │ than half an hour is counted (YH_LONG). Once thirty minutes of it have    │
-   │ played (YH_PLAYED), or it was heard to its end, it is handed to My Shelf  │
+   │ the bar, a pause and an advertisement count nothing. Only a video of a    │
+   │ quarter of an hour or more is counted (YH_LONG), or of the length chosen  │
+   │ in My Shelf, which its page tells as <html data-my-shelf-hear> in minutes │
+   │ (HEAR). Once thirty minutes of it have played (YH_PLAYED), or three       │
+   │ quarters of a shorter one (YH_MOST), it is handed to My Shelf             │
    │ (hearSend) the way a pressed one is, as `heard`: there it waits on ▶      │
    │ Heard on YouTube and is never put on the shelf by itself. It is handed    │
    │ over again when it has moved on by a quarter of an hour, when it stopped, │
@@ -371,11 +373,13 @@ function ytPress(o){
    │ goes with the next page of YouTube. Nothing but YouTube's own page is     │
    │ looked at, and nothing is sent anywhere but to your own shelf.            │
    └───────────────────────────────────────────────────────────────────────────┘ */
-var YH_LONG=1800,YH_PLAYED=1800,YH_STEP=900,YH_LEFT=60,YH_LIVE=45000,YH_KEEP=40;
+var YH_LONG=900,YH_PLAYED=1800,YH_MOST=.75,YH_STEP=900,YH_LEFT=60,YH_LIVE=45000,YH_KEEP=40;
+/* long enough, by the seconds asked for; a video called fifteen minutes may lack a few seconds */
+function ytLongOf(len,from){return len>=(from||YH_LONG)-10;}
 /* one look. H: what was counted, by video; K: ytWatchOn's, `h` the look before. The entry that moved, or null */
-function ytHear(H,K,S,now,day){
+function ytHear(H,K,S,now,day,from){
   var k=K.h&&K.h.id===S.id?K.h:null,d,dt,e;
-  if(!S.id||S.ad||K.stale||!(S.len>YH_LONG)||!S.title){K.h=null;return null;}
+  if(!S.id||S.ad||K.stale||!ytLongOf(S.len,from)||!S.title){K.h=null;return null;}
   K.h={id:S.id,at:S.at,c:now,len:S.len};
   if(!k||Math.abs(k.len-S.len)>2)return null;
   d=S.at-k.at;dt=(now-k.c)/1000;
@@ -387,8 +391,8 @@ function ytHear(H,K,S,now,day){
   return e;
 }
 /* is there something to hand over? `s`: how far it had come when it last was, `se`: the end it was told with */
-function ytHearDue(e,now){
-  if(!e||!(e.len>YH_LONG)||!e.t||!(e.p>=YH_PLAYED||e.end&&e.p>=e.len*.8))return false;
+function ytHearDue(e,now,from){
+  if(!e||!ytLongOf(e.len,from)||!e.t||!(e.p>=Math.min(YH_PLAYED,e.len*YH_MOST)))return false;
   if(e.s==null||e.end&&!e.se)return true;
   var d=(e.at||0)-e.s;return d>=YH_STEP||d>=YH_LEFT&&now-(e.c||0)>YH_LIVE;
 }
@@ -494,7 +498,7 @@ function chatMany(o){
    └────────────────────────────────────────────────────────────────────────────┘ */
 (function(){
   "use strict";
-  var KEY="myShelfApp",Q="myShelfInbox",HAS="myShelfHas",READ="myShelfRead",ONE="myShelfMany:",GIVE="myShelfGive",GIVE_MAX=3e6;
+  var KEY="myShelfApp",Q="myShelfInbox",HAS="myShelfHas",READ="myShelfRead",ONE="myShelfMany:",GIVE="myShelfGive",HEAR="myShelfHearFrom",GIVE_MAX=3e6;
   var gv=function(k,d){try{return GM_getValue(k,d);}catch(e){return d;}};
   var sv=function(k,v){try{GM_setValue(k,v);}catch(e){}};
   var dv=function(k){try{GM_deleteValue(k);}catch(e){sv(k,"");}};
@@ -519,6 +523,9 @@ function chatMany(o){
     /* the button's key, from My Shelf itself: made on any device, it travels with the shelf (THE BUTTON'S KEY TRAVELS WITH THE SHELF in index.html) */
     var key=function(){var k=de.getAttribute("data-my-shelf-give");if(k==null)return;if(k==="off"){if(gv(GIVE,""))dv(GIVE);return;}if(k.indexOf("|")>0&&gv(GIVE,"")!==k)sv(GIVE,k);};
     new MutationObserver(key).observe(de,{attributes:true,attributeFilter:["data-my-shelf-give"]});key();
+    /* from which length a story listened to is noticed, in minutes, as chosen there (📚 WHAT YOU LISTENED TO, NOTICED) */
+    var from=function(){var m=+de.getAttribute("data-my-shelf-hear")||0;if(m>=5&&m<=120&&+gv(HEAR,0)!==m)sv(HEAR,m);};
+    new MutationObserver(from).observe(de,{attributes:true,attributeFilter:["data-my-shelf-hear"]});from();
     try{GM_addValueChangeListener(Q,function(n,o,v,remote){if(remote)give();});}catch(e){}
     document.addEventListener("visibilitychange",function(){if(!document.hidden)give();});
     give();
@@ -626,10 +633,10 @@ function chatMany(o){
   var hearLook=function(S){
     if(!cloudOn()&&!gv(KEY,""))return;
     var now=Date.now();if(!hear.H)hear.H=gv(HEARD,{})||{};
-    if(ytHear(hear.H,ytK,S,now,ytDay()))hear.mine[S.id]=1;
+    var from=60*(+gv(HEAR,0)||0);if(ytHear(hear.H,ytK,S,now,ytDay(),from))hear.mine[S.id]=1;
     if(now-hear.saved>15000&&Object.keys(hear.mine).length)hearPut();
     if(hear.busy||busyFic||now<hear.wait)return;
-    var id=Object.keys(hear.H).filter(function(k){return ytHearDue(hear.H[k],now);})[0];if(id)hearSend(id);};
+    var id=Object.keys(hear.H).filter(function(k){return ytHearDue(hear.H[k],now,from);})[0];if(id)hearSend(id);};
   /* one that was pressed is on the shelf: from then on only how far it is heard is told, and no note */
   var hearPressed=function(d){if(!hear.H)hear.H=gv(HEARD,{})||{};
     hear.H[d.id]=Object.assign({p:0,at:d.at,d0:d.day,day:d.day,c:Date.now(),t:d.title,ch:d.ch,cu:d.chUrl,len:d.len},hear.H[d.id]||{},{s:d.at,se:d.end?d.day:""});hear.mine[d.id]=1;hearPut();};
