@@ -25926,6 +25926,7 @@ const GUIDE=[
        ["files","<b>Files</b> lists them, each with a <b>▶</b> of its own."],
        ["off","<b>✕ Not mine</b> takes the row away, when the name fooled it."],
        ["alt","A book can have more than one: made again from cleaner words, or in Google's voice. <b>⇄</b> under it changes over, and each keeps its own place."],
+       [null,"One you delete, in the <b>Book to audiobook</b> helper's History or on your Drive, leaves the book's page at the next look. Another of the book takes its place, about where you were."],
        [null,"<b>🗣 Also in Google's voice</b> stands there when your computer has read the book and Google hasn't. It begins at the chapter you are in, or at the first, and the one you have stays. A scanned book is read from its cleaned copy, never from the scan."],
        [null,"The 🎧 window has its chapters, how fast it's read, the sleep timer, and on a phone how much of the book is saved there: <b>🎧 The audiobook window</b> is its page."],
        [null,"<b>📖 Read along</b>, in the 🎧 window, shows the words of an audiobook made by the <b>Book to audiobook</b> helper. The sentence being read is lit and kept in the middle; press any sentence to jump to it. The words are fetched the first time a chapter plays and kept on this device."],
@@ -28341,6 +28342,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-28.20",go:["guide:map:book|audiobook"],guide:["book|audiobook"],lines:["<b>🎧 An audiobook you delete leaves its book.</b> The book's page kept its ▶ and could play nothing. Now the page notices, and another audiobook of the same book takes its place, about where you were. The <b>Book to audiobook</b> helper has <b>Delete it…</b> and <b>Make it new…</b> under History."]},
   {v:"2026-12-28.19",go:["guide:map:book|audiobook"],guide:["book|audiobook"],lines:["<b>⇄ Two audiobooks of one book.</b> When a book has another one, made again from cleaner words or in Google's voice, <b>⇄</b> under <b>🎧 Your audiobook</b> changes over, and each keeps its own place. <b>🗣 Also in Google's voice</b> stands there for a book your computer has read: it begins at the chapter you are in and reads a scan's cleaned copy, never the scan."]},
   {v:"2026-12-28.18",go:["lib:youtube"],guide:["book|ytroom","book|allaudio"],lines:["<b>▶ Your YouTube stories have a page of their own.</b> <b>📚 Library → 🎧 Audiobooks → ▶ YouTube</b>: what waits for your ＋, what you are listening to, and what you have heard, by channel. <b>▶ Go on</b> opens the video at the minute you stopped, or at the part that comes next."]},
   {v:"2026-12-28.17",go:["guide:map:add|ythear"],guide:["add|ythear"],lines:["<b>▶ Heard on YouTube: a story you listened to is noticed by itself.</b> The round 📚 in Firefox notes a video over half an hour once 30 minutes of it have played, and it waits under <b>＋ Add book → ▶ Heard on YouTube</b>: <b>＋</b> puts it on your shelf by how far you got, <b>✕</b> drops it for good. Part 1, 2 and 3 of a story are one book now. It needs the newest button: press <b>📚 install the chat button</b> in Shelf care once more, then Update."]},
@@ -60530,6 +60532,7 @@ async function musicLook(){
     let notes=null;
     if(ps.size){musicBusy="Asking Drive for the notes of your audiobooks…";musicDraw();try{notes=await abkNotesLook();}catch(e){}}
     musicSave(got.filter(f=>f&&f.id&&f.name).map(musicRow),dirs,notes);
+    if(notes&&!TEST_RUN)try{await abkForget(await abkGoneOf(notes));}catch(e){}   /* see AN AUDIOBOOK THAT IS GONE */
   }catch(e){musicErr=(e&&e.message)||"Drive didn't answer";}
   musicBusy="";
   if(view==="library"&&libMusicMode)renderLibrary();
@@ -149010,6 +149013,39 @@ async function abkStart(h){
   const {b,en}=h,x=h.x;if(x.dnf||x.hold||openRead(x)||doneReads(x).length||(en?entStatusOf(b,en):statusOf(b))!=="want")return;
   await shelfMut(b.id,bk=>{if(!en)return markStatus(bk,"reading");const e=(bk.entries||[]).find(y=>y&&y.id===en.id);if(!e)return false;markEntStatus(bk,e,"reading");return true;});
 }
+/* ---- AN AUDIOBOOK THAT IS GONE ----
+   A book keeps its audiobook's files by their ids, and one deleted from Drive stood on its page for good, with a ▶ that
+   could play nothing. After a look at the notes (abkFresh, musicLook) every audiobook a book carries whose note was not
+   among them is asked after by its folder (abkGoneOf, at most ABK_GONE a look): only a folder Drive says is in the bin
+   or not there at all is gone, never one it merely didn't list. abkForget takes it off the book and its sounds off the
+   list. Where another of the book stands, that one takes its place, at the same share of the way through (abkShareAt);
+   else Make this an audiobook is back. */
+const ABK_GONE=6;
+function abkShareAt(a,at,to){
+  const sums=r=>{const len=abkLenOf(r.files),l=r.files.map(f=>Math.max(1,len(f))),n=Math.max(+r.of||0,l.length);return {l,all:l.reduce((s,x)=>s+x,0)*n/l.length};};
+  if(!at||at.id!==a.id||at.end)return null;const A=sums(a),B=sums(to),g=(A.l.slice(0,at.c).reduce((s,x)=>s+x,0)+(A.l[at.c]?Math.min(A.l[at.c],+at.t||0):0))/A.all;
+  let left=g*B.all;for(let c=0;c<B.l.length;c++){if(left<B.l[c])return {id:to.id,c,t:to.files[c].l>0?Math.floor(left):0,at:at.at||Date.now()};left-=B.l[c];}return null;
+}
+/* the folders of the audiobooks books carry that this look did not find, and Drive says are gone */
+async function abkGoneOf(notes){
+  const ask=new Set(),see=x=>{if(!x)return;const a=abkOf(x);if(a&&a.note&&abkDir(a)&&!notes[abkDir(a)])ask.add(abkDir(a));for(const id in x.abkHad||{}){const d=abkDir({id});if(d&&!notes[d])ask.add(d);}};
+  for(const b of books){see(b);if(b&&b.entries)b.entries.forEach(see);}
+  const out=[];for(const d of [...ask].slice(0,ABK_GONE)){try{const f=await drvGet("files/"+encodeURIComponent(d)+"?fields=trashed");if(f&&f.trashed)out.push(d);}catch(e){if(/\b404\b|not found/i.test(String((e&&e.message)||"")))out.push(d);}}
+  return out;
+}
+async function abkForget(dirs){
+  if(!dirs.length)return 0;const ids=new Set(dirs.map(d=>"abk:"+d)),m=musicLoad();let n=0;
+  if(m&&(m.files.some(f=>dirs.includes(f.p))||dirs.some(d=>(m.notes||{})[d]))){let all=m.files;if(!TEST_RUN)try{const o=JSON.parse(localStorage.getItem(MUSIC_KEY)||"null");if(o&&Array.isArray(o.f))all=o.f.map(musicUnpack);}catch(e){}
+    const nt=Object.assign({},m.notes||{}),dr=Object.assign({},m.dirs||{});dirs.forEach(d=>{delete nt[d];delete dr[d];});musicSave(all.filter(f=>!dirs.includes(f.p)),dr,nt,m.at);}
+  const has=x=>!!x&&(!!abkOf(x)&&ids.has(x.abk.id)||Object.keys(x.abkHad||{}).some(id=>ids.has(id)));
+  for(const b of books.slice()){const L=[];if(has(b))L.push(b.id);(b&&b.entries||[]).forEach(e=>{if(has(e))L.push(b.id+"|"+e.id);});
+    for(const key of L){const h=abkHold(key),a=abkOf(h.x);if(abOn()&&MP.lv.key===key&&ids.has(MP.lv.id))mpStop();
+      const o=a&&ids.has(a.id)?abkOthers(abkView(key)).filter(x=>!ids.has(x.id)).sort((p,q)=>(abkClean(q.abk)?1:0)-(abkClean(p.abk)?1:0)||q.abk.files.length-p.abk.files.length)[0]:null,to=o&&(o.at||abkShareAt(a,h.x.lvAt,o.abk));
+      await abkMut(h,y=>{if(y.abk&&ids.has(y.abk.id)){if(o)abkTurn(y,o.abk,to);else{delete y.abk;delete y.lvAt;}}
+        const had=Object.assign({},y.abkHad||{});ids.forEach(id=>{delete had[id];});if(Object.keys(had).length)y.abkHad=had;else delete y.abkHad;});n++;
+      if(view==="book"&&cur&&cur.id===h.b.id&&!settings.bookEdit&&!abkSlot(key))renderMain();else abkPaint(h.b.id);}}
+  if(n&&abShelfSeen())abShelfDraw();return n;
+}
 /* see LOOKED FOR BY ITSELF. now: true for the check, past the clock */
 const ABK_FRESH_MS=600000,ABK_FIELDS="id,name,size,createdTime,appProperties,parents";
 let abkFreshAt=0,abkFreshing=false;
@@ -149020,6 +149056,7 @@ async function abkFresh(now){
   abkFreshing=true;abkFreshAt=Date.now();
   try{
     const was=m.notes||{},notes=await abkNotesLook(),moved=Object.keys(notes).filter(x=>notes[x]!==was[x]);
+    setTimeout(()=>{abkGoneOf(notes).then(abkForget).catch(()=>{});},TEST_RUN?1e9:0);   /* see AN AUDIOBOOK THAT IS GONE */
     if(!moved.length&&Object.keys(was).every(x=>notes[x]))return 0;
     const dirs=Object.assign({},m.dirs||{});let rows=[];
     for(const x of moved){
