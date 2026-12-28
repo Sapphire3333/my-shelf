@@ -16,8 +16,8 @@
    ============================================================ */
 (function () {
 
-  const UNITS = "g|kg|ml|l|litre|litres|oz|lb|lbs|cup|cups|tsp|teaspoon|teaspoons|tbsp|tablespoon|tablespoons|clove|cloves|pinch|handful|slice|slices|tin|tins|can|cans|packet|packets|pack|bunch|sprig|sprigs|stick|sticks|piece|pieces|dash|knob|splash";
-  const FRACTIONS = "¼|½|¾|⅓|⅔|⅛";
+  const UNITS = "g|kg|ml|l|litre|litres|oz|lb|lbs|cup|cups|tsp|teaspoon|teaspoons|tbsp|tablespoon|tablespoons|clove|cloves|pinch|handful|slice|slices|tin|tins|can|cans|packet|packets|pack|bunch|sprig|sprigs|stick|sticks|piece|pieces|dash|knob|splash|rasher|rashers|fillet|fillets|stalk|stalks|head|heads|jar|jars|bottle|bottles|carton|cartons|bag|bags|g|cm";
+  const FRACTIONS = "¼|½|¾|⅓|⅔|⅛|⅜|⅝|⅞";
 
   const ING_HEAD = /^(ingredients?|you(?:'ll)? will need|you'll need|shopping list|for the\b.*)[:\s]*$/i;
   const STEP_HEAD = /^(method|instructions?|directions?|steps?|preparation|how to (?:make|cook) it|to cook)[:\s]*$/i;
@@ -127,13 +127,23 @@
      Used only for pantry matching; the ingredient itself is kept verbatim. */
   function ingredientKey(line) {
     let s = " " + line.toLowerCase() + " ";
+    s = s.replace(/\([^)]*\)/g, " ");                                     // "1 cup (225g) butter" is butter
     s = s.split(/,|\(|—| - /)[0];                                  // drop ", finely chopped"
     s = s.replace(new RegExp("\\b(?:" + FRACTIONS + ")", "g"), " ");
+    s = s.replace(new RegExp("\\b\\d+(?:[.,/]\\d+)?\\s*(?:" + UNITS + ")\\b", "gi"), " ");   // "225g" in one word
     s = s.replace(/\b\d+([./]\d+)?\b/g, " ");                            // numbers
     s = s.replace(new RegExp("\\b(?:" + UNITS + ")\\b", "gi"), " ");     // units
     s = s.replace(/\b(?:of|a|an|the|fresh|freshly|dried|ground|chopped|finely|roughly|large|small|medium|ripe|raw|cooked|frozen|tinned|canned|free[- ]range|organic|plain|whole|extra|virgin|to taste|optional|for (?:the )?(?:garnish|serving|frying|drizzling)|approx|about)\b/gi, " ");
     s = s.replace(/[^a-z\s-]/g, " ").replace(/\s+/g, " ").trim();
     return s;
+  }
+
+  /* The same without the words that say which sort: "unsalted butter" is butter to a pantry, "skinless chicken
+     breasts" are chicken breasts, "juice of 1 orange" is an orange. Tried only after the whole name, since a
+     pantry may hold smoked paprika and paprika apart. */
+  const SORTS = /\b(?:unsalted|salted|semi[- ]?skimmed|skimmed|full[- ]fat|low[- ]fat|reduced|fat|skinless|boneless|skin[- ]on|bone[- ]in|unsmoked|streaky|granulated|caster|golden|demerara|smooth|crunchy|sea|table|rock|kosher|flaky|coarse|fine|all[- ]purpose|light|dark|melted|softened|sliced|diced|grated|peeled|crushed|minced|shredded|toasted|juice|zest|juiced|zested|leaves|leaf|good|quality|unsweetened|sweetened|warm|cold|boiling|hot|lukewarm|heaped|level|generous|small|mild|mature|extra|lean|thick|thin|cut|into|and|or|plus|more|halved|quartered|deseeded|drained|rinsed|beaten|room|temperature|at)\b/gi;
+  function looseKey(line) {
+    return ingredientKey(line).replace(/\bsmoked (?=bacon|ham)/, "").replace(SORTS, " ").replace(/(^|\s)-+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
   }
 
   /* ---------- the main pass ---------- */
@@ -319,7 +329,9 @@
 
   /* ---------- quantities, for scaling a recipe ---------- */
 
-  const FRAC_VALUE = { "¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125 };
+  const FRAC_VALUE = { "¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125,
+    "⅜": 0.375, "⅝": 0.625, "⅞": 0.875 };
+  const SPOONS = /^(?:cups?|tsp|teaspoons?|tbsp|tablespoons?)$/i;
 
   /* "500 g potatoes"        -> { qty: 500, unit: "g",      rest: "potatoes" }
      "2 cloves garlic, crushed" -> { qty: 2, unit: "cloves", rest: "garlic, crushed" }
@@ -327,14 +339,14 @@
   function parseQuantity(line) {
     const s = String(line || "").trim();
     const m = s.match(new RegExp(
-      "^(\\d+\\s*[¼½¾⅓⅔⅛]|[¼½¾⅓⅔⅛]|\\d+\\s*/\\s*\\d+|\\d+(?:[.,]\\d+)?(?:\\s*(?:-|–|to)\\s*\\d+(?:[.,]\\d+)?)?)" +
+      "^(\\d+\\s*[¼½¾⅓⅔⅛⅜⅝⅞]|[¼½¾⅓⅔⅛⅜⅝⅞]|\\d+\\s*/\\s*\\d+|\\d+(?:[.,]\\d+)?(?:\\s*(?:-|–|to)\\s*\\d+(?:[.,]\\d+)?)?)" +
       "\\s*(" + UNITS + ")?\\b\\.?\\s*(?:of\\s+)?(.*)$", "i"));
     if (!m) return { qty: null, unit: "", rest: s, raw: s };
 
     let qty = 0;
     const q = m[1].trim();
-    const fracOnly = q.match(/^([¼½¾⅓⅔⅛])$/);
-    const mixed = q.match(/^(\d+)\s*([¼½¾⅓⅔⅛])$/);
+    const fracOnly = q.match(/^([¼½¾⅓⅔⅛⅜⅝⅞])$/);
+    const mixed = q.match(/^(\d+)\s*([¼½¾⅓⅔⅛⅜⅝⅞])$/);
     const vulgar = q.match(/^(\d+)\s*\/\s*(\d+)$/);
     if (fracOnly) qty = FRAC_VALUE[fracOnly[1]];
     else if (mixed) qty = parseInt(mixed[1], 10) + FRAC_VALUE[mixed[2]];
@@ -372,11 +384,19 @@
     const p = parseQuantity(line);
     if (p.qty === null) return line;                    // no number to scale
     const t = tidyUnit(p.qty * factor, p.unit);
-    return [formatQty(t.qty), t.unit, p.rest].filter(Boolean).join(" ");
+    /* a cup and a spoon are read in thirds and eighths */
+    if (SPOONS.test(t.unit)) {
+      const near = [1 / 8, 1 / 3].map((s) => Math.max(s, Math.round(t.qty / s) * s));
+      t.qty = Math.abs(near[1] - t.qty) < Math.abs(near[0] - t.qty) - 0.01 ? near[1] : near[0];
+    } else if (t.qty >= 20) t.qty = Math.round(t.qty);
+    const rest = p.rest.replace(/\(([^()]*)\)/g, (all, inside) => "(" + inside.replace(
+      new RegExp("(\\d+(?:[.,]\\d+)?)(\\s*)(" + UNITS + ")\\b", "gi"),
+      (m, n, gap, u) => { const x = tidyUnit(parseFloat(n.replace(",", ".")) * factor, u); return formatQty(x.qty >= 20 ? Math.round(x.qty) : x.qty) + gap + x.unit; }) + ")");
+    return [formatQty(t.qty), t.unit, rest].filter(Boolean).join(" ");
   }
 
   window.RecipeParser = {
-    parseRecipe, ingredientKey, findDurations, splitByDurations,
+    parseRecipe, ingredientKey, looseKey, findDurations, splitByDurations,
     parseQuantity, formatQty, scaleIngredient,
   };
 })();

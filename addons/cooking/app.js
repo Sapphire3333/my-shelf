@@ -46,7 +46,7 @@ const RATING_BANDS = [
   { id: "r9", label: "9.0 +", test: (r) => r >= 9 },
   { id: "r7", label: "7.0 – 8.9", test: (r) => r >= 7 && r < 9 },
   { id: "r5", label: "5.0 – 6.9", test: (r) => r >= 5 && r < 7 },
-  { id: "r0", label: "Below 5", test: (r) => r < 5 },
+  { id: "r0", label: "Below 5", test: (r) => r > 0 && r < 5 },
 ];
 const TIME_BANDS = [
   { id: "t15", label: "Under 15 min", test: (t) => t < 15 },
@@ -90,13 +90,14 @@ function isStaple(key) {
   return parts.length > 1 && parts.every((p) => STAPLES.has(p));
 }
 
+const capFirst = (s) => { const t = String(s); return t.charAt(0).toUpperCase() + t.slice(1); };
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 const imgKey = (mealId, itemId) => mealId + "__" + itemId;
 
 function newMeal() {
   return {
     id: uid(), name: "New meal", mealType: "Dinner", device: "Stovetop",
-    prepTime: 30, rating: 7.0, favorite: false, coverId: null, variants: [],
+    prepTime: 30, rating: 0, favorite: false, coverId: null, variants: [],
     instructions: "", notes: "", ingredients: [], items: [], strokes: [], boardH: 640,
     created: Date.now(), modified: Date.now(),
   };
@@ -292,7 +293,7 @@ function matchKeys(name) {
   if (n.endsWith("s")) out.add(n.slice(0, -1));
   out.add(n + "s");
   const ALIAS = {
-    "aubergine": "eggplant", "courgette": "zucchini", "coriander": "cilantro",
+    "bay leaves": "bay leaf", "aubergine": "eggplant", "courgette": "zucchini", "coriander": "cilantro",
     "spring onion": "scallion", "chickpeas": "garbanzo", "prawns": "shrimp",
     "mince": "ground beef", "bicarbonate of soda": "baking soda", "passata": "tomato sauce",
   };
@@ -318,6 +319,9 @@ function containsWords(haystack, needle) {
    was ready to cook and leave the missing thing off your shopping list.
    Erring towards buying a spare is much cheaper than finding out at the stove. */
 function pantryHas(haveSet, ingredient) {
+  /* its name without the sort of it, and then only the very same thing: "smooth peanut butter" is peanut butter */
+  const loose = Parser.looseKey ? Parser.looseKey(ingredient) : "";
+  if (loose.length >= 3 && matchKeys(loose).some((k) => haveSet.has(k))) return true;
   const keys = matchKeys(Parser.ingredientKey(ingredient) || ingredient);
   for (const k of keys) {
     if (!k || k.length < 3) continue;
@@ -330,6 +334,8 @@ function pantryHas(haveSet, ingredient) {
   return false;
 }
 
+const looseOf = (line) => normalize((Parser.looseKey && Parser.looseKey(line)) || line);
+
 function scoreRecipe(recipe, haveSet) {
   const ing = recipe.ingredients || [];
   if (!ing.length) return null;
@@ -337,7 +343,7 @@ function scoreRecipe(recipe, haveSet) {
   for (const i of ing) {
     const key = normalize(Parser.ingredientKey(i) || i);
     if (pantryHas(haveSet, i)) have.push(i);
-    else if (isStaple(key)) have.push(i);            // assume you have salt
+    else if (isStaple(key) || isStaple(looseOf(i))) have.push(i);   // assume you have salt
     else missing.push(i);
   }
   return { have, missing, pct: Math.round((have.length / ing.length) * 100) };
@@ -849,7 +855,8 @@ function Frame({ theme, barKey }) {
   useHeaderHeight(barKey);
   if (!f || !f.emoji) return null;
   return html`
-    <div className="frame" style=${{ boxShadow: `inset 0 0 0 6px ${f.edge}, inset 0 0 0 8px #FFFFFF` }}>
+    <${Frag}>
+      <div className="frame" style=${{ boxShadow: `inset 0 0 0 6px ${f.edge}, inset 0 0 0 8px #FFFFFF` }}></div>
       <div className="frame-spots">
         ${FRAME_SPOTS.map((p, i) => html`
           <span key=${i} className="frame-emoji" style=${{
@@ -860,7 +867,7 @@ function Frame({ theme, barKey }) {
             fontSize: p.s, transform: `rotate(${p.r}deg)`,
           }}>${f.emoji[i % f.emoji.length]}</span>`)}
       </div>
-    </div>`;
+    <//>`;
 }
 
 function Chip({ active, onClick, children, tone }) {
@@ -927,8 +934,8 @@ function MealCard({ meal, onOpen, onFav, onCook }) {
       <div className="card-img">
         ${cov && cov.src
           ? html`<img src=${cov.src} alt=${meal.name} draggable=${false} />`
-          : html`<div className="card-noimg">${cov ? "photo unavailable" : "no photo yet"}</div>`}
-        <span className="card-rating">${meal.rating.toFixed(1)}</span>
+          : html`<div className="card-noimg">${cov ? "Photo unavailable" : "No photo yet"}</div>`}
+        ${meal.rating > 0 && html`<span className="card-rating">${meal.rating.toFixed(1)}</span>`}
         ${onCook && html`
           <button className="card-cook" title=${"Cook " + meal.name} aria-label=${"Cook " + meal.name}
             onClick=${(e) => { e.stopPropagation(); onCook(meal.id); }}>▶</button>`}
@@ -1219,7 +1226,7 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
           <div key=${it.id} className="note"
             style=${{ left: it.x + dx, top: it.y + dy, width: w, height: h, zIndex: z, background: it.color || "#FFF7CF" }}>
             <div className="note-bar" onPointerDown=${(e) => startMove(e, it)} ...${dragHandlers}>
-              <span>notepad</span>
+              <span>Notepad</span>
               ${mode === "arrange" && html`
                 <button className="mini-x" onPointerDown=${(e) => e.stopPropagation()}
                   onClick=${() => removeItem(it.id)}>✕</button>`}
@@ -1292,8 +1299,8 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
                 <div className="img-ctrl" onPointerDown=${(e) => e.stopPropagation()}>
                   <button title="Rotate 90°" aria-label="Rotate this photo 90 degrees"
                     onClick=${() => onRotate(it)}>⟳</button>
-                  <button title="Send to back" onClick=${() => toBack(it.id)}>⬇ back</button>
-                  <button title="Bring to front" onClick=${() => toFront(it.id)}>⬆ front</button>
+                  <button title="Send to back" onClick=${() => toBack(it.id)}>⬇ Back</button>
+                  <button title="Bring to front" onClick=${() => toFront(it.id)}>⬆ Front</button>
                   <input type="range" min="10" max="100" title="Transparency"
                     value=${Math.round((it.opacity !== undefined ? it.opacity : 1) * 100)}
                     onChange=${(e) => setOpacity(it.id, +e.target.value / 100)} />
@@ -1319,7 +1326,7 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
 /* ------------------------------------------------------------------ */
 /*  Ingredients editor                                                 */
 /* ------------------------------------------------------------------ */
-function Ingredients({ list, have, onChange, servings, onScale }) {
+function Ingredients({ list, have, onChange, servings, onScale, offerUndo }) {
   const [draft, setDraft] = useState("");
   const [target, setTarget] = useState("");
   const add = () => {
@@ -1360,7 +1367,7 @@ function Ingredients({ list, have, onChange, servings, onScale }) {
                   if (n > 0 && n !== servings) { doScale(n / servings, n); setTarget(""); }
                 }} />
               <button className="btn" disabled=${!(+target > 0) || +target === servings}
-                onClick=${() => { const n = +target; doScale(n / servings, n); setTarget(""); }}>apply</button>
+                onClick=${() => { const n = +target; doScale(n / servings, n); setTarget(""); }}>Apply</button>
             </span>`}
           ${scalable < list.length && html`
             <span className="hint">${list.length - scalable} without an amount stay as they are</span>`}
@@ -1369,7 +1376,10 @@ function Ingredients({ list, have, onChange, servings, onScale }) {
         ${list.map((ing, i) => html`
           <span key=${i} className=${"ing-chip" + (pantryHas(have, ing) ? " ing-have" : "")}>
             ${ing}
-            <button onClick=${() => onChange(list.filter((_, j) => j !== i))}>✕</button>
+            <button aria-label=${"Take off " + ing} onClick=${() => {
+              onChange(list.filter((_, j) => j !== i));
+              offerUndo("“" + ing + "” taken off.", () => onChange((now) => [...now.slice(0, i), ing, ...now.slice(i)]));
+            }}>✕</button>
           </span>`)}
         ${list.length === 0 && html`<span className="var-empty">None yet — add a few and this meal joins the suggestions.</span>`}
       </div>
@@ -1385,7 +1395,7 @@ function Ingredients({ list, have, onChange, servings, onScale }) {
 /* ------------------------------------------------------------------ */
 /*  Step-by-step instructions — the main body of a meal page           */
 /* ------------------------------------------------------------------ */
-function Steps({ instructions, onChange }) {
+function Steps({ instructions, onChange, offerUndo }) {
   const [bulk, setBulk] = useState(false);
   const [draft, setDraft] = useState("");
   const steps = stepsOf(instructions);
@@ -1398,7 +1408,14 @@ function Steps({ instructions, onChange }) {
     setDraft("");
   };
   const setStep = (i, v) => write(steps.map((s, j) => (j === i ? v : s)));
-  const removeStep = (i) => write(steps.filter((_, j) => j !== i));
+  const removeStep = (i) => {
+    const gone = steps[i];
+    write(steps.filter((_, j) => j !== i));
+    offerUndo("Step " + (i + 1) + " deleted.", () => onChange((now) => {
+      const s = stepsOf(now);
+      return stepsToText([...s.slice(0, i), gone, ...s.slice(i)]);
+    }));
+  };
   const moveStep = (i, dir) => {
     const j = i + dir;
     if (j < 0 || j >= steps.length) return;
@@ -1412,7 +1429,7 @@ function Steps({ instructions, onChange }) {
       <div className="steps-head">
         <h3>Instructions</h3>
         <button className="btn btn-ghost" onClick=${() => setBulk((b) => !b)}>
-          ${bulk ? "← back to steps" : "edit as plain text"}
+          ${bulk ? "← Back to steps" : "Edit as plain text"}
         </button>
       </div>
 
@@ -1572,7 +1589,7 @@ function CookMode({ meal, onClose, timers, progress, setProgress, onFinished }) 
           <button className="btn btn-cook" onClick=${() => onFinished(meal.id)}>✓ I cooked this</button>
           <span className="hint">records today's date and clears the ticks</span>
           ${(doneCount > 0 || Object.values(got).some(Boolean)) && html`
-            <button className="btn btn-ghost" onClick=${resetTicks}>clear ticks only</button>`}
+            <button className="btn btn-ghost" onClick=${resetTicks}>Clear ticks only</button>`}
         </div>
 
         <p className="cook-foot">
@@ -1742,8 +1759,8 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
             <span className="unit-wrap rate-wrap">
               <${StarRating} value=${meal.rating}
                 onChange=${(v) => update((m) => ({ ...m, rating: v }))} />
-              <input type="number" inputMode="decimal" min="1" max="10" step="0.1" value=${meal.rating}
-                onChange=${(e) => update((m) => ({ ...m, rating: Math.min(10, Math.max(1, +e.target.value || 1)) }))} />
+              <input type="number" inputMode="decimal" min="1" max="10" step="0.1" value=${meal.rating || ""} placeholder="—" aria-label="Rating out of 10"
+                onChange=${(e) => update((m) => ({ ...m, rating: e.target.value === "" ? 0 : Math.min(10, Math.max(1, +e.target.value || 1)) }))} />
             </span>
           </label>
         </div>
@@ -1751,7 +1768,8 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
           <div className="cooked-line">🍽 ${cookedSummary(meal)}</div>`}
 
         <${Ingredients} list=${meal.ingredients || []} have=${have} servings=${meal.servings}
-          onChange=${(ingredients) => update((m) => ({ ...m, ingredients }))}
+          offerUndo=${offerUndo}
+          onChange=${(next) => update((m) => ({ ...m, ingredients: typeof next === "function" ? next(m.ingredients || []) : next }))}
           onScale=${(ingredients, servings) => {
             const before = { ingredients: meal.ingredients || [], servings: meal.servings };
             update((m) => ({ ...m, ingredients, servings: servings ?? m.servings }));
@@ -1765,7 +1783,7 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
               onClick=${() => update((m) => ({
                 ...m,
                 variants: [...(m.variants || []), { id: uid(), device: m.device === "Oven" ? "Air fryer" : "Oven", prepTime: null, rating: null }],
-              }))}>+ add preparation</button>
+              }))}>+ Add preparation</button>
           </div>
           ${(meal.variants || []).length === 0 && html`
             <div className="var-empty">Same meal, different device? Add a preparation with its own prep time and rating — leave a field blank if you haven't tried it yet.</div>`}
@@ -1801,7 +1819,7 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
                     rating: cur.rating ?? m.rating,
                     variants: m.variants.map((x) => (x.id === v.id ? demoted : x)),
                   };
-                })}>↑ make main</button>
+                })}>↑ Make main</button>
               <button className="mini-x var-x"
                 onClick=${() => update((m) => ({ ...m, variants: m.variants.filter((x) => x.id !== v.id) }))}>✕</button>
             </div>`)}
@@ -1825,7 +1843,7 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
         <button className="btn" onClick=${() => onAddToShopping(meal.id)}
           disabled=${inShopping || !(meal.ingredients || []).length}
           title=${!(meal.ingredients || []).length ? "Add some ingredients first" : ""}>
-          ${inShopping ? "✓ on the shopping list" : "🛒 Add to shopping list"}
+          ${inShopping ? "✓ On the shopping list" : "🛒 Add to shopping list"}
         </button>
         ${busy > 0
           ? html`<span className="hint">adding ${busy} photo${busy > 1 ? "s" : ""}…</span>`
@@ -1842,14 +1860,14 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
             <label className="sizer">size
               <input type="range" min="2" max="24" value=${size} onChange=${(e) => setSize(+e.target.value)} />
             </label>
-            <button className="tool" onClick=${() => update((m) => ({ ...m, strokes: m.strokes.slice(0, -1) }))}>↩ undo</button>
+            <button className="tool" onClick=${() => update((m) => ({ ...m, strokes: m.strokes.slice(0, -1) }))}>↩ Undo</button>
             <button className="tool" disabled=${!meal.strokes.length}
               onClick=${() => {
                 const kept = meal.strokes;
                 update((m) => ({ ...m, strokes: [] }));
                 offerUndo("Cleared " + kept.length + " drawing" + (kept.length === 1 ? "" : "s") + ".",
                   () => update((m) => ({ ...m, strokes: kept })));
-              }}>clear drawings</button>
+              }}>Clear drawings</button>
             ${wheelOpen && html`
               <div className="wheel-pop">
                 <${ColorWheel} color=${color} onChange=${setColor} />
@@ -1863,12 +1881,12 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
 
       <div ref=${boardRef} className="board" style=${{ minHeight: meal.boardH }}>
         <${Steps} instructions=${meal.instructions}
-          onChange=${(instructions) => update((m) => ({ ...m, instructions }))} />
+          onChange=${(next) => update((m) => ({ ...m, instructions: typeof next === "function" ? next(m.instructions) : next }))} offerUndo=${offerUndo} />
         ${meal.items.length === 0 && meal.strokes.length === 0 && html`
           <div className="board-hint">Photos, notepads and tables land on this page and can be dragged
             anywhere — including over the fields above. Paste, drop or upload one to start.</div>`}
       </div>
-      <button className="btn btn-ghost" onClick=${() => update((m) => ({ ...m, boardH: m.boardH + 320 }))}>+ more space</button>
+      <button className="btn btn-ghost" onClick=${() => update((m) => ({ ...m, boardH: m.boardH + 320 }))}>+ More space</button>
 
       <h3 className="sec-h">Notes</h3>
       <textarea className="instructions" value=${meal.notes || ""} onChange=${set("notes")}
@@ -2037,7 +2055,7 @@ function TempsTab({ meals, onInsert, customTemps, setCustomTemps }) {
         <input className="temp-search" value=${q} placeholder="search foods…" onChange=${(e) => setQ(e.target.value)} />
         <label className="sortsel">Insert into
           <select value=${target} onChange=${(e) => setTarget(e.target.value)}>
-            <option value="">— pick a meal —</option>
+            <option value="">Pick a meal</option>
             ${meals.map((m) => html`<option key=${m.id} value=${m.id}>${m.name}</option>`)}
           </select>
         </label>
@@ -2049,7 +2067,7 @@ function TempsTab({ meals, onInsert, customTemps, setCustomTemps }) {
           <div className="temp-head">
             <h4>${g.group}</h4>
             <button className="btn btn-ghost" disabled=${!target}
-              onClick=${() => insertRows(g.group + " — times & temps", g.rows)}>insert this table</button>
+              onClick=${() => insertRows(g.group + " — times & temps", g.rows)}>Insert this table</button>
           </div>
           <div className="table-scroll">
             <table className="temp-table">
@@ -2063,7 +2081,7 @@ function TempsTab({ meals, onInsert, customTemps, setCustomTemps }) {
                     <td>${cell(r.pan)}</td>
                     <td className="tt-ins">
                       <button title="Insert just this row" disabled=${!target}
-                        onClick=${() => insertRows(r.food, [r])}>insert</button>
+                        onClick=${() => insertRows(r.food, [r])}>Insert</button>
                     </td>
                   </tr>`)}
               </tbody>
@@ -2086,7 +2104,7 @@ function TempsTab({ meals, onInsert, customTemps, setCustomTemps }) {
                         onChange=${(e) => setCustomTemps(customTemps.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} />
                     </td>`)}
                   <td className="tt-ins">
-                    <button onClick=${() => setCustomTemps(customTemps.filter((_, j) => j !== i))}>remove</button>
+                    <button onClick=${() => setCustomTemps(customTemps.filter((_, j) => j !== i))}>Remove</button>
                   </td>
                 </tr>`)}
               <tr>
@@ -2096,7 +2114,7 @@ function TempsTab({ meals, onInsert, customTemps, setCustomTemps }) {
                       onChange=${(e) => setDraft({ ...draft, [k]: e.target.value })}
                       onKeyDown=${(e) => { if (e.key === "Enter") addCustom(); }} />
                   </td>`)}
-                <td className="tt-ins"><button onClick=${addCustom}>add</button></td>
+                <td className="tt-ins"><button onClick=${addCustom}>Add</button></td>
               </tr>
             </tbody>
           </table>
@@ -2105,7 +2123,7 @@ function TempsTab({ meals, onInsert, customTemps, setCustomTemps }) {
           <button className="btn btn-ghost"
             onClick=${() => insertRows("My times & temps", customTemps.map((r) => ({
               food: r.food, oven: [null, r.oven], air: [null, r.air], pan: [null, r.pan],
-            })))}>insert my table</button>`}
+            })))}>Insert my table</button>`}
       </div>
 
       <h3 className="sec-h">Cooked all the way through</h3>
@@ -2125,7 +2143,7 @@ function TempsTab({ meals, onInsert, customTemps, setCustomTemps }) {
             title: "Cooked-through temperatures",
             headers: ["Food", "Internal", "Note"],
             rows: DONENESS.map((d) => [d.food, d.temp, d.note]),
-          })}>insert this table</button>
+          })}>Insert this table</button>
       </div>
     </div>`;
 }
@@ -2136,17 +2154,23 @@ function TempsTab({ meals, onInsert, customTemps, setCustomTemps }) {
 /* Which aisle an ingredient belongs to, worked out from the pantry catalogue.
    Anything unrecognised goes to the bottom under "Other". */
 function aisleOf(name) {
-  const keys = matchKeys(Parser.ingredientKey(name) || name).filter((k) => k && k.length >= 3);
-  /* Exact names first. Without this "tomato puree" is filed under Vegetables,
-     because it contains "tomato" and that group is listed earlier. */
-  for (const g of PANTRY_GROUPS) {
-    for (const item of g.items) if (keys.includes(item)) return g.group;
+  /* The very name first, then the name without its sort, then the longest pantry name standing in it as
+     whole words: letters alone once put "unsalted butter" with the salt. */
+  for (const key of [Parser.ingredientKey(name) || name, looseOf(name)]) {
+    const keys = matchKeys(key).filter((k) => k && k.length >= 3);
+    for (const g of PANTRY_GROUPS) for (const item of g.items) if (keys.includes(item)) return g.group;
   }
+  const keys = matchKeys(looseOf(name)).filter((k) => k && k.length >= 3);
+  let best = null;
   for (const g of PANTRY_GROUPS) {
     for (const item of g.items) {
-      for (const k of keys) if (k.includes(item) || item.includes(k)) return g.group;
+      for (const k of keys) {
+        const len = containsWords(k, item) ? item.length : containsWords(item, k) ? 1 : 0;
+        if (len && (!best || len > best.len)) best = { len, group: g.group };
+      }
     }
   }
+  if (best) return best.group;
   return "Other";
 }
 
@@ -2191,7 +2215,7 @@ function WeekPlan({ meals, plan, setPlan, onOpen, onCook, onSendToShopping }) {
           <button className="btn" onClick=${() => setWeek((w) => w - 1)} aria-label="Previous week">←</button>
           <span>${week === 0 ? "This week" : week === 1 ? "Next week" : week === -1 ? "Last week" : label}</span>
           <button className="btn" onClick=${() => setWeek((w) => w + 1)} aria-label="Next week">→</button>
-          ${week !== 0 && html`<button className="btn btn-ghost" onClick=${() => setWeek(0)}>today</button>`}
+          ${week !== 0 && html`<button className="btn btn-ghost" onClick=${() => setWeek(0)}>Today</button>`}
         </div>
       </div>
       <p className="sub">${label} · plan what you're cooking, then send the whole week to the shopping list.</p>
@@ -2225,10 +2249,10 @@ function WeekPlan({ meals, plan, setPlan, onOpen, onCook, onSendToShopping }) {
                         <select className="plan-pick" autoFocus size="1"
                           onChange=${(e) => e.target.value && add(key, e.target.value)}
                           onBlur=${() => setAdding(null)}>
-                          <option value="">choose a meal…</option>
+                          <option value="">Choose a meal…</option>
                           ${meals.map((m) => html`<option key=${m.id} value=${m.id}>${m.name}</option>`)}
                         </select>`
-                      : html`<button className="plan-add" onClick=${() => setAdding(key)}>+ add</button>`}
+                      : html`<button className="plan-add" onClick=${() => setAdding(key)}>+ Add</button>`}
                   </div>`;
               })}
             </div>
@@ -2247,6 +2271,15 @@ function WeekPlan({ meals, plan, setPlan, onOpen, onCook, onSendToShopping }) {
     <//>`;
 }
 
+/* one and many are the same thing to buy */
+function oneOf(key) {
+  return key.replace(/([a-z]+)$/, (w) =>
+    /(?:ss|us|is)$/.test(w) || w.length < 4 ? w
+    : /ies$/.test(w) ? w.slice(0, -3) + "y"
+    : /(?:oes|ches|shes|xes)$/.test(w) ? w.slice(0, -2)
+    : /ves$/.test(w) && /^(?:loa|lea|hal|kni|cal)/.test(w) ? w.slice(0, -3) + "f"
+    : /s$/.test(w) ? w.slice(0, -1) : w);
+}
 function ShoppingList({ meals, pantry, shopping, setShopping }) {
   const [extra, setExtra] = useState("");
   const chosen = shopping.mealIds || [];
@@ -2274,18 +2307,19 @@ function ShoppingList({ meals, pantry, shopping, setShopping }) {
       const meal = meals.find((m) => m.id === id);
       if (!meal) continue;
       for (const raw of meal.ingredients || []) {
-        const key = normalize(Parser.ingredientKey(raw) || raw);
+        const said = normalize(Parser.ingredientKey(raw) || raw), key = oneOf(said);
         if (!key) continue;
-        if (pantryHas(have, raw) || isStaple(key)) continue;
+        if (pantryHas(have, raw) || isStaple(said) || isStaple(looseOf(raw))) continue;
         const hit = byKey.get(key) || { key, name: raw, amounts: [], forMeals: [], aisle: aisleOf(raw) };
+        if (!hit.many || said.length > hit.many.length) hit.many = said;
         if (!hit.forMeals.includes(meal.name)) hit.forMeals.push(meal.name);
         hit.amounts.push(raw);
         byKey.set(key, hit);
       }
     }
     for (const x of shopping.extra || []) {
-      const key = normalize(x);
-      if (!byKey.has(key)) byKey.set(key, { key, name: x, forMeals: [], aisle: aisleOf(x), manual: true });
+      const key = oneOf(normalize(x));
+      if (!byKey.has(key)) byKey.set(key, { key, name: capFirst(x), forMeals: [], aisle: aisleOf(x), manual: true });
     }
     /* Two meals wanting "250 g potatoes" and "500 g potatoes" can't be added up
        from free text, and showing just one of them would be a lie about how much
@@ -2295,7 +2329,7 @@ function ShoppingList({ meals, pantry, shopping, setShopping }) {
     for (const item of byKey.values()) {
       const distinct = [...new Set(item.amounts || [])];
       if (distinct.length > 1) {
-        item.name = item.key;
+        item.name = capFirst(item.many || item.key);
         item.note = distinct.join(" + ");
       }
       if (!groups.has(item.aisle)) groups.set(item.aisle, []);
@@ -2373,11 +2407,11 @@ function ShoppingList({ meals, pantry, shopping, setShopping }) {
                     </span>
                     ${i.forMeals.length > 0
                       ? html`<span className="shop-for">${i.forMeals.join(", ")}</span>`
-                      : html`<span className="shop-for">added by hand</span>`}
+                      : html`<span className="shop-for">Added by hand</span>`}
                     ${i.manual && html`
                       <span className="shop-x" onClick=${(e) => {
                         e.stopPropagation();
-                        setShopping((s) => ({ ...s, extra: (s.extra || []).filter((x) => normalize(x) !== i.key) }));
+                        setShopping((s) => ({ ...s, extra: (s.extra || []).filter((x) => oneOf(normalize(x)) !== i.key) }));
                       }}>✕</span>`}
                   </button>`)}
               </div>`)}
@@ -2462,7 +2496,7 @@ function PantryTab({ meals, pantry, setPantry, onOpen, onAddStarter, shopping, s
 
       ${tab === "plan" ? html`
         <${WeekPlan} meals=${meals} plan=${plan} setPlan=${setPlan} onOpen=${onOpen} onCook=${onCook}
-          onSendToShopping=${(ids) => { setShopping((s) => ({ ...s, mealIds: ids })); setTab("shop"); }} />`
+          onSendToShopping=${(ids) => { setShopping((s) => ({ ...s, mealIds: [...new Set([...(s.mealIds || []), ...ids])] })); setTab("shop"); }} />`
       : tab === "shop" ? html`
         <${ShoppingList} meals=${meals} pantry=${pantry} shopping=${shopping} setShopping=${setShopping} />`
       : tab === "pantry" ? html`
@@ -2482,7 +2516,7 @@ function PantryTab({ meals, pantry, setPantry, onOpen, onAddStarter, shopping, s
               <span className="fg-label">Mine</span>
               ${(pantry.custom || []).map((c) => html`
                 <span key=${c} className=${"ing-chip" + (pantry.have[c] ? " ing-have" : "")}>
-                  <button className="ing-tog" onClick=${() => toggle(c)}>${pantry.have[c] ? "✓ " : ""}${c}</button>
+                  <button className="ing-tog" onClick=${() => toggle(c)}>${pantry.have[c] ? "✓ " : ""}${capFirst(c)}</button>
                   <button onClick=${() => removeCustom(c)}>✕</button>
                 </span>`)}
             </div>`}
@@ -2490,7 +2524,7 @@ function PantryTab({ meals, pantry, setPantry, onOpen, onAddStarter, shopping, s
             <div key=${g.group} className="fgroup pantry-group">
               <span className="fg-label">${g.group}</span>
               ${g.items.map((i) => html`
-                <${Chip} key=${i} active=${!!pantry.have[i]} onClick=${() => toggle(i)}>${i}<//>`)}
+                <${Chip} key=${i} active=${!!pantry.have[i]} onClick=${() => toggle(i)}>${capFirst(i)}<//>`)}
             </div>`)}
         <//>`
       : html`
@@ -2601,8 +2635,8 @@ function BackupsPanel({ backups, onCreate, onRestore, onDelete, busy, signedIn }
                     <td>${b.photoCount}</td>
                     <td className="tt-note">${b.label || "manual"}</td>
                     <td className="tt-ins">
-                      <button onClick=${() => setConfirm(b)}>restore</button>
-                      <button onClick=${() => onDelete(b.code)}>delete</button>
+                      <button onClick=${() => setConfirm(b)}>Restore</button>
+                      <button onClick=${() => onDelete(b.code)}>Delete</button>
                     </td>
                   </tr>`)}
               </tbody>
@@ -2834,8 +2868,8 @@ function SearchTab({ meals, onOpen, onFav }) {
           ${allIngredients.length > 0 && html`
             <${Frag}>
               <div className="mode-seg mode-sm">
-                <button className=${ingMode === "all" ? "seg-on" : ""} onClick=${() => setIngMode("all")}>has all of these</button>
-                <button className=${ingMode === "any" ? "seg-on" : ""} onClick=${() => setIngMode("any")}>has any of them</button>
+                <button className=${ingMode === "all" ? "seg-on" : ""} onClick=${() => setIngMode("all")}>Has all of these</button>
+                <button className=${ingMode === "any" ? "seg-on" : ""} onClick=${() => setIngMode("any")}>Has any of them</button>
               </div>
               <input className="ing-filter" value=${ingQ} placeholder="filter this list…"
                 onChange=${(e) => setIngQ(e.target.value)} />
@@ -2848,7 +2882,7 @@ function SearchTab({ meals, onOpen, onFav }) {
             <div className="ing-check-grid">
               ${shownIngredients.map((i) => html`
                 <${Check} key=${i.name} on=${sel.ings.includes(i.name)} onClick=${() => toggle("ings", i.name)}>
-                  ${i.name}<span className="ing-n">${i.n}</span>
+                  ${capFirst(i.name)}<span className="ing-n">${i.n}</span>
                 <//>`)}
               ${shownIngredients.length === 0 && html`<span className="sub">Nothing matches “${ingQ}”.</span>`}
             </div>`}
@@ -2858,7 +2892,7 @@ function SearchTab({ meals, onOpen, onFav }) {
         <${Frag}>
           <h3 className="sec-h">
             ${results.length} match${results.length === 1 ? "" : "es"}
-            <button className="btn btn-ghost" onClick=${clearAll}>clear search</button>
+            <button className="btn btn-ghost" onClick=${clearAll}>Clear search</button>
           </h3>
           <div className="grid">
             ${results.map((m) => html`<${MealCard} key=${m.id} meal=${m} onOpen=${onOpen} onFav=${onFav} />`)}
@@ -2883,9 +2917,9 @@ function Overview(props) {
     <div>
       <div className="panel storage">
         <div className="stats">
-          <div><b>${meals.length}</b><span>meals</span></div>
-          <div><b>${imgCount}</b><span>photos</span></div>
-          <div><b>${usage}</b><span>in use</span></div>
+          <div><b>${meals.length}</b><span>Meals</span></div>
+          <div><b>${imgCount}</b><span>Photos</span></div>
+          <div><b>${usage}</b><span>In use</span></div>
         </div>
         <div className="store-btns">
           <button className="btn btn-primary" onClick=${onSave}>Save</button>
@@ -2923,7 +2957,7 @@ function MealsTab({ meals, onOpen, onFav, onNew, onPasteRecipe, onCook }) {
 
   const sorters = {
     newest: (a, b) => b.created - a.created,
-    rating: (a, b) => b.rating - a.rating,
+    rating: (a, b) => (b.rating || 0) - (a.rating || 0),
     time: (a, b) => a.prepTime - b.prepTime,
     name: (a, b) => a.name.localeCompare(b.name),
     // Never-cooked first, then longest ago — the "what have I been neglecting" list.
@@ -3056,16 +3090,13 @@ function CookingOrganizer() {
   }, [pantry]);
 
   const refreshUsage = useCallback(async () => {
+    /* the cookbook's own: the browser's figure is for everything My Shelf keeps too */
     try {
-      if (navigator.storage && navigator.storage.estimate) {
-        const { usage: u } = await navigator.storage.estimate();
-        if (typeof u === "number") {
-          setUsage(u > 1048576 ? (u / 1048576).toFixed(1) + " MB" : (u / 1024).toFixed(0) + " KB");
-          return;
-        }
-      }
-    } catch { /* estimate unsupported */ }
-    setUsage("—");
+      let u = 0;
+      for (const b of await idb.getAll("images")) u += (b && b.size) || 0;
+      for (const store of ["meals", "meta", "backups"]) u += JSON.stringify(await idb.getAll(store)).length;
+      setUsage(u > 1048576 ? (u / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(u / 1024)) + " KB");
+    } catch { setUsage("—"); }
   }, []);
 
   const refreshBackups = useCallback(async () => {
@@ -3600,7 +3631,7 @@ function CookingOrganizer() {
     const m = {
       ...newMeal(),
       name: recipe.name, mealType: recipe.mealType, device: recipe.device,
-      prepTime: recipe.prepTime, rating: recipe.rating,
+      prepTime: recipe.prepTime,
       ingredients: [...recipe.ingredients], instructions: recipe.instructions,
       fromStarter: recipe.id,   // so the original stops being suggested alongside it
     };
@@ -3851,7 +3882,7 @@ function CookingOrganizer() {
             </select>
           </label>
           <span className=${"savestate" + (saveError ? " savestate-error" : dirty ? " savestate-dirty" : "")}>
-            ${saveError ? "⚠ not saved" : dirty ? "saving…" : "auto-saved ✓"}
+            ${saveError ? "⚠ Not saved" : dirty ? "Saving…" : "Auto-saved ✓"}
           </span>
           <button className="btn btn-primary" onClick=${() => saveAll(false)}>Save</button>
         </div>
