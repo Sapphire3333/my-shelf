@@ -59,7 +59,9 @@ and search the map before searching the file.
 - YouTube's words are never fetched, by the app or by a server, and its robot
   check is never gone round. The 📚 button reads the page the reader has open,
   its transcript with it, and only at a press (📚 A STORY FROM YOUTUBE, FROM ITS
-  OWN PAGE in chat.user.js).
+  OWN PAGE in chat.user.js). With no press it only counts how much of a long
+  video was played and tells the reader's own shelf, where it waits for ＋ or ✕:
+  nothing noticed goes onto the shelf by itself (▶ HEARD ON YOUTUBE).
 - A game is won from what the screen shows. It never asks to recall one book
   out of a shelf of thousands.
 

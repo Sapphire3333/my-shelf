@@ -1923,6 +1923,16 @@ SHOTS["add-youtube"] = { async at(dev) {
   if (dev === "ph") { d.scrollTop = d.scrollHeight; await wait(300); }
   return { clip: ownClip(d, dev), spots: { link: $("#ytQ"), look: $("#ytPanel [data-ytform] button"), title: $("#ytT"), author: $("#ytA"), add } };
 } };
+/* ▶ Heard on YouTube: three invented stories waiting, one of them in parts */
+SHOTS["add-heard"] = { async at(dev) {
+  const day = n => dayBack(todayStr(), n), row = (t, ch, len, at, d, end) => ({ t, ch, cu: "", len, at, p: at, d0: day(d), day: day(d), m: 100 - d, ...(end ? { end: day(d) } : {}) });
+  ytHeard = { guideVid011: row("The Lantern Keeper's Daughter | Full Audiobook", "The Fireside Reader", 6120, 6120, 1, 1), guideVid012: row("Seven Winters at Marrow Hall, Part 1", "Moth and Candle", 5400, 5400, 4, 1), guideVid013: row("Seven Winters at Marrow Hall, Part 2", "Moth and Candle", 4900, 4900, 3, 1), guideVid014: row("The Clockwork Orchard", "The Fireside Reader", 7300, 2400, 7) };
+  await goTab("library"); window.scrollTo(0, 0); await wait(300);
+  ytHearOpen(); await wait(400); const d = need("#ytHear"); fabOff();
+  [["The Lantern|Keeper's|Daughter", 0], ["Seven|Winters", 1], ["The Clockwork|Orchard", 2]].forEach(([t, i], k) => { const im = $$(".ythr img", d)[k]; if (im) { im.onerror = null; im.src = artCover(t, i); im.style.visibility = ""; } }); await wait(300);
+  const r = $$(".ythr", d);
+  return { clip: ownClip(d, dev), spots: { row: $(".ythtx", r[0]), add: $('[data-ythx="add"]', r[0]), drop: $('[data-ythx="drop"]', r[0]), parts: $('[data-ythx="solo"]', d) } };
+} };
 /* an invented book given the video, as ytAdd keeps one */
 const ytBookStandIn = () => { const b = at_("guide-b4"); b.yt = { id: "guideVid001", ch: "The Fireside Reader", chUrl: "" }; b.format = "audio"; b.link = "https://www.youtube.com/watch?v=guideVid001"; return b; };
 /* its page: the ▶ On YouTube row of Where to read it, with 📋 Paste the words */

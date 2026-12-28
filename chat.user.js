@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.28.3
-// @description  A 📚 button at claude.ai, AO3, fanfiction.net and YouTube: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; on a community at fanfiction.net it brings the list of its stories; on a video at YouTube it brings the story told there, with its length and its words; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
+// @version      2026.12.28.4
+// @description  A 📚 button at claude.ai, AO3, fanfiction.net and YouTube: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; on a community at fanfiction.net it brings the list of its stories; on a video at YouTube it brings the story told there, with its length and its words, and it notices the long ones you listen to; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
 // @match        https://archiveofourown.org/*
@@ -263,7 +263,7 @@ function ytSee(D,here,W){
   var under=D.querySelector("ytd-watch-metadata ytd-text-inline-expander,#description-inline-expander,ytm-expandable-video-description-body-renderer");
   return {id:id,title:one(["ytd-watch-metadata h1","#title h1.ytd-watch-metadata",".slim-video-information-title","ytm-slim-video-metadata-section-renderer h2"])||(P&&P.title)||tab||meta('meta[name="title"]'),
     ch:one(["ytd-watch-metadata ytd-channel-name a","ytd-video-owner-renderer ytd-channel-name a","ytm-slim-owner-renderer .slim-owner-channel-name",".slim-owner-channel-name"])||(P&&P.author)||"",
-    chUrl:a?"https://www.youtube.com"+String(a.getAttribute("href")||"").split("?")[0]:"",len:Math.round(len),at:v&&!ad&&v.currentTime>0?Math.floor(v.currentTime):0,ad:ad,
+    chUrl:a?"https://www.youtube.com"+String(a.getAttribute("href")||"").split("?")[0]:"",len:Math.round(len),at:v&&!ad&&v.currentTime>0?Math.floor(v.currentTime):0,rate:v&&+v.playbackRate||1,ad:ad,
     desc:String((P&&P.shortDescription)||(under&&(under.innerText||under.textContent))||"").slice(0,4000),
     wall:/confirm (?:that )?you.?re not a (?:ro)?bot/i.test(t(D.querySelector("yt-playability-error-supported-renderers,.ytp-error,ytm-player-error-message-renderer,.playerInterstitialRendererHost")))};
 }
@@ -333,8 +333,11 @@ function ytWords(o){
 }
 /* what a second's look tells: which video this is, whether it has been heard to its end, and the last one's transcript */
 function ytWatchOn(K,S,sig,day){
-  if(S.id!==K.id){K.old=K.sig||"";K.id=S.id;K.end="";K.sig="";}
+  /* the address changes before the player does: a clock of the last video's length, not gone back, is still the last video's */
+  if(S.id!==K.id){K.stale=K.id&&K.len?{len:K.len,at:K.at||0}:null;K.old=K.sig||"";K.id=S.id;K.end="";K.sig="";}
   if(!S.id)return K;
+  if(K.stale){if(!S.ad&&S.len===K.stale.len&&S.at>=K.stale.at-5)return K;K.stale=null;}
+  if(!S.ad){K.len=S.len;K.at=S.at;}
   if(sig&&sig!==K.old)K.sig=sig;
   if(!S.ad&&S.len>0&&S.at>0&&S.len-S.at<=Math.max(15,Math.min(90,S.len*.02)))K.end=K.end||day;
   return K;
@@ -351,6 +354,47 @@ function ytPress(o){
     var end=o.K.id===S.id&&o.K.end||"";
     return {v:1,id:S.id,title:S.title.slice(0,300),ch:S.ch.slice(0,200),chUrl:S.chUrl.slice(0,300),len:S.len,at:S.at,end:end?1:0,day:end||o.day(),desc:S.desc,words:w.text||"",upto:w.upto||0,none:w.none||"",saw:w.text?"":ytSaw(o.doc)};});
 }
+
+/* ┌─ 📚 WHAT YOU LISTENED TO, NOTICED ───────────────────────────────────────┐
+   │ A story nobody pressed 📚 on was lost to the shelf. While a video's page  │
+   │ is open, the look taken once a second (show) also counts what was played  │
+   │ of it (ytHear): seconds the player itself moved on by, so a jump along    │
+   │ the bar, a pause and an advertisement count nothing. Only a video longer  │
+   │ than half an hour is counted (YH_LONG). Once thirty minutes of it have    │
+   │ played (YH_PLAYED), or it was heard to its end, it is handed to My Shelf  │
+   │ (hearSend) the way a pressed one is, as `heard`: there it waits on ▶      │
+   │ Heard on YouTube and is never put on the shelf by itself. It is handed    │
+   │ over again when it has moved on by a quarter of an hour, when it stopped, │
+   │ and at its end (ytHearDue), so the list says how far it was heard.        │
+   │ What was counted is kept in this browser (myShelfHeard, the last forty),  │
+   │ so half an hour may be heard in pieces, and what a closed tab still owed  │
+   │ goes with the next page of YouTube. Nothing but YouTube's own page is     │
+   │ looked at, and nothing is sent anywhere but to your own shelf.            │
+   └───────────────────────────────────────────────────────────────────────────┘ */
+var YH_LONG=1800,YH_PLAYED=1800,YH_STEP=900,YH_LEFT=60,YH_LIVE=45000,YH_KEEP=40;
+/* one look. H: what was counted, by video; K: ytWatchOn's, `h` the look before. The entry that moved, or null */
+function ytHear(H,K,S,now,day){
+  var k=K.h&&K.h.id===S.id?K.h:null,d,dt,e;
+  if(!S.id||S.ad||K.stale||!(S.len>YH_LONG)||!S.title){K.h=null;return null;}
+  K.h={id:S.id,at:S.at,c:now,len:S.len};
+  if(!k||Math.abs(k.len-S.len)>2)return null;
+  d=S.at-k.at;dt=(now-k.c)/1000;
+  if(!(d>0)||dt>150||d>dt*(S.rate||1)*1.3+2)return null;
+  e=H[S.id]||(H[S.id]={p:0,at:0,d0:day});
+  e.p+=d;e.at=Math.max(e.at||0,S.at);e.c=now;e.day=day;
+  e.t=S.title.slice(0,300);e.ch=S.ch.slice(0,200);e.cu=S.chUrl.slice(0,300);e.len=S.len;e.desc=S.desc.slice(0,1000);
+  if(K.end&&!e.end)e.end=K.end;
+  return e;
+}
+/* is there something to hand over? `s`: how far it had come when it last was, `se`: the end it was told with */
+function ytHearDue(e,now){
+  if(!e||!(e.len>YH_LONG)||!e.t||!(e.p>=YH_PLAYED||e.end&&e.p>=e.len*.8))return false;
+  if(e.s==null||e.end&&!e.se)return true;
+  var d=(e.at||0)-e.s;return d>=YH_STEP||d>=YH_LEFT&&now-(e.c||0)>YH_LIVE;
+}
+function ytHearGive(id,e){return {v:1,id:id,title:e.t,ch:e.ch||"",chUrl:e.cu||"",len:e.len,at:e.at||0,played:Math.round(e.p||0),end:e.end||"",d0:e.d0||e.day||"",day:e.day||"",desc:e.desc||""};}
+/* the last ones heard, and no more */
+function ytHearCut(H){var o={};Object.keys(H).sort(function(a,b){return (H[b].c||0)-(H[a].c||0);}).slice(0,YH_KEEP).forEach(function(k){o[k]=H[k];});return o;}
 
 var CHAT_TAG=/\s+([FOSH]\d+(?:\.\d+)?)((?:\s+[#(\[]?[A-Za-z]{0,3}\.?\d{1,4}[A-Za-z]?[)\]]?){0,2})\s*$|(?<!\b(?:[Rr]ank|[Cc]lass|[Gg]rade|[Tt]ier|[Pp]lan|[Pp]art|[Oo]f))\s+([FOSH])\s*$/;
 function chatMany(o){
@@ -461,7 +505,7 @@ function chatMany(o){
   if(!SITE){
     if(!document.querySelector('meta[name="my-shelf-app"]'))return;
     sv(KEY,location.origin+location.pathname.replace(/[^\/]*$/,""));
-    var de=document.documentElement;de.setAttribute("data-my-shelf-chat","7");
+    var de=document.documentElement;de.setAttribute("data-my-shelf-chat","8");
     /* a chat of many waits under a key of its own (`key`): a few at a time, GIVE_MAX characters of them */
     var give=function(){var q=list(),out=[],size=0;
       for(var i=0;i<q.length;i++){var x=q[i];if(x.key){if(out.length&&size>GIVE_MAX)break;var c=gv(x.key,"");x=Object.assign({},x,{chat:c});delete x.key;}size+=String(x.chat||"").length;out.push(x);}
@@ -505,7 +549,7 @@ function chatMany(o){
   var onYt=function(){return SITE==="yt"&&(/^\/watch\b/.test(location.pathname)&&/[?&]v=[\w-]{11}/.test(location.search)||/^\/live\/[\w-]{11}/.test(location.pathname));},ytK={id:"",old:"",sig:"",end:""};
   var ytDay=function(){var x=new Date(),z=function(n){return (n<10?"0":"")+n;};return x.getFullYear()+"-"+z(x.getMonth()+1)+"-"+z(x.getDate());};
   if(SITE==="yt"){btn.style.top="auto";btn.style.bottom="84px";}
-  var show=function(){if(SITE==="yt")try{ytWatchOn(ytK,onYt()?ytSee(document,location.href,W):{id:""},onYt()?ytSig(document):"",ytDay());}catch(e){}
+  var show=function(){if(SITE==="yt")try{var yS=onYt()?ytSee(document,location.href,W):{id:""};ytWatchOn(ytK,yS,onYt()?ytSig(document):"",ytDay());hearLook(yS);}catch(e){}
     btn.style.display=SITE!=="claude"?(onFic()||onCom()||onYt()?"block":"none"):/^\/(?:login|settings|oauth|onboarding|share|artifact|code)\b/.test(location.pathname)?"none":"block";
     var t=onYt()?"Bring this story into My Shelf":onCom()?"Bring this community's list into My Shelf":SITE!=="claude"?"Bring this fic into My Shelf, whole":onChat()?"Bring this chat into My Shelf":"Bring many chats into My Shelf";if(btn.title!==t){btn.title=t;btn.setAttribute("aria-label",t);}};
   /* the words selected in the chat, kept a minute */
@@ -568,13 +612,35 @@ function chatMany(o){
   var busyFic=false,C=null;
   var packIt=function(data){return new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer().then(function(buf){
     var b=new Uint8Array(buf),s="";for(var i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");});};
+  /* what was listened to with no press — see 📚 WHAT YOU LISTENED TO, NOTICED */
+  var HEARD="myShelfHeard",hear={H:null,mine:{},saved:0,busy:false,wait:0};
+  var hearPut=function(){if(!hear.H)return;var T=gv(HEARD,{})||{},k;for(k in hear.mine)if(hear.H[k])T[k]=hear.H[k];
+    hear.H=ytHearCut(T);hear.mine={};hear.saved=Date.now();sv(HEARD,hear.H);};
+  var hearSend=function(id){var e=hear.H[id],first=e.s==null,at=e.at,end=e.end||"";hear.busy=true;
+    packIt({myShelfFic:1,v:1,html:"",heard:ytHearGive(id,e)}).then(function(packed){
+      var n=Date.now().toString(36)+Math.random().toString(36).slice(2,7),here="https://www.youtube.com/watch?v="+id+"#heard",keepIt=function(){ficHere(packed,here,n);mine={};};
+      return cloudOn()?cloudSend({id:n,here:here,at:Date.now(),fic:1,chat:packed,quotes:[]}).catch(keepIt):keepIt();
+    }).then(function(){e.s=at;e.se=end;hear.H[id]=e;hear.mine[id]=1;hearPut();
+      if(first)say("📚 Noted: “"+String(e.t).slice(0,80)+"” waits for you in My Shelf, on ▶ Heard on YouTube under ＋ Add book.",7000);},
+      function(){hear.wait=Date.now()+300000;}).then(function(){hear.busy=false;});};
+  var hearLook=function(S){
+    if(!cloudOn()&&!gv(KEY,""))return;
+    var now=Date.now();if(!hear.H)hear.H=gv(HEARD,{})||{};
+    if(ytHear(hear.H,ytK,S,now,ytDay()))hear.mine[S.id]=1;
+    if(now-hear.saved>15000&&Object.keys(hear.mine).length)hearPut();
+    if(hear.busy||busyFic||now<hear.wait)return;
+    var id=Object.keys(hear.H).filter(function(k){return ytHearDue(hear.H[k],now);})[0];if(id)hearSend(id);};
+  /* one that was pressed is on the shelf: from then on only how far it is heard is told, and no note */
+  var hearPressed=function(d){if(!hear.H)hear.H=gv(HEARD,{})||{};
+    hear.H[d.id]=Object.assign({p:0,at:d.at,d0:d.day,day:d.day,c:Date.now(),t:d.title,ch:d.ch,cu:d.chUrl,len:d.len},hear.H[d.id]||{},{s:d.at,se:d.end?d.day:""});hear.mine[d.id]=1;hearPut();};
+  if(SITE==="yt")window.addEventListener("pagehide",function(){if(Object.keys(hear.mine).length)hearPut();});
   /* a video goes the road a fic goes, with `yt` in the pack — see 📚 A STORY FROM YOUTUBE, FROM ITS OWN PAGE */
   var ytGo=function(){if(busyFic)return;busyFic=true;btn.textContent="⏳";var free=function(){busyFic=false;btn.textContent="📚";};
     ytPress({doc:document,here:function(){return location.href;},win:W,K:ytK,day:ytDay,say:function(t){say(t,30000);},pause:function(ms){return new Promise(function(r){setTimeout(r,ms);});}}).then(function(d){
       return packIt({myShelfFic:1,v:1,html:"",yt:d}).then(function(packed){
         var id=Date.now().toString(36)+Math.random().toString(36).slice(2,7),here="https://www.youtube.com/watch?v="+d.id,name="“"+d.title.slice(0,80)+"”";
         var w=d.words?"":d.none==="button"?" Its words didn't come: YouTube's Show transcript button isn't on the page, and some videos have none. If you can open the transcript yourself, do, and press 📚 again.":" Its words didn't come: the transcript stayed empty. Open it yourself, wait for its lines, and press 📚 again.";
-        var done=function(t){say(t+w,w?16000:7000);};
+        var done=function(t){say(t+w,w?16000:7000);hearPressed(d);};
         if(cloudOn())return cloudSend({id:id,here:here,at:Date.now(),fic:1,chat:packed,quotes:[]}).then(function(){done("☁ Sent to your cloud: "+name+(d.end?", heard to its end,":"")+" goes onto your shelf on whichever copy of My Shelf next syncs.");},
           function(e){ficHere(packed,here,id);done("📚 Kept here instead ("+((e&&e.message)||e)+"): "+name+" goes onto your shelf when My Shelf is open in this browser.");});
         ficHere(packed,here,id);done("📚 Kept in this browser: "+name+" goes onto your shelf when My Shelf is open here.");});
