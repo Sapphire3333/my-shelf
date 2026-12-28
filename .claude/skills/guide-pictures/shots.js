@@ -1934,6 +1934,27 @@ SHOTS["add-heard"] = { async at(dev) {
   if (dev === "ph") { r[1].scrollIntoView({ block: "end" }); await wait(200); }   /* the shared one's three buttons in view */
   return { clip: ownClip(d, dev), spots: { row: $(".ythtx", r[0]), share: $(".ythq", r[1]), add: $('[data-ythx="add"]', r[0]), drop: $('[data-ythx="drop"]', r[0]), parts: $('[data-ythx="solo"]', d) } };
 } };
+/* ▶ Google's own history file, an invented one: two channels let in and two that are not. What waits, and the foot */
+const ythStandIn = () => {
+  const day = n => dayBack(todayStr(), n), v = (n, t, d, nd) => ["guideVid" + String(100 + n), t, day(d), day(d), nd || 1], c = (n, l) => ({ n, u: "", v: l });
+  ytHeard = {}; settings.ytChan = { thefiresidereader: { n: "The Fireside Reader", on: 1, at: 1 }, mothandcandle: { n: "Moth and Candle", on: 1, at: 1 } };
+  ythHist = { at: 1, file: "takeout.zip", id: "x", n: 2140, ads: 0, lost: 0, from: day(900), to: day(1), ch: { thefiresidereader: c("The Fireside Reader", [v(1, "The Glass Orchard", 3, 2), v(2, "A Lantern for Mira", 20)]), mothandcandle: c("Moth and Candle", [v(3, "Seven Winters at Marrow Hall", 9)]), harbourtales: c("Harbour Tales", [v(4, "The Salt Door, a sea story", 40), v(5, "The Last Ferry, a sea story", 60)]), quietkitchen: c("Quiet Kitchen", [v(6, "Bread in an hour", 5), v(7, "Soup for ten", 8), v(8, "One pan, three ways", 11)]) } };
+  settings.ytMore = { "g|chans": 1 };
+};
+const ythOpened = async () => {
+  ythStandIn(); await goTab("library"); window.scrollTo(0, 0); await wait(300);
+  ytHearOpen(); await wait(700); const d = need("#ytHear"); fabOff();
+  [["The Glass|Orchard", 1], ["A Lantern|for Mira", 0], ["Seven|Winters", 2]].forEach(([t, i], k) => { const im = $$(".ythr img", d)[k]; if (im) { im.onerror = null; im.src = artCover(t, i); im.style.visibility = ""; } });
+  await wait(300); return d;
+};
+SHOTS["add-ythfile"] = { async at(dev) {
+  const d = await ythOpened(); if (dev === "ph") { $(".ythgc", d).scrollIntoView({ block: "start" }); await wait(200); }
+  return { clip: ownClip(d, dev), spots: { chan: $(".ythgh", d), all: $('[data-ythx="gall"]', d) } };
+} };
+SHOTS["add-ythchan"] = { async at(dev) {
+  const d = await ythOpened(); $(".ythgf", d).scrollIntoView({ block: "start" }); await wait(200);
+  return { clip: ownClip(d, dev), spots: { look: $('[data-ythx="glook"]', d), chans: $('[data-ythx="gmore"][data-k="g|chans"]', d) } };
+} };
 /* an invented book given the video, as ytAdd keeps one */
 const ytBookStandIn = () => { const b = at_("guide-b4"); b.yt = { id: "guideVid001", ch: "The Fireside Reader", chUrl: "" }; b.format = "audio"; b.link = "https://www.youtube.com/watch?v=guideVid001"; return b; };
 /* its page: the ▶ On YouTube row of Where to read it, with 📋 Paste the words */
