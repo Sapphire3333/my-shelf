@@ -1921,7 +1921,7 @@ SHOTS["add-youtube"] = { async at(dev) {
   const d = need("#ytPanel"); fabOff();
   /* on a phone the panel scrolls inside itself: its foot, with ＋ Add, in view */
   if (dev === "ph") { d.scrollTop = d.scrollHeight; await wait(300); }
-  return { clip: ownClip(d, dev), spots: { link: $("#ytQ"), look: $("#ytPanel [data-ytform] button"), title: $("#ytT"), author: $("#ytA"), add } };
+  return { clip: ownClip(d, dev), spots: { link: $("#ytQ"), look: $("#ytPanel [data-ytform] button"), title: $("#ytT"), author: $("#ytA"), add: $("#ytPanel .ythq") } };
 } };
 /* ▶ Heard on YouTube: four invented stories waiting, one of them shared from the phone, one in parts */
 SHOTS["add-heard"] = { async at(dev) {
