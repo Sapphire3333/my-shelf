@@ -11,8 +11,9 @@
     h.replaceState = function (s) { steps[steps.length - 1] = s; };
   } catch (e) { return; }
   window.__addonBack = function () {
-    /* a page may take Back for something of its own first: answer true */
-    if (window.__addonOwnBack && window.__addonOwnBack()) return true;
+    /* a page that knows best what Back means there says so, true for "I did something", and its word is
+       the last: walking back over every screen ever opened took a dozen presses to leave */
+    if (window.__addonOwnBack) return !!window.__addonOwnBack();
     if (steps.length < 2) return false;
     steps.pop();
     window.dispatchEvent(new PopStateEvent("popstate", { state: steps[steps.length - 1] }));
