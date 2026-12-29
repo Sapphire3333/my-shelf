@@ -381,6 +381,16 @@
     return { qty, unit };
   }
 
+  /* the word follows the number: 1 bulb and 2 bulbs, 1 lemon and 2 lemons */
+  const COUNTED = /^(?:clove|slice|tin|can|cup|packet|sprig|stick|piece|rasher|fillet|stalk|head|jar|bottle|carton|bag|bulb|teaspoon|tablespoon)s?$/i;
+  const many = (w) => (/(?:[^aeiou]o|ch|sh|x|ss)$/i.test(w) ? w + "es" : /[^aeiou]y$/i.test(w) ? w.slice(0, -1) + "ies" : /s$/i.test(w) ? w : w + "s");
+  const one = (w) => (/ies$/i.test(w) ? w.slice(0, -3) + "y" : /(?:oes|ches|shes|xes|sses)$/i.test(w) ? w.slice(0, -2) : /[^s]s$/i.test(w) ? w.slice(0, -1) : w);
+  function counted(p, n, unit, rest) {
+    const was = p.qty > 1, is = n > 1;
+    if (was === is) return [unit, rest];
+    if (unit) return [COUNTED.test(unit) ? (is ? many(one(unit)) : one(unit)) : unit, rest];
+    return [unit, rest.replace(/^([a-z][a-z -]*?)([a-z]+)(?=\s*(?:,|\(|$))/i, (all, before, w) => (/\b(?:of|and|or|with|in|for)\b/i.test(before) || (!was && /s$/i.test(w)) ? all : before + (is ? many(w) : one(w))))];
+  }
   function scaleIngredient(line, factor) {
     const p = parseQuantity(line);
     if (p.qty === null) return line;                    // no number to scale
@@ -393,7 +403,8 @@
     const rest = p.rest.replace(/\(([^()]*)\)/g, (all, inside) => "(" + inside.replace(
       new RegExp("(\\d+(?:[.,]\\d+)?)(\\s*)(" + UNITS + ")\\b", "gi"),
       (m, n, gap, u) => { const x = tidyUnit(parseFloat(n.replace(",", ".")) * factor, u); return formatQty(x.qty >= 20 ? Math.round(x.qty) : x.qty) + gap + x.unit; }) + ")");
-    return [formatQty(t.qty), t.unit, rest].filter(Boolean).join(" ");
+    const [unit, thing] = counted(p, t.qty, t.unit, rest);
+    return [formatQty(t.qty), unit, thing].filter(Boolean).join(" ");
   }
 
   /* ---------- a recipe off its own web page ----------

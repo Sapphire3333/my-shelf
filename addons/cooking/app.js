@@ -207,8 +207,8 @@ function canvasToBlob(c, type, q) {
     else rej(new Error("no toBlob"));
   });
 }
-async function processImageFile(file) {
-  const MAX = 1200;
+async function processImageFile(file, most) {
+  const MAX = most || 1200;
   let src = null;
   try {
     src = URL.createObjectURL(file);
@@ -909,8 +909,9 @@ function cookedSummary(meal) {
 }
 
 function coverOf(meal) {
+  /* a photo of the recipe itself is a page of writing: it stands for the meal only when it was chosen to */
   const imgs = meal.items.filter((i) => i.kind === "image");
-  return imgs.find((i) => i.id === meal.coverId) || imgs[0] || null;
+  return imgs.find((i) => i.id === meal.coverId) || imgs.find((i) => !i.page) || null;
 }
 
 function MealPic({ meal }) {
@@ -964,7 +965,7 @@ const MealList = ({ meals, narrow, onOpen, onFav, onCook }) => (narrow
 /* ------------------------------------------------------------------ */
 /*  Photo lightbox                                                     */
 /* ------------------------------------------------------------------ */
-function Lightbox({ photos, index, onIndex, onClose }) {
+function Lightbox({ photos, index, onIndex, onClose, coverId, onCover, onPage, onRotate, onTake }) {
   const photo = photos[index];
   useEffect(() => {
     const onKey = (e) => {
@@ -989,6 +990,13 @@ function Lightbox({ photos, index, onIndex, onClose }) {
           <span className="lb-count">${index + 1} / ${photos.length}</span>
         <//>`}
       <img src=${photo.src} alt="" />
+      ${onTake && html`
+        <div className="lb-acts">
+          ${!photo.page && html`<button aria-pressed=${coverId === photo.id} onClick=${() => onCover(photo)}>${coverId === photo.id ? "✓ The main photo" : "Make it the main photo"}</button>`}
+          <button aria-pressed=${!!photo.page} onClick=${() => onPage(photo)}>${photo.page ? "✓ This is the recipe" : "This is the recipe"}</button>
+          <button onClick=${() => onRotate(photo)}>⟳ Turn it</button>
+          <button onClick=${() => onTake(photo)}>Take it off</button>
+        </div>`}
     </div>`;
 }
 
@@ -1025,13 +1033,11 @@ function ColorWheel({ color, onChange }) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Meal page canvas                                                   */
-/*  Items and strokes are positioned against the WHOLE meal page, not  */
-/*  a board box, so a photo can sit over the rating fields or beside   */
-/*  the instructions. The dotted area is just a hint about where       */
-/*  there's free room.                                                 */
+/*  The scrapbook's board, laid out by hand (see The scrapbook)        */
+/*  It is drawn zoom times its size, so what the pointer does is        */
+/*  divided by that.                                                    */
 /* ------------------------------------------------------------------ */
-function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }) {
+function PageCanvas({ meal, mode, draw, update, pageRef, zoom = 1, onViewPhoto, onRotate }) {
   const dragRef = useRef(null);
   const drawRef = useRef(null);
   const layerRef = useRef(null);
@@ -1040,7 +1046,7 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
 
   const pt = (e) => {
     const r = pageRef.current.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top];
+    return [(e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom];
   };
 
   /* ----- drawing ----- */
@@ -1096,8 +1102,9 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
     const d = dragRef.current;
     if (!d || d.pid !== e.pointerId) return;
     e.preventDefault(); e.stopPropagation();
-    if (d.kind === "move") setEphem({ id: d.id, padId: d.isPad ? d.id : null, dx: e.clientX - d.sx, dy: e.clientY - d.sy });
-    else setEphem({ id: d.id, dw: e.clientX - d.sx, dh: e.clientY - d.sy });
+    const ax = (e.clientX - d.sx) / zoom, ay = (e.clientY - d.sy) / zoom;
+    if (d.kind === "move") setEphem({ id: d.id, padId: d.isPad ? d.id : null, dx: ax, dy: ay });
+    else setEphem({ id: d.id, dw: ax, dh: ay });
   };
   const dragEnd = (e) => {
     const d = dragRef.current;
@@ -1105,7 +1112,7 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
     e.stopPropagation();
     dragRef.current = null;
     if (d.kind === "move") {
-      const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+      const dx = (e.clientX - d.sx) / zoom, dy = (e.clientY - d.sy) / zoom;
       /* Keep whatever you dropped fully inside the page width. Without this you
          can shove something off the right edge — unreachable on a phone, and the
          whole page grows a sideways scrollbar to accommodate it. */
@@ -1138,7 +1145,7 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
         return { ...m, items, strokes };
       });
     } else {
-      const dw = e.clientX - d.sx, dh = e.clientY - d.sy;
+      const dw = (e.clientX - d.sx) / zoom, dh = (e.clientY - d.sy) / zoom;
       const pageW = pageRef.current ? pageRef.current.clientWidth : 900;
       update((m) => ({
         ...m,
@@ -1236,7 +1243,7 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
                 <button className="mini-x" onPointerDown=${(e) => e.stopPropagation()}
                   onClick=${() => removeItem(it.id)}>✕</button>`}
             </div>
-            <textarea className="note-text" value=${it.text || ""} placeholder="jot something…"
+            <textarea className="note-text" value=${it.text || ""} placeholder="Write it here…"
               readOnly=${mode === "draw"}
               onChange=${(e) => patchItem(it.id, { text: e.target.value })}
               onPointerDown=${(e) => { if (mode !== "draw") e.stopPropagation(); }} />
@@ -1248,7 +1255,7 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
           <div key=${it.id} className=${"ptable" + (mode === "arrange" ? " ptable-arr" : "")}
             style=${{ left: it.x + dx, top: it.y + dy, width: w, height: h, zIndex: z }}>
             <div className="ptable-bar" onPointerDown=${(e) => startMove(e, it)} ...${dragHandlers}>
-              <input className="ptable-title" value=${it.title || ""} placeholder="table"
+              <input className="ptable-title" value=${it.title || ""} placeholder="A table"
                 readOnly=${mode === "draw"}
                 onChange=${(e) => patchItem(it.id, { title: e.target.value })}
                 onPointerDown=${(e) => { if (mode !== "draw") e.stopPropagation(); }} />
@@ -1280,7 +1287,7 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
               ${mode === "arrange" && html`
                 <button className="ptable-add"
                   onClick=${() => patchItem(it.id, { rows: [...(it.rows || []), (it.headers || []).map(() => "")] })}>
-                  + row
+                  ＋ Row
                 </button>`}
             </div>
             ${mode === "arrange" && html`
@@ -1295,9 +1302,9 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
             onPointerDown=${(e) => startMove(e, it)} ...${dragHandlers}>
             ${it.src
               ? html`<img src=${it.src} alt="" draggable=${false} />`
-              : html`<div className="bimg-missing">photo unavailable</div>`}
+              : html`<div className="bimg-missing">This photo isn't on this device yet</div>`}
             ${mode === "view" && it.src && html`
-              <button className="bimg-zoom" aria-label="View this photo full size"
+              <button className="bimg-zoom" aria-label="This photo, large"
                 onClick=${(e) => { e.stopPropagation(); onViewPhoto(it.id); }}>⤢</button>`}
             ${mode === "arrange" && html`
               <${Frag}>
@@ -1312,7 +1319,7 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
                 </div>
                 <button className=${"cover-btn" + (isCover ? " cover-on" : "")} onPointerDown=${(e) => e.stopPropagation()}
                   onClick=${() => update((m) => ({ ...m, coverId: it.id }))}>
-                  ${isCover ? "✓ list image" : "use as list image"}
+                  ${isCover ? "✓ Main photo" : "Main photo"}
                 </button>
                 <button className="mini-x" onPointerDown=${(e) => e.stopPropagation()}
                   onClick=${() => removeItem(it.id)}>✕</button>
@@ -1325,75 +1332,6 @@ function PageCanvas({ meal, mode, draw, update, pageRef, onViewPhoto, onRotate }
         ${meal.strokes.map((s, i) => renderStroke(s, s.id || i))}
         ${live && renderStroke(live, "live")}
       </svg>
-    </div>`;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Ingredients editor                                                 */
-/* ------------------------------------------------------------------ */
-function Ingredients({ list, have, onChange, servings, onScale, offerUndo }) {
-  const [draft, setDraft] = useState("");
-  const [target, setTarget] = useState("");
-  const add = () => {
-    const parts = draft.split(/,|\n/).map((s) => s.trim()).filter(Boolean);
-    if (parts.length) onChange([...list, ...parts]);
-    setDraft("");
-  };
-
-  /* Only worth offering if there's something to scale: lines like
-     "salt and pepper" have no number and are left exactly as they are. */
-  const scalable = list.filter((i) => Parser.parseQuantity(i).qty !== null).length;
-  const doScale = (factor, newServings) => {
-    if (!factor || factor === 1) return;
-    onScale(list.map((i) => Parser.scaleIngredient(i, factor)), newServings);
-  };
-
-  return html`
-    <div className="ing-block">
-      <div className="var-head">
-        <span className="fg-label" style=${{ width: "auto" }}>Ingredients</span>
-        <span className="hint">used by “What can I cook?” — green means it's in your pantry</span>
-      </div>
-
-      ${scalable > 0 && html`
-        <div className="scale-row">
-          <span className="hint">Scale the amounts:</span>
-          <button className="btn" onClick=${() => doScale(2, servings ? servings * 2 : null)}>×2</button>
-          <button className="btn" onClick=${() => doScale(3, servings ? servings * 3 : null)}>×3</button>
-          <button className="btn" onClick=${() => doScale(0.5, servings ? Math.max(1, Math.round(servings / 2)) : null)}>÷2</button>
-          ${servings > 0 && html`
-            <span className="unit-wrap">
-              <span className="hint">or make it serve</span>
-              <input type="number" inputMode="numeric" min="1" max="99" placeholder=${servings} value=${target}
-                onChange=${(e) => setTarget(e.target.value)}
-                onKeyDown=${(e) => {
-                  if (e.key !== "Enter") return;
-                  const n = +target;
-                  if (n > 0 && n !== servings) { doScale(n / servings, n); setTarget(""); }
-                }} />
-              <button className="btn" disabled=${!(+target > 0) || +target === servings}
-                onClick=${() => { const n = +target; doScale(n / servings, n); setTarget(""); }}>Apply</button>
-            </span>`}
-          ${scalable < list.length && html`
-            <span className="hint">${list.length - scalable} without an amount stay as they are</span>`}
-        </div>`}
-      <div className="ing-chips">
-        ${list.map((ing, i) => html`
-          <span key=${i} className=${"ing-chip" + (pantryHas(have, ing) ? " ing-have" : "")}>
-            ${ing}
-            <button aria-label=${"Take off " + ing} onClick=${() => {
-              onChange(list.filter((_, j) => j !== i));
-              offerUndo("“" + ing + "” taken off.", () => onChange((now) => [...now.slice(0, i), ing, ...now.slice(i)]));
-            }}>✕</button>
-          </span>`)}
-        ${list.length === 0 && html`<span className="var-empty">None yet — add a few and this meal joins the suggestions.</span>`}
-      </div>
-      <div className="ing-add">
-        <input value=${draft} placeholder="add an ingredient, or paste a comma-separated list"
-          onChange=${(e) => setDraft(e.target.value)}
-          onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
-        <button className="btn" onClick=${add}>Add</button>
-      </div>
     </div>`;
 }
 
@@ -1432,9 +1370,8 @@ function Steps({ instructions, onChange, offerUndo }) {
   return html`
     <div className="steps-wrap">
       <div className="steps-head">
-        <h3>Instructions</h3>
         <button className="btn btn-ghost" onClick=${() => setBulk((b) => !b)}>
-          ${bulk ? "← Back to steps" : "Edit as plain text"}
+          ${bulk ? "‹ Step by step" : "All in one box"}
         </button>
       </div>
 
@@ -1444,10 +1381,6 @@ function Steps({ instructions, onChange, offerUndo }) {
           onChange=${(e) => onChange(e.target.value)} />`
       : html`
         <${Frag}>
-          ${steps.length === 0 && html`
-            <p className="steps-empty">
-              No steps yet. Write the first one below, or use <b>⎘ Fill it from a link or a text</b> above.
-            </p>`}
           <ol className="steps">
             ${steps.map((s, i) => html`
               <li key=${i} className="step">
@@ -1464,10 +1397,10 @@ function Steps({ instructions, onChange, offerUndo }) {
               </li>`)}
           </ol>
           <div className="step-add">
-            <textarea value=${draft} rows="1" placeholder="add the next step…"
+            <textarea value=${draft} rows="1" placeholder="The next step…"
               onChange=${(e) => setDraft(e.target.value)}
               onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); addStep(); } }} />
-            <button className="btn" onClick=${addStep}>+ Step</button>
+            <button className="btn" onClick=${addStep}>＋ Step</button>
           </div>
         <//>`}
     </div>`;
@@ -1607,66 +1540,184 @@ function CookMode({ meal, onClose, timers, progress, setProgress, onFinished }) 
 }
 
 /* ------------------------------------------------------------------ */
-/*  Meal detail                                                        */
+/*  A meal's page                                                      */
+/*  It opens on the recipe: the picture, the name, what you wanted to  */
+/*  change last time, the buttons, then what goes in beside what to do.*/
+/*  ✎ Edit turns the same boxes into ones you can write in, in their    */
+/*  places, and brings the few that are only for writing (Details).     */
+/*  Portions change what is read, never what is written (portion).      */
+/*  A recipe kept as photos of a page (an item with page: true) shows   */
+/*  them large where the steps would be.                                */
 /* ------------------------------------------------------------------ */
-function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAddToShopping, inShopping, offerUndo }) {
-  const [mode, setMode] = useState("view");
-  const [tool, setTool] = useState("pen");
-  const [color, setColor] = useState("#D8341F");
-  const [size, setSize] = useState(4);
-  const [wheelOpen, setWheelOpen] = useState(false);
+const PORTIONS = [[0.5, "½"], [1, "1"], [2, "2"], [3, "3"]];
+const isHead = (line) => /:$/.test(line) && !/\d/.test(line);   // "For the sauce:"
+const scaled = (line, k) => (k === 1 ? line : Parser.scaleIngredient(line, k));
+const recipePages = (meal) => (meal.items || []).filter((i) => i.kind === "image" && i.page);
+
+/* the last thing you wanted to change, and when you wrote it */
+function lastWish(meal) {
+  const log = [...(meal.cookLog || [])].sort((a, b) => b - a), said = meal.madeNotes || {};
+  const at = log.find((t) => said[t]);
+  return at ? { at, say: said[at] } : null;
+}
+
+function Portions({ meal, k, setK }) {
+  const n = meal.servings ? meal.servings * k : 0;
+  const makes = !n && meal.makes ? (k === 1 ? meal.makes : (/^\d+/.test(meal.makes) ? meal.makes.replace(/^\d+/, (x) => Parser.formatQty(x * k)) : meal.makes + " × " + (k === 0.5 ? "½" : k))) : "";
+  return html`
+    <div className="portions" role="group" aria-label="Portions">
+      ${PORTIONS.map(([v, l]) => html`<${Chip} key=${v} active=${k === v} onClick=${() => setK(v)}>${l}<//>`)}
+      <span className="hint">${n ? "Serves " + Parser.formatQty(n) : makes ? "Makes " + makes : k === 1 ? "As written" : "× " + (k === 0.5 ? "½" : k)}</span>
+    </div>`;
+}
+
+/* A box you write in, as tall as what is in it. */
+function Grow({ value, onChange, ...rest }) {
+  const fit = (el) => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px"; } };
+  return html`<textarea ...${rest} rows="1" value=${value} ref=${fit} onInput=${(e) => fit(e.target)} onChange=${(e) => onChange(e.target.value)} />`;
+}
+
+function MadeSheet({ meal, onClose, onKeep }) {
+  const [day, setDay] = useState("today");
+  const [other, setOther] = useState("");
+  const [say, setSay] = useState("");
+  const [mark, setMark] = useState(meal.rating || 0);
+  const now = new Date(), key = (d) => dayKey(d), yest = new Date(now); yest.setDate(yest.getDate() - 1);
+  const at = () => {
+    if (day === "today") return Date.now();
+    const d = day === "yesterday" ? yest : new Date((other || key(now)) + "T19:00:00");
+    d.setHours(19, 0, 0, 0);
+    return Math.min(Date.now(), d.getTime());
+  };
+  return html`
+    <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal modal-sm" role="dialog" aria-modal="true">
+        <div className="modal-head"><h3>You made ${meal.name}</h3><button className="mini-x" aria-label="Close" onClick=${onClose}>✕</button></div>
+        <div className="fgroup" style=${{ marginTop: 6 }}>
+          <${Chip} active=${day === "today"} onClick=${() => setDay("today")}>Today<//>
+          <${Chip} active=${day === "yesterday"} onClick=${() => setDay("yesterday")}>Yesterday<//>
+          <${Chip} active=${day === "other"} onClick=${() => { setDay("other"); if (!other) setOther(key(yest)); }}>Another day<//>
+          ${day === "other" && html`<input type="date" className="date-in" value=${other} max=${key(now)} aria-label="The day" onChange=${(e) => setOther(e.target.value)} />`}
+        </div>
+        <label className="ask">Anything to change next time?
+          <${Grow} className="note-in" value=${say} onChange=${setSay} placeholder="Less salt, 25 minutes was enough…" maxLength="300" /></label>
+        <div className="ask">${meal.rating ? "Its mark" : "Its mark, if you like"}
+          <span className="rate-wrap"><${StarRating} value=${mark} onChange=${setMark} /><b>${mark ? mark.toFixed(1) : ""}</b></span></div>
+        <div className="modal-btns">
+          <button className="btn btn-primary" onClick=${() => onKeep(at(), say.trim(), mark)}>✓ Keep it</button>
+          <button className="btn" onClick=${onClose}>Not now</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* Onto a day of the week, from the meal itself. */
+function PlanSheet({ meal, meals, plan, setPlan, onClose }) {
+  const days = Array.from({ length: 8 }, (_, i) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i); return d; });
+  const nameOf = (id) => (meals.find((m) => m.id === id) || {}).name;
+  return html`
+    <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal modal-sm" role="dialog" aria-modal="true">
+        <div className="modal-head"><h3>Which day?</h3><button className="mini-x" aria-label="Close" onClick=${onClose}>✕</button></div>
+        <div className="ways" style=${{ borderTop: "none", marginTop: 4 }}>
+          ${days.map((d, i) => {
+            const k = dayKey(d), L = plan[k] || [], on = L.includes(meal.id);
+            const rest = L.filter((x) => x !== meal.id).map(nameOf).filter(Boolean);
+            return html`
+              <button key=${k} aria-pressed=${on} onClick=${() => { setPlan((p) => ({ ...p, [k]: on ? (p[k] || []).filter((x) => x !== meal.id) : [...(p[k] || []), meal.id] })); if (!on) onClose(); }}>
+                <i className="chk-box">${on ? "✓" : ""}</i>
+                <span><b>${i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.toLocaleDateString(undefined, { weekday: "long" })}</b>
+                  <small>${d.toLocaleDateString(undefined, { day: "numeric", month: "long" })}${rest.length ? " · " + rest.join(", ") : ""}</small></span>
+              </button>`;
+          })}
+        </div>
+      </div>
+    </div>`;
+}
+
+function Details({ meal, update, set }) {
+  return html`
+    <div className="fields">
+      <label className="f-name-l">Name<input className="name-input" value=${meal.name} onChange=${set("name")} placeholder="Its name" autoFocus=${!meal.name || meal.name === "New meal"} onFocus=${(e) => { if (e.target.value === "New meal") e.target.select(); }} /></label>
+      <div className="f-row">
+        <label>Meal
+          <select value=${meal.mealType} onChange=${set("mealType")}>
+            ${MEAL_TYPES.map((t) => html`<option key=${t} value=${t}>${t}</option>`)}
+          </select>
+        </label>
+        <label>Cooked in
+          <select value=${meal.device} onChange=${set("device")}>
+            ${DEVICES.map((t) => html`<option key=${t} value=${t}>${t}</option>`)}
+          </select>
+        </label>
+        <label>Time
+          <span className="unit-wrap">
+            <input type="number" inputMode="numeric" min="1" max="999" value=${meal.prepTime}
+              onChange=${(e) => update((m) => ({ ...m, prepTime: Math.max(1, +e.target.value || 1) }))} /> min
+          </span>
+        </label>
+        <label>Serves
+          <span className="unit-wrap">
+            <input type="number" inputMode="numeric" min="1" max="99" placeholder="–" value=${meal.servings ?? ""}
+              onChange=${(e) => update((m) => ({ ...m, servings: e.target.value === "" ? null : Math.max(1, +e.target.value || 1) }))} />
+          </span>
+        </label>
+        <label>Mark
+          <span className="unit-wrap rate-wrap">
+            <${StarRating} value=${meal.rating} onChange=${(v) => update((m) => ({ ...m, rating: v }))} />
+            <input type="number" inputMode="decimal" min="1" max="10" step="0.1" value=${meal.rating || ""} placeholder="–" aria-label="Its mark out of 10"
+              onChange=${(e) => update((m) => ({ ...m, rating: e.target.value === "" ? 0 : Math.min(10, Math.max(1, +e.target.value || 1)) }))} />
+          </span>
+        </label>
+      </div>
+      <label className="f-name-l">Where it is from<input className="link-in" type="url" value=${meal.link || ""} placeholder="A link, if there is one" onChange=${set("link")} /></label>
+      <div className="ways-to">
+        ${(meal.variants || []).map((v) => html`
+          <div key=${v.id} className="var-row">
+            <select value=${v.device} aria-label="Cooked in"
+              onChange=${(e) => update((m) => ({ ...m, variants: m.variants.map((x) => (x.id === v.id ? { ...x, device: e.target.value } : x)) }))}>
+              ${DEVICES.map((t) => html`<option key=${t} value=${t}>${t}</option>`)}
+            </select>
+            <span className="unit-wrap">
+              <input type="number" inputMode="numeric" min="1" max="999" placeholder="–" value=${v.prepTime ?? ""} aria-label="Minutes"
+                onChange=${(e) => update((m) => ({ ...m, variants: m.variants.map((x) => (x.id === v.id ? { ...x, prepTime: e.target.value === "" ? null : Math.max(1, +e.target.value || 1) } : x)) }))} /> min
+            </span>
+            <span className="unit-wrap">
+              <input type="number" inputMode="decimal" min="1" max="10" step="0.1" placeholder="–" value=${v.rating ?? ""} aria-label="Its mark"
+                onChange=${(e) => update((m) => ({ ...m, variants: m.variants.map((x) => (x.id === v.id ? { ...x, rating: e.target.value === "" ? null : Math.min(10, Math.max(1, +e.target.value || 1)) } : x)) }))} /> of 10
+            </span>
+            <button className="btn btn-ghost" onClick=${() => update((m) => ({ ...m, variants: m.variants.filter((x) => x.id !== v.id) }))}>Take it off</button>
+          </div>`)}
+        <button className="btn btn-ghost" onClick=${() => update((m) => ({
+          ...m, variants: [...(m.variants || []), { id: uid(), device: m.device === "Oven" ? "Air fryer" : "Oven", prepTime: null, rating: null }],
+        }))}>＋ Another way to cook it</button>
+      </div>
+    </div>`;
+}
+
+function MealDetail({ meal, meals, update, onDelete, have, onFillIn, onCook, plan, setPlan, onAddToShopping, inShopping, offerUndo, editing, setEditing, k, setK, onMade, narrow }) {
   const [busy, setBusy] = useState(0);
-  const [lightbox, setLightbox] = useState(null);
-  const fileRef = useRef(null);
-  const pageRef = useRef(null);
-  const boardRef = useRef(null);
-  const cascade = useRef(0);
+  const [lightbox, setLightbox] = useState(null);      // a photo's id
+  const [sheet, setSheet] = useState("");              // made | plan
   const mealId = meal.id;
+  const set = (key) => (e) => update((m) => ({ ...m, [key]: e.target.value }));
   const photos = meal.items.filter((i) => i.kind === "image" && i.src);
+  const pages = recipePages(meal);
+  const cover = coverOf(meal);
+  const steps = stepsOf(meal.instructions), ing = meal.ingredients || [];
+  const wish = lastWish(meal), headName = (meal.name || "A meal with no name").split(/\s+/);
+  const log = [...(meal.cookLog || [])].sort((a, b) => b - a);
+  const inPantry = ing.filter((x) => !isHead(x) && pantryHas(have, x)).length;
 
-  /* Where a newly added thing should land: inside the dotted area, which is
-     measured against the meal page because that's the item coordinate space. */
-  const dropSpot = useCallback((w, h) => {
-    const board = boardRef.current;
-    const top = board ? board.offsetTop : 300;
-    const width = board ? board.offsetWidth : 900;
-    const n = (cascade.current = (cascade.current + 1) % 8);
-    return {
-      x: Math.max(8, Math.min(24 + n * 34, width - w - 8)),
-      y: top + 24 + n * 26,
-    };
-  }, []);
-
-  const addImages = useCallback(async (files) => {
+  const addImages = useCallback(async (files, page) => {
     const list = [...files].filter((f) => f.type.startsWith("image/"));
     if (!list.length) return;
     setBusy((b) => b + list.length);
     for (const f of list) {
-      let key = null;
-      try {
-        const { blob, w, h } = await processImageFile(f);
-        const itemId = uid();
-        key = imgKey(mealId, itemId);
-        pendingImages.add(key);
-        await idb.put("images", blob, key);
-        const boardW = boardRef.current ? boardRef.current.offsetWidth : 900;
-        const scale = Math.min(1, Math.min(260, boardW - 32) / Math.max(w, h));
-        const iw = Math.round(w * scale), ih = Math.round(h * scale);
-        const { x, y } = dropSpot(iw, ih);
-        update((m) => ({
-          ...m,
-          items: [...m.items, {
-            id: itemId, kind: "image", src: urlFor(key, blob),
-            x, y, w: iw, h: ih, parent: null,
-          }],
-        }));
-      } catch { /* skip unreadable file */ }
-      // Released on a timer, not straight away: the state update above still has
-      // to be rendered before mealsRef — which the sweep reads — knows about it.
-      finally { if (key) { const k = key; setTimeout(() => pendingImages.delete(k), 5000); } }
+      try { await photoOnto(mealId, f, update, page); } catch { /* a file that is no picture is passed by */ }
       setBusy((b) => b - 1);
     }
-  }, [update, mealId, dropSpot]);
+  }, [update, mealId]);
 
   useEffect(() => {
     const onPaste = (e) => {
@@ -1698,217 +1749,335 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
     } catch { /* unreadable photo — leave it as it is */ }
   }, [update, mealId]);
 
-  const addNote = () => update((m) => {
-    const boardW = boardRef.current ? boardRef.current.offsetWidth : 900;
-    const w = Math.min(240, Math.max(140, boardW - 48));
-    const { x, y } = dropSpot(w, 200);
-    return { ...m, items: [...m.items, { id: uid(), kind: "note", x, y, w, h: 200, text: "", parent: null }] };
-  });
+  const takeOff = (item, what) => {
+    const at = meal.items.findIndex((x) => x.id === item.id), wasCover = meal.coverId;
+    update((m) => ({ ...m, items: m.items.filter((x) => x.id !== item.id).map((x) => (x.parent === item.id ? { ...x, parent: null } : x)),
+      strokes: m.strokes.map((s) => (s.parent === item.id ? { ...s, parent: null } : s)), coverId: m.coverId === item.id ? null : m.coverId }));
+    offerUndo(what + " taken off.", () => update((m) => ({ ...m, coverId: wasCover, items: [...m.items.slice(0, at), item, ...m.items.slice(at)] })));
+  };
+  /* an empty line is only for while you write */
+  const now = useRef(meal);
+  now.current = meal;
+  useEffect(() => {
+    if (!editing) return undefined;
+    return () => { if ((now.current.ingredients || []).some((x) => !x.trim())) update((m) => ({ ...m, ingredients: m.ingredients.map((x) => x.trim()).filter(Boolean) })); };
+  }, [editing]);
+  const shown = lightbox && photos.findIndex((p) => p.id === lightbox);
 
-  const addTable = () => update((m) => {
-    const boardW = boardRef.current ? boardRef.current.offsetWidth : 900;
-    const w = Math.min(380, Math.max(220, boardW - 48));
-    const { x, y } = dropSpot(w, 190);
-    return {
-      ...m,
-      items: [...m.items, {
-        id: uid(), kind: "table", x, y, w, h: 190, parent: null,
-        title: "Times & temps",
-        headers: ["What", "°C", "Time"],
-        rows: [["", "", ""], ["", "", ""], ["", "", ""]],
-      }],
-    };
-  });
+  const ingredientsBox = html`
+    <section className="panel ing-box">
+      <h3>Ingredients</h3>
+      ${editing ? html`
+        <${Grow} className="lines-in" value=${ing.join("\n")} aria-label="Ingredients, one on a line" placeholder=${"One thing on a line:\n500 g potatoes\n2 lemons"}
+          onChange=${(v) => update((m) => ({ ...m, ingredients: v === "" ? [] : v.split("\n") }))} />`
+      : ing.length ? html`
+        <${Frag}>
+          <${Portions} meal=${meal} k=${k} setK=${setK} />
+          <ul className="ing-list">
+            ${ing.map((x, i) => (isHead(x)
+              ? html`<li key=${i} className="ing-headline">${x}</li>`
+              : html`<li key=${i} className=${pantryHas(have, x) ? "ing-in" : ""}>${scaled(x, k)}</li>`))}
+          </ul>
+          ${inPantry > 0 && html`<p className="hint"><span className="tick">✓</span> In your pantry: ${inPantry} of ${ing.filter((x) => !isHead(x)).length}</p>`}
+        <//>`
+      : html`<p className="sub">${pages.length ? "They stand on the photo. Written down here, they can go on the shopping list." : "Nothing written yet."} <button className="btn-link" onClick=${() => setEditing(true)}>Write them</button></p>`}
+    </section>`;
 
-  const set = (k) => (e) => update((m) => ({ ...m, [k]: e.target.value }));
+  const methodBox = html`
+    <section className="panel way-box">
+      <h3>Method</h3>
+      ${pages.length > 0 && html`
+        <div className="page-pics">
+          ${pages.map((p) => (p.src
+            ? html`<button key=${p.id} aria-label="The recipe's photo, large" onClick=${() => setLightbox(p.id)}><img src=${p.src} alt="The recipe, as you photographed it" /></button>`
+            : html`<p key=${p.id} className="sub">Its photo isn't on this device yet.</p>`))}
+        </div>`}
+      ${editing ? html`
+        <${Steps} instructions=${meal.instructions} offerUndo=${offerUndo}
+          onChange=${(next) => update((m) => ({ ...m, instructions: typeof next === "function" ? next(m.instructions) : next }))} />`
+      : steps.length ? html`
+        <ol className="way">
+          ${steps.map((s, i) => html`<li key=${i}><span className="step-n">${i + 1}</span><span>${s}</span></li>`)}
+        </ol>`
+      : !pages.length && html`
+        <p className="sub">Nothing written yet. <button className="btn-link" onClick=${onFillIn}>Fill it in from a link or a text</button>, or <button className="btn-link" onClick=${() => setEditing(true)}>write the steps</button>.</p>`}
+    </section>`;
 
   return html`
-    <div className="detail" ref=${pageRef}
+    <div className="detail"
       onDragOver=${(e) => { if (e.dataTransfer && e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
       onDrop=${(e) => {
         if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
         e.preventDefault();
         addImages([...e.dataTransfer.files]);
       }}>
-      <div className="fields">
-        <div className="f-name">
-          <input className="name-input" value=${meal.name} onChange=${set("name")} placeholder="Meal name" />
-          <${Star} on=${meal.favorite} size=${24} onClick=${() => update((m) => ({ ...m, favorite: !m.favorite }))} />
+      <header className=${"hero" + (cover && cover.src ? "" : " hero-bare")}>
+        <div className="hero-pic">
+          ${cover && cover.src
+            ? html`<button aria-label="The photo, large" onClick=${() => setLightbox(cover.id)}><img src=${cover.src} alt=${meal.name} /></button>`
+            : html`<span className="card-kind">${kindPic(meal)}</span>`}
         </div>
-        ${meal.link && html`<div className="from-line">From <a href=${meal.link} target="_blank" rel="noopener noreferrer">${siteOf(meal.link)} ↗</a></div>`}
-        <div className="main-label">Main preparation <span>— used in lists, search & sorting</span></div>
-        <div className="f-row">
-          <label>Type
-            <select value=${meal.mealType} onChange=${set("mealType")}>
-              ${MEAL_TYPES.map((t) => html`<option key=${t} value=${t}>${t}</option>`)}
-            </select>
-          </label>
-          <label>Device
-            <select value=${meal.device} onChange=${set("device")}>
-              ${DEVICES.map((t) => html`<option key=${t} value=${t}>${t}</option>`)}
-            </select>
-          </label>
-          <label>Prep time
-            <span className="unit-wrap">
-              <input type="number" inputMode="numeric" min="1" max="999" value=${meal.prepTime}
-                onChange=${(e) => update((m) => ({ ...m, prepTime: Math.max(1, +e.target.value || 1) }))} /> min
-            </span>
-          </label>
-          <label>Servings
-            <span className="unit-wrap">
-              <input type="number" inputMode="numeric" min="1" max="99" placeholder="—" value=${meal.servings ?? ""}
-                onChange=${(e) => update((m) => ({ ...m, servings: e.target.value === "" ? null : Math.max(1, +e.target.value || 1) }))} />
-            </span>
-          </label>
-          <label>Rating
-            <span className="unit-wrap rate-wrap">
-              <${StarRating} value=${meal.rating}
-                onChange=${(v) => update((m) => ({ ...m, rating: v }))} />
-              <input type="number" inputMode="decimal" min="1" max="10" step="0.1" value=${meal.rating || ""} placeholder="—" aria-label="Rating out of 10"
-                onChange=${(e) => update((m) => ({ ...m, rating: e.target.value === "" ? 0 : Math.min(10, Math.max(1, +e.target.value || 1)) }))} />
-            </span>
-          </label>
-        </div>
-        ${(meal.cookLog || []).length > 0 && html`
-          <div className="cooked-line">🍽 ${cookedSummary(meal)}</div>`}
-
-        <${Ingredients} list=${meal.ingredients || []} have=${have} servings=${meal.servings}
-          offerUndo=${offerUndo}
-          onChange=${(next) => update((m) => ({ ...m, ingredients: typeof next === "function" ? next(m.ingredients || []) : next }))}
-          onScale=${(ingredients, servings) => {
-            const before = { ingredients: meal.ingredients || [], servings: meal.servings };
-            update((m) => ({ ...m, ingredients, servings: servings ?? m.servings }));
-            offerUndo("Amounts rescaled.", () => update((m) => ({ ...m, ...before })));
-          }} />
-
-        <div className="variants">
-          <div className="var-head">
-            <span className="fg-label" style=${{ width: "auto" }}>Other preparations</span>
-            <button className="btn btn-ghost" style=${{ padding: "2px 6px" }}
-              onClick=${() => update((m) => ({
-                ...m,
-                variants: [...(m.variants || []), { id: uid(), device: m.device === "Oven" ? "Air fryer" : "Oven", prepTime: null, rating: null }],
-              }))}>+ Add preparation</button>
-          </div>
-          ${(meal.variants || []).length === 0 && html`
-            <div className="var-empty">Same meal, different device? Add a preparation with its own prep time and rating — leave a field blank if you haven't tried it yet.</div>`}
+        <div className="hero-txt">
+          <h2>${headName.slice(0, -1).join(" ")} <span className="nobr">${headName[headName.length - 1]} <${Star} on=${meal.favorite} size=${24} onClick=${() => update((m) => ({ ...m, favorite: !m.favorite }))} /></span></h2>
+          <p className="hero-meta">
+            ${[!bare(meal) && meal.mealType, !bare(meal) && meal.device, !bare(meal) && meal.prepTime + " min", meal.rating > 0 && meal.rating.toFixed(1) + " of 10", cookedSummary({ ...meal, link: "" })].filter(Boolean).join(" · ")}
+            ${meal.link && html`<${Frag}> · <a href=${meal.link} target="_blank" rel="noopener noreferrer">${siteOf(meal.link) || "Its link"} ↗</a><//>`}
+          </p>
           ${(meal.variants || []).map((v) => html`
-            <div key=${v.id} className="var-row">
-              <select value=${v.device}
-                onChange=${(e) => update((m) => ({ ...m, variants: m.variants.map((x) => (x.id === v.id ? { ...x, device: e.target.value } : x)) }))}>
-                ${DEVICES.map((t) => html`<option key=${t} value=${t}>${t}</option>`)}
-              </select>
-              <span className="unit-wrap">
-                <input type="number" inputMode="numeric" min="1" max="999" placeholder="—" value=${v.prepTime ?? ""}
-                  onChange=${(e) => update((m) => ({
-                    ...m,
-                    variants: m.variants.map((x) => (x.id === v.id ? { ...x, prepTime: e.target.value === "" ? null : Math.max(1, +e.target.value || 1) } : x)),
-                  }))} /> min
-              </span>
-              <span className="unit-wrap">
-                <input type="number" inputMode="decimal" min="1" max="10" step="0.1" placeholder="—" value=${v.rating ?? ""}
-                  onChange=${(e) => update((m) => ({
-                    ...m,
-                    variants: m.variants.map((x) => (x.id === v.id ? { ...x, rating: e.target.value === "" ? null : Math.min(10, Math.max(1, +e.target.value || 1)) } : x)),
-                  }))} /> / 10
-              </span>
-              <button className="btn var-main-btn" title="Swap this preparation with the main one"
-                onClick=${() => update((m) => {
-                  const cur = (m.variants || []).find((x) => x.id === v.id);
-                  if (!cur) return m;
-                  const demoted = { id: uid(), device: m.device, prepTime: m.prepTime, rating: m.rating };
-                  return {
-                    ...m,
-                    device: cur.device ?? m.device,
-                    prepTime: cur.prepTime ?? m.prepTime,
-                    rating: cur.rating ?? m.rating,
-                    variants: m.variants.map((x) => (x.id === v.id ? demoted : x)),
-                  };
-                })}>↑ Make main</button>
-              <button className="mini-x var-x"
-                onClick=${() => update((m) => ({ ...m, variants: m.variants.filter((x) => x.id !== v.id) }))}>✕</button>
-            </div>`)}
+            <p key=${v.id} className="hero-meta">Also: ${v.device}${v.prepTime ? ", " + v.prepTime + " min" : ""}${v.rating ? ", " + Number(v.rating).toFixed(1) + " of 10" : ""}${" "}
+              <button className="btn-link" onClick=${() => update((m) => ({
+                ...m, device: v.device ?? m.device, prepTime: v.prepTime ?? m.prepTime, rating: v.rating ?? m.rating,
+                variants: m.variants.map((x) => (x.id === v.id ? { id: uid(), device: m.device, prepTime: m.prepTime, rating: m.rating } : x)),
+              }))}>Make it the main way</button></p>`)}
+          ${wish && html`<p className="wish">Last time: “${wish.say}”</p>`}
+          <div className="acts">
+            <button className="btn btn-cook" onClick=${onCook}>▶ Cook</button>
+            <button className="btn" onClick=${() => setSheet("made")}>✓ Made it</button>
+            <button className="btn" onClick=${() => setSheet("plan")}>🗓 Plan</button>
+            <button className="btn" aria-pressed=${inShopping} disabled=${!inShopping && !ing.length} title=${ing.length ? "" : "Its ingredients aren't written down yet"}
+              onClick=${() => onAddToShopping(meal.id)}>${inShopping ? "✓ On the list" : "🛒 To the list"}</button>
+            <button className=${"btn" + (editing ? " btn-primary" : "")} aria-pressed=${editing} onClick=${() => setEditing(!editing)}>${editing ? "✓ Done" : "✎ Edit"}</button>
+          </div>
         </div>
-      </div>
+      </header>
 
-      <div className="toolbar">
-        <button className="btn btn-cook" onClick=${onCook}>▶ Cook this</button>
-        <div className="mode-seg">
-          ${["view", "arrange", "draw"].map((mo) => html`
-            <button key=${mo} className=${mode === mo ? "seg-on" : ""} onClick=${() => setMode(mo)}>
-              ${mo === "view" ? "View" : mo === "arrange" ? "Arrange" : "Draw"}
-            </button>`)}
-        </div>
-        <button className="btn" onClick=${() => fileRef.current.click()}>Upload photos</button>
+      ${editing && html`<${Details} meal=${meal} update=${update} set=${set} />`}
+      ${editing && html`<p className="sub" style=${{ margin: "0 0 10px" }}><button className="btn-link" onClick=${onFillIn}>Fill it in from a link or a text</button></p>`}
+
+      <div className=${"cols" + (pages.length && !steps.length && !ing.length && !editing ? " cols-photo" : "")}>${ingredientsBox}${methodBox}</div>
+
+      ${(editing || (meal.notes || "").trim()) && html`
+        <section className="panel">
+          <h3>Notes</h3>
+          ${editing
+            ? html`<${Grow} className="lines-in" value=${meal.notes || ""} aria-label="Notes" placeholder="What to serve it with, who liked it…" onChange=${(v) => update((m) => ({ ...m, notes: v }))} />`
+            : html`<p className="notes-txt">${meal.notes}</p>`}
+        </section>`}
+
+      <${Scrapbook} meal=${meal} update=${update} narrow=${narrow} busy=${busy} addImages=${addImages} coverId=${cover ? cover.id : null}
+        onView=${setLightbox} onRotate=${rotatePhoto} takeOff=${takeOff} offerUndo=${offerUndo} />
+
+      ${log.length > 0 && html`
+        <${Fold} id="cookLog" className="panel" title="When you made it" small=${log.length === 1 ? "Once" : log.length + " times"}>
+          ${log.map((t) => html`
+            <div key=${t} className="bkrow">
+              <span className="log-day">${new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "long", year: "numeric" })}</span>
+              ${(meal.madeNotes || {})[t] ? html`<span>“${meal.madeNotes[t]}”</span>` : html`<span className="log-gap"></span>`}
+              <button className="btn btn-ghost" onClick=${() => {
+                const said = (meal.madeNotes || {})[t];
+                update((m) => { const n = { ...(m.madeNotes || {}) }; delete n[t]; return { ...m, cookLog: (m.cookLog || []).filter((x) => x !== t), madeNotes: n }; });
+                offerUndo("That day is taken off.", () => update((m) => ({ ...m, cookLog: [...(m.cookLog || []), t].sort((a, b) => a - b), madeNotes: said ? { ...(m.madeNotes || {}), [t]: said } : m.madeNotes })));
+              }}>Take it off</button>
+            </div>`)}
+        <//>`}
+
+      ${editing && html`
+        <div className="danger-zone">
+          <button className="btn btn-danger" onClick=${onDelete}>Delete this meal</button>
+          <span className="hint">An older state is kept first, so it can be brought back.</span>
+        </div>`}
+
+      ${sheet === "made" && html`<${MadeSheet} meal=${meal} onClose=${() => setSheet("")} onKeep=${(at, say, mark) => { setSheet(""); onMade(meal.id, at, say, mark); }} />`}
+      ${sheet === "plan" && html`<${PlanSheet} meal=${meal} meals=${meals} plan=${plan} setPlan=${setPlan} onClose=${() => setSheet("")} />`}
+      ${lightbox && shown >= 0 && html`
+        <${Lightbox} photos=${photos} index=${shown} onIndex=${(i) => setLightbox(photos[i].id)} onClose=${() => setLightbox(null)}
+          coverId=${cover ? cover.id : null}
+          onCover=${(p) => update((m) => ({ ...m, coverId: p.id }))}
+          onPage=${(p) => update((m) => ({ ...m, items: m.items.map((x) => (x.id === p.id ? { ...x, page: x.page ? undefined : true } : x)) }))}
+          onRotate=${rotatePhoto}
+          onTake=${(p) => { setLightbox(null); takeOff(p, "The photo is"); }} />`}
+    </div>`;
+}
+
+/* A part that opens and stays as it was left, on this device. */
+function Fold({ id, title, small, className, children }) {
+  const key = "cookFold:" + id;
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem(key) === "1"; } catch { return false; } });
+  return html`
+    <details className=${"fold-box " + (className || "")} open=${open} onToggle=${(e) => {
+      const is = e.currentTarget.open;
+      if (is === open) return;
+      setOpen(is);
+      try { localStorage.setItem(key, is ? "1" : ""); } catch { /* private window */ }
+    }}>
+      <summary>${title} <small>${small}</small></summary>
+      ${open && children}
+    </details>`;
+}
+
+/* One picture onto a meal; page: true for a photo that is the recipe itself, which is kept larger, to be read. */
+async function photoOnto(mealId, file, update, page) {
+  let key = null;
+  try {
+    const { blob, w, h } = await processImageFile(file, page ? 2000 : 1200), itemId = uid();
+    key = imgKey(mealId, itemId);
+    pendingImages.add(key);
+    await idb.put("images", blob, key);
+    const scale = Math.min(1, 260 / Math.max(w, h));
+    update((m) => ({ ...m, items: [...m.items, { id: itemId, kind: "image", src: urlFor(key, blob), ...boardSpot(m), w: Math.round(w * scale), h: Math.round(h * scale), parent: null, ...(page ? { page: true } : {}) }] }));
+  } finally {
+    // Released on a timer, not straight away: the state update above still has
+    // to be rendered before mealsRef — which the sweep reads — knows about it.
+    if (key) setTimeout(() => pendingImages.delete(key), 5000);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  The scrapbook under the recipe                                     */
+/*  Photos, notes and tables in one order on every device. On a wide   */
+/*  screen it can be laid out by hand and drawn on (board: "free"):     */
+/*  the board is BOARD_W units wide whatever the screen, and is drawn   */
+/*  smaller to fit, so a thing never lies off the edge of another       */
+/*  device. A phone shows the same things in a row under each other,    */
+/*  with a small picture of the board above them where it was drawn on. */
+/*  Up to December 2026 they lay over the whole meal's page, measured   */
+/*  in one computer's pixels; freeFrom brings such a page onto a board. */
+/* ------------------------------------------------------------------ */
+const BOARD_W = 1000;
+const isFree = (m) => m.board === "free";
+const boardBottom = (m) => Math.max(260, ...m.items.map((i) => (i.y || 0) + (i.h || 0)), ...m.strokes.map((s) => (s.points ? Math.max(...s.points.map((p) => p[1])) : Math.max(s.y1, s.y2)))) + 40;
+/* where a new thing lands: under what is there */
+const boardSpot = (m) => (isFree(m) ? { x: 24, y: boardBottom(m) - 20 } : { x: 24, y: 24 });
+function freeFrom(m) {
+  if (!m.strokes.length) {
+    let x = 16, y = 16, row = 0;
+    const items = m.items.map((it) => {
+      const w = Math.min(it.w || 240, 460), h = Math.round((it.h || 180) * (w / (it.w || w)));
+      if (x + w > BOARD_W - 16) { x = 16; y += row + 18; row = 0; }
+      const o = { ...it, x, y, w, h };
+      x += w + 18; row = Math.max(row, h);
+      return o;
+    });
+    return { ...m, board: "free", items };
+  }
+  /* what was drawn belongs to where things lie: all of it moves together, smaller if it was wider than a board */
+  const xs = [], ys = [];
+  m.items.forEach((i) => { xs.push(i.x, i.x + i.w); ys.push(i.y); });
+  m.strokes.forEach((s) => (s.points || [[s.x1, s.y1], [s.x2, s.y2]]).forEach(([a, b]) => { xs.push(a); ys.push(b); }));
+  const l = Math.min(...xs), t = Math.min(...ys), f = Math.min(1, (BOARD_W - 32) / Math.max(1, Math.max(...xs) - l));
+  const px = (a) => Math.round((a - l) * f + 16), py = (b) => Math.round((b - t) * f + 16);
+  return { ...m, board: "free",
+    items: m.items.map((i) => ({ ...i, x: px(i.x), y: py(i.y), w: Math.round(i.w * f), h: Math.round(i.h * f) })),
+    strokes: m.strokes.map((s) => (s.points ? { ...s, points: s.points.map(([a, b]) => [px(a), py(b)]) } : { ...s, x1: px(s.x1), y1: py(s.y1), x2: px(s.x2), y2: py(s.y2) })) };
+}
+
+function BoardView({ meal, mode, draw, update, onViewPhoto, onRotate }) {
+  const box = useRef(null), page = useRef(null);
+  const [z, setZ] = useState(1);
+  useEffect(() => {
+    const fit = () => { if (box.current) setZ(box.current.clientWidth / BOARD_W || 1); };
+    fit();
+    const ro = window.ResizeObserver ? new ResizeObserver(fit) : null;
+    if (ro) ro.observe(box.current);
+    window.addEventListener("resize", fit);
+    return () => { if (ro) ro.disconnect(); window.removeEventListener("resize", fit); };
+  }, []);
+  const h = boardBottom(meal) + (mode === "view" ? 0 : 160);
+  return html`
+    <div ref=${box} className="free-box" style=${{ height: h * z }}>
+      <div ref=${page} className="free-board" style=${{ width: BOARD_W, height: h, transform: "scale(" + z + ")" }}>
+        <${PageCanvas} meal=${meal} mode=${mode} draw=${draw} update=${update} pageRef=${page} zoom=${z} onViewPhoto=${onViewPhoto} onRotate=${onRotate} />
+      </div>
+    </div>`;
+}
+
+function ScrapTable({ it, patch, onTake }) {
+  const cellTo = (ri, ci, v) => patch({ rows: it.rows.map((r, i) => (i === ri ? r.map((c, j) => (j === ci ? v : c)) : r)) });
+  return html`
+    <div className="scrap-table">
+      <div className="scrap-top"><input value=${it.title || ""} placeholder="A table" aria-label="The table's name" onChange=${(e) => patch({ title: e.target.value })} />
+        <button className="btn-x" aria-label="Take this table off" onClick=${onTake}>✕</button></div>
+      <div className="scrollx">
+        <table>
+          <thead><tr>${(it.headers || []).map((hd, ci) => html`<th key=${ci}>${hd}</th>`)}<th></th></tr></thead>
+          <tbody>
+            ${(it.rows || []).map((row, ri) => html`
+              <tr key=${ri}>
+                ${row.map((c, ci) => html`<td key=${ci}><input value=${c} aria-label=${(it.headers || [])[ci] || "Cell"} onChange=${(e) => cellTo(ri, ci, e.target.value)} /></td>`)}
+                <td><button className="btn-x" aria-label="Take this row off" onClick=${() => patch({ rows: it.rows.filter((_, i) => i !== ri) })}>✕</button></td>
+              </tr>`)}
+          </tbody>
+        </table>
+      </div>
+      <button className="btn btn-ghost" onClick=${() => patch({ rows: [...(it.rows || []), (it.headers || []).map(() => "")] })}>＋ Row</button>
+    </div>`;
+}
+
+function Scrapbook({ meal, update, narrow, busy, addImages, coverId, onView, onRotate, takeOff, offerUndo }) {
+  const [mode, setMode] = useState("view");
+  const [tool, setTool] = useState("pen");
+  const [color, setColor] = useState("#D8341F");
+  const [size, setSize] = useState(4);
+  const [wheelOpen, setWheelOpen] = useState(false);
+  const fileRef = useRef(null);
+  useEffect(() => { if (meal.strokes.length && !meal.board) update(freeFrom); }, [meal.id]);
+  const free = isFree(meal) && !narrow;
+  useEffect(() => { if (!free) setMode("view"); }, [free]);
+
+  const patchItem = (id, part) => update((m) => ({ ...m, items: m.items.map((x) => (x.id === id ? { ...x, ...part } : x)) }));
+  const addNote = () => update((m) => ({ ...m, items: [...m.items, { id: uid(), kind: "note", ...boardSpot(m), w: 240, h: 180, text: "", parent: null }] }));
+  const addTable = () => update((m) => ({ ...m, items: [...m.items, { id: uid(), kind: "table", ...boardSpot(m), w: 380, h: 190, parent: null,
+    title: "Times & temps", headers: ["What", "°C", "Time"], rows: [["", "", ""], ["", "", ""], ["", "", ""]] }] }));
+
+  /* the main picture stands at the top of the page, a photo of the recipe where the steps are */
+  const things = meal.items.filter((i) => i.kind !== "image" || (i.id !== coverId && !i.page));
+  const any = things.length > 0 || (free && meal.items.length > 0);
+
+  return html`
+    <section className=${"panel scrap" + (any ? "" : " scrap-none")}>
+      <div className="scrap-head">
+        <h3>${any ? "Scrapbook" : "Photos and notes"}</h3>
+        <button className="btn" onClick=${() => fileRef.current.click()}>＋ Photo</button>
+        <button className="btn" onClick=${addNote}>＋ Note</button>
+        <button className="btn" onClick=${addTable}>＋ Table</button>
+        ${!narrow && any && (free
+          ? html`
+            <${Frag}>
+              <span className="mode-seg">
+                ${[["view", "Look"], ["arrange", "Move things"], ["draw", "Draw"]].map(([id, l]) => html`
+                  <button key=${id} className=${mode === id ? "seg-on" : ""} aria-pressed=${mode === id} onClick=${() => setMode(id)}>${l}</button>`)}
+              </span>
+              <button className="btn btn-ghost" onClick=${() => update((m) => ({ ...m, board: "rows" }))}>In rows again</button>
+            <//>`
+          : html`<button className="btn btn-ghost" onClick=${() => update((m) => (m.board === "rows" && m.strokes.length ? { ...m, board: "free" } : freeFrom(m)))}>Lay it out by hand</button>`)}
         <input ref=${fileRef} type="file" accept="image/*" multiple style=${{ display: "none" }}
           onChange=${(e) => { addImages([...e.target.files]); e.target.value = ""; }} />
-        <button className="btn" onClick=${addNote}>+ Notepad</button>
-        <button className="btn" onClick=${addTable}>+ Table</button>
-        <button className="btn" onClick=${onPasteRecipe}>⎘ Fill it from a link or a text</button>
-        <button className="btn" onClick=${() => onAddToShopping(meal.id)}
-          disabled=${inShopping || !(meal.ingredients || []).length}
-          title=${!(meal.ingredients || []).length ? "Add some ingredients first" : ""}>
-          ${inShopping ? "✓ On the shopping list" : "🛒 Add to shopping list"}
-        </button>
-        ${busy > 0
-          ? html`<span className="hint">adding ${busy} photo${busy > 1 ? "s" : ""}…</span>`
-          : html`<span className="hint">…or paste / drop an image anywhere on this page</span>`}
-
-        ${mode === "draw" && html`
-          <div className="draw-tools">
-            ${[["pen", "✎ pen"], ["line", "∕ line"], ["arrow", "→ arrow"], ["rect", "▭ box"], ["ellipse", "◯ circle"], ["highlight", "▮ highlight"]]
-              .map(([t, l]) => html`
-                <button key=${t} className=${"tool" + (tool === t ? " tool-on" : "")} onClick=${() => setTool(t)}>${l}</button>`)}
-            <button className="tool color-tool" onClick=${() => setWheelOpen((o) => !o)}>
-              <span className="dot" style=${{ background: color }}></span> color
-            </button>
-            <label className="sizer">size
-              <input type="range" min="2" max="24" value=${size} onChange=${(e) => setSize(+e.target.value)} />
-            </label>
-            <button className="tool" onClick=${() => update((m) => ({ ...m, strokes: m.strokes.slice(0, -1) }))}>↩ Undo</button>
-            <button className="tool" disabled=${!meal.strokes.length}
-              onClick=${() => {
-                const kept = meal.strokes;
-                update((m) => ({ ...m, strokes: [] }));
-                offerUndo("Cleared " + kept.length + " drawing" + (kept.length === 1 ? "" : "s") + ".",
-                  () => update((m) => ({ ...m, strokes: kept })));
-              }}>Clear drawings</button>
-            ${wheelOpen && html`
-              <div className="wheel-pop">
-                <${ColorWheel} color=${color} onChange=${setColor} />
-              </div>`}
-          </div>`}
-        ${mode === "arrange" && html`
-          <span className="hint">drag anything anywhere on the page · corner handle resizes · drop onto a notepad and it sticks · Ctrl+Z undoes</span>`}
-        ${mode === "view" && html`
-          <span className="hint">switch to Arrange to move photos, pads and tables around the page</span>`}
+        ${busy > 0 && html`<span className="hint" role="status">Adding ${busy} photo${busy > 1 ? "s" : ""}…</span>`}
       </div>
 
-      <div ref=${boardRef} className="board" style=${{ minHeight: meal.boardH }}>
-        <${Steps} instructions=${meal.instructions}
-          onChange=${(next) => update((m) => ({ ...m, instructions: typeof next === "function" ? next(m.instructions) : next }))} offerUndo=${offerUndo} />
-        ${meal.items.length === 0 && meal.strokes.length === 0 && html`
-          <div className="board-hint">Photos, notepads and tables land on this page and can be dragged
-            anywhere — including over the fields above. Paste, drop or upload one to start.</div>`}
-      </div>
-      <button className="btn btn-ghost" onClick=${() => update((m) => ({ ...m, boardH: m.boardH + 320 }))}>+ More space</button>
+      ${mode === "draw" && html`
+        <div className="draw-tools">
+          ${[["pen", "✎ Pen"], ["line", "∕ Line"], ["arrow", "→ Arrow"], ["rect", "▭ Box"], ["ellipse", "◯ Circle"], ["highlight", "▮ Marker"]]
+            .map(([t, l]) => html`<button key=${t} className=${"tool" + (tool === t ? " tool-on" : "")} aria-pressed=${tool === t} onClick=${() => setTool(t)}>${l}</button>`)}
+          <button className="tool color-tool" onClick=${() => setWheelOpen((o) => !o)}><span className="dot" style=${{ background: color }}></span> Colour</button>
+          <label className="sizer">Size <input type="range" min="2" max="24" value=${size} onChange=${(e) => setSize(+e.target.value)} /></label>
+          <button className="tool" disabled=${!meal.strokes.length} onClick=${() => update((m) => ({ ...m, strokes: m.strokes.slice(0, -1) }))}>↩ Undo</button>
+          <button className="tool" disabled=${!meal.strokes.length}
+            onClick=${() => {
+              const kept = meal.strokes;
+              update((m) => ({ ...m, strokes: [] }));
+              offerUndo("Cleared " + kept.length + " drawing" + (kept.length === 1 ? "" : "s") + ".", () => update((m) => ({ ...m, strokes: kept })));
+            }}>Clear drawings</button>
+          ${wheelOpen && html`<div className="wheel-pop"><${ColorWheel} color=${color} onChange=${setColor} /></div>`}
+        </div>`}
 
-      <h3 className="sec-h">Notes</h3>
-      <textarea className="instructions" value=${meal.notes || ""} onChange=${set("notes")}
-        placeholder=${"Anything that isn't a step — what to serve it with, what to change next time, who liked it."} />
-
-      <div className="danger-zone">
-        <button className="btn btn-danger" onClick=${onDelete}>Delete this meal</button>
-        <span className="hint">a backup is taken first, so it can be brought back</span>
-      </div>
-
-      <${PageCanvas} meal=${meal} mode=${mode} draw=${{ tool, color, size }} update=${update} pageRef=${pageRef}
-        onViewPhoto=${(id) => setLightbox(Math.max(0, photos.findIndex((p) => p.id === id)))}
-        onRotate=${rotatePhoto} />
-
-      ${lightbox !== null && html`
-        <${Lightbox} photos=${photos} index=${lightbox} onIndex=${setLightbox} onClose=${() => setLightbox(null)} />`}
-    </div>`;
+      ${free && any ? html`
+        <${BoardView} meal=${meal} mode=${mode} draw=${{ tool, color, size }} update=${update} onViewPhoto=${onView} onRotate=${onRotate} />`
+      : html`
+        <${Frag}>
+          ${narrow && isFree(meal) && meal.strokes.length > 0 && html`<${BoardView} meal=${meal} mode="view" draw=${{ tool, color, size }} update=${update} onViewPhoto=${onView} onRotate=${onRotate} />`}
+          ${things.length > 0 && html`
+            <div className="scrap-rows">
+              ${things.map((it) => (it.kind === "image"
+                ? html`<button key=${it.id} className="scrap-pic" aria-label="This photo, large" onClick=${() => it.src && onView(it.id)}>${it.src ? html`<img src=${it.src} alt="" />` : html`<span className="hint">This photo isn't on this device yet</span>`}</button>`
+                : it.kind === "table"
+                ? html`<${ScrapTable} key=${it.id} it=${it} patch=${(p) => patchItem(it.id, p)} onTake=${() => takeOff(it, "The table is")} />`
+                : html`<div key=${it.id} className="scrap-note" style=${it.color ? { background: it.color } : undefined}>
+                    <button className="btn-x" aria-label="Take this note off" onClick=${() => takeOff(it, "The note is")}>✕</button>
+                    <${Grow} value=${it.text || ""} placeholder="Write it here…" aria-label="A note" onChange=${(v) => patchItem(it.id, { text: v })} /></div>`))}
+            </div>`}
+        <//>`}
+    </section>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1932,9 +2101,9 @@ function nameOfLink(url) {
   return s ? capFirst(s) : "A recipe from " + siteOf(url);
 }
 const toTry = (meal) => !(meal.cookLog || []).length && !meal.rating;
-const bare = (meal) => !(meal.ingredients || []).length && !stepsOf(meal.instructions).length;
+const bare = (meal) => !(meal.ingredients || []).length && !stepsOf(meal.instructions).length && !recipePages(meal).length;
 
-function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry, onBuiltIn }) {
+function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry, onBuiltIn, onPhotos }) {
   const [box, setBox] = useState((start && start.url) || "");
   const [step, setStep] = useState("start");            // start | text | check
   const [text, setText] = useState("");
@@ -1946,6 +2115,10 @@ function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry,
   const swap = useRef(new Map());                       // a line as it came and the same with its ml: either way round
   const gone = useRef(false);
   const boxRef = useRef(null);
+  const picRef = useRef(null);
+  const [pics, setPics] = useState([]);                 // files, for a recipe kept as a photo
+  const picUrls = useMemo(() => pics.map((f) => URL.createObjectURL(f)), [pics]);
+  useEffect(() => () => picUrls.forEach((u) => URL.revokeObjectURL(u)), [picUrls]);
   useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
   useEffect(() => { if (boxRef.current && !(start && start.url)) boxRef.current.focus(); }, [step]);
 
@@ -2013,7 +2186,7 @@ function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry,
     <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget && step === "start" && !busy) onClose(); }}>
       <div className=${"modal" + (step === "start" ? " modal-sm" : "")} role="dialog" aria-modal="true">
         <div className="modal-head">
-          <h3>${step === "check" ? "Is this right?" : step === "text" ? "The recipe's text" : fillName ? "Fill in “" + fillName + "”" : "A new meal"}</h3>
+          <h3>${step === "check" ? "Is this right?" : step === "text" ? "The recipe's text" : step === "photo" ? "The recipe as a photo" : fillName ? "Fill in “" + fillName + "”" : "A new meal"}</h3>
           <button className="mini-x" aria-label="Close" onClick=${onClose}>✕</button>
         </div>
 
@@ -2034,8 +2207,22 @@ function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry,
                   <//>`}
             </div>
             <div className="ways">
+              ${!fillName && html`<button onClick=${() => picRef.current.click()}><i>📷</i><span><b>A photo of it</b><small>A page of a book, a card, a screenshot</small></span></button>`}
+              <input ref=${picRef} type="file" accept="image/*" multiple style=${{ display: "none" }}
+                onChange=${(e) => { const L = [...e.target.files].filter((x) => x.type.startsWith("image/")); e.target.value = ""; if (!L.length) return; if (url) setBox(""); setPics(L); setSay(null); setStep("photo"); }} />
               <button onClick=${() => { setLink(url); setSay(null); setStep("text"); }}><i>⎘</i><span><b>Paste its text</b><small>Copied off a page or a message</small></span></button>
               ${!fillName && html`<button onClick=${onBuiltIn}><i>🧺</i><span><b>A built-in one</b><small>Fourteen everyday recipes</small></span></button>`}
+            </div>
+          <//>`
+        : step === "photo" ? html`
+          <${Frag}>
+            <div className="pic-row">${picUrls.map((u) => html`<img key=${u} src=${u} alt="" />`)}</div>
+            <p className="sub">The meal's page shows it large where the steps would be, and so does cooking.</p>
+            <input ref=${boxRef} className="big-box" value=${box} aria-label="Its name" placeholder="What is it called?"
+              onChange=${(e) => setBox(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && box.trim()) onPhotos(box.trim(), pics); }} />
+            <div className="modal-btns">
+              <button className="btn btn-primary" disabled=${!box.trim()} onClick=${() => onPhotos(box.trim(), pics)}>Keep it</button>
+              <button className="btn" onClick=${() => { setPics([]); setStep("start"); }}>‹ Back</button>
             </div>
           <//>`
         : step === "text" ? html`
@@ -3037,6 +3224,8 @@ function CookingOrganizer() {
   const [customBgUrl, setCustomBgUrl] = useState(null);
   const [shopping, setShoppingState] = useState({ mealIds: [], ticked: {}, extra: [] });
   const [cookId, setCookId] = useState(null);
+  const [editId, setEditId] = useState(null);          // the meal whose boxes are open for writing
+  const [portions, setPortions] = useState({});        // how many times over a recipe is read, until the page is closed
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [cookProgress, setCookProgress] = useState({});
   const [authKnown, setAuthKnown] = useState(false);
@@ -3596,17 +3785,8 @@ function CookingOrganizer() {
   /* its picture, by the same helper as the page; the meal is there already and does not wait for it */
   const picFor = async (mealId, address) => {
     if (!address || !Kitchen) return;
-    let key = null;
-    try {
-      const { blob, w, h } = await processImageFile(await Kitchen.picture(address)), itemId = uid();
-      key = imgKey(mealId, itemId);
-      pendingImages.add(key);
-      await idb.put("images", blob, key);
-      if (!mealsRef.current.some((m) => m.id === mealId)) return;
-      const scale = Math.min(1, 260 / Math.max(w, h));
-      updateMeal(mealId)((m) => ({ ...m, items: [...m.items, { id: itemId, kind: "image", src: urlFor(key, blob), x: 24, y: 340, w: Math.round(w * scale), h: Math.round(h * scale), parent: null }] }));
-    } catch { flash("Its picture didn't come. You can add one on its page."); }
-    finally { if (key) setTimeout(() => pendingImages.delete(key), 5000); }
+    try { await photoOnto(mealId, await Kitchen.picture(address), updateMeal(mealId)); }
+    catch { flash("Its picture didn't come. You can add one on its page."); }
   };
   const createFromRecipe = (p) => {
     const m = mealFromRecipe(p);
@@ -3633,19 +3813,23 @@ function CookingOrganizer() {
     if (!open.items.some((i) => i.kind === "image")) picFor(open.id, p.image);
     flash("Filled in “" + p.name + "”.");
   };
-  const finishedCooking = (id) => {
-    updateMeal(id)((m) => ({ ...m, cookLog: [...(m.cookLog || []), Date.now()] }));
-    setCookProgress((p) => ({ ...p, [id]: { done: {}, got: {}, at: Date.now() } }));
+  const finishedCooking = (id, at, say, mark) => {
+    const t = at || Date.now();
+    updateMeal(id)((m) => ({ ...m, cookLog: [...(m.cookLog || []).filter((x) => x !== t), t].sort((a, b) => a - b),
+      ...(say ? { madeNotes: { ...(m.madeNotes || {}), [t]: say } } : {}), ...(mark ? { rating: mark } : {}) }));
+    setCookProgress((p) => (p[id] ? { ...p, [id]: { done: {}, got: {}, at: Date.now() } } : p));
     setCookId(null);
-    const m = mealsRef.current.find((x) => x.id === id);
-    const n = ((m && m.cookLog) || []).length + 1;
-    flash("Logged — that's " + n + (n === 1 ? " time" : " times") + " you've cooked this.");
+    const m = mealsRef.current.find((x) => x.id === id), n = ((m && m.cookLog) || []).length + 1;
+    offerUndo(n === 1 ? "Written down: the first time you made it." : "Written down: that is " + n + " times now.", () => updateMeal(id)((x) => {
+      const said = { ...(x.madeNotes || {}) }; delete said[t];
+      return { ...x, cookLog: (x.cookLog || []).filter((y) => y !== t), madeNotes: said, ...(mark ? { rating: (m && m.rating) || 0 } : {}) };
+    }));
   };
 
   const addToShopping = (id) => {
-    setShopping((s) => ({ ...s, mealIds: [...new Set([...(s.mealIds || []), id])] }));
-    const m = mealsRef.current.find((x) => x.id === id);
-    flash("Added " + (m ? "“" + m.name + "”" : "it") + " to the shopping list.");
+    const on = (shopping.mealIds || []).includes(id);
+    setShopping((s) => ({ ...s, mealIds: on ? (s.mealIds || []).filter((x) => x !== id) : [...new Set([...(s.mealIds || []), id])] }));
+    flash(on ? "Off the shopping list." : "On the shopping list, but for what your pantry has.");
   };
 
   const addStarter = (recipe) => {
@@ -3708,7 +3892,7 @@ function CookingOrganizer() {
   /* My Shelf's Back closes what is open here, then goes to where a meal or a
      page was opened from; from one of the four tabs it leaves (false). */
   const backState = useRef({});
-  backState.current = { cookId, pasteOpen, confirmDelete };
+  backState.current = { cookId, pasteOpen, confirmDelete, editId, tab };
   useEffect(() => {
     window.__addonOwnBack = () => {
       const s = backState.current;
@@ -3716,6 +3900,9 @@ function CookingOrganizer() {
       if (s.confirmDelete) { setConfirmDelete(null); return true; }
       if (s.cookId) { setCookId(null); return true; }
       if (s.pasteOpen) { setPasteOpen(null); return true; }
+      const shut = document.querySelector(".modal-head .mini-x");      // a sheet of the meal's own
+      if (shut) { shut.click(); return true; }
+      if (s.editId && s.editId === s.tab) { setEditId(null); return true; }
       return goBack();
     };
   }, [goBack]);
@@ -3947,10 +4134,12 @@ function CookingOrganizer() {
         <main className="page">
           ${!MAIN.includes(tab) && back}
           ${open ? html`
-            <${MealDetail} meal=${open} update=${updateMeal(open.id)} onDelete=${() => setConfirmDelete(open)}
-              have=${haveSet} onPasteRecipe=${() => setPasteOpen({ fill: true })} onCook=${() => setCookId(open.id)}
-              onAddToShopping=${addToShopping} inShopping=${(shopping.mealIds || []).includes(open.id)}
-              offerUndo=${offerUndo} />`
+            <${MealDetail} key=${open.id} meal=${open} meals=${meals} update=${updateMeal(open.id)} onDelete=${() => setConfirmDelete(open)}
+              have=${haveSet} onFillIn=${() => setPasteOpen({ fill: true })} onCook=${() => setCookId(open.id)}
+              plan=${plan} setPlan=${setPlan} onAddToShopping=${addToShopping} inShopping=${(shopping.mealIds || []).includes(open.id)}
+              editing=${editId === open.id} setEditing=${(on) => setEditId(on ? open.id : null)} narrow=${narrow}
+              k=${portions[open.id] || 1} setK=${(v) => setPortions((p) => ({ ...p, [open.id]: v }))}
+              onMade=${finishedCooking} offerUndo=${offerUndo} />`
           : tab === "week" ? html`
             <${WeekPlan} meals=${meals} plan=${plan} setPlan=${setPlan} onOpen=${setTab} onCook=${setCookId}
               onSendToShopping=${(ids) => { setShopping((s) => ({ ...s, mealIds: [...new Set([...(s.mealIds || []), ...ids])] })); setTab("shop"); }} />`
@@ -3986,8 +4175,13 @@ function CookingOrganizer() {
       ${pasteOpen && html`
         <${AddRecipe} key=${pasteOpen.url || "new"} start=${pasteOpen} onClose=${() => setPasteOpen(null)}
           onCreate=${createFromRecipe} onFill=${fillFromRecipe} fillName=${pasteOpen.fill && open ? open.name : null}
-          onWrite=${(name) => { const m = addMeal(name ? { name } : {}); setPasteOpen(null); setTab(m.id); }} onTry=${keepToTry}
-          onBuiltIn=${() => { setPasteOpen(null); setTab("cookable"); }} />`}
+          onWrite=${(name) => { const m = addMeal(name ? { name } : {}); setPasteOpen(null); setTab(m.id); setEditId(m.id); }} onTry=${keepToTry}
+          onBuiltIn=${() => { setPasteOpen(null); setTab("cookable"); }}
+          onPhotos=${async (name, files) => {
+            const m = addMeal({ name });
+            setPasteOpen(null); setTab(m.id);
+            for (const x of files) { try { await photoOnto(m.id, x, updateMeal(m.id), true); } catch { flash("One of the pictures couldn't be read."); } }
+          }} />`}
 
       ${confirmDelete && html`
         <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget) setConfirmDelete(null); }}>
