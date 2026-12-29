@@ -1763,7 +1763,7 @@ function Details({ meal, update, set }) {
     </div>`;
 }
 
-function MealDetail({ meal, meals, update, onDelete, have, onFillIn, onCook, plan, setPlan, onAddToShopping, inShopping, offerUndo, editing, setEditing, k, setK, onMade, narrow }) {
+function MealDetail({ meal, meals, update, onDelete, have, onFillIn, onRead, onCook, plan, setPlan, onAddToShopping, inShopping, offerUndo, editing, setEditing, k, setK, onMade, narrow }) {
   const [busy, setBusy] = useState(0);
   const [lightbox, setLightbox] = useState(null);      // a photo's id
   const [sheet, setSheet] = useState("");              // made | plan
@@ -1860,6 +1860,8 @@ function MealDetail({ meal, meals, update, onDelete, have, onFillIn, onCook, pla
             ? html`<button key=${p.id} aria-label="The recipe's photo, large" onClick=${() => setLightbox(p.id)}><img src=${p.src} alt="The recipe, as you photographed it" /></button>`
             : html`<p key=${p.id} className="sub">Its photo isn't on this device yet.</p>`))}
         </div>`}
+      ${pages.some((p) => p.src) && !steps.length && !editing && onRead && html`
+        <p className="sub"><button className="btn" onClick=${onRead}>Read it into words</button> By Claude, for a little of your Claude money. The photo stays.</p>`}
       ${editing ? html`
         <${Steps} instructions=${meal.instructions} offerUndo=${offerUndo}
           onChange=${(next) => update((m) => ({ ...m, instructions: typeof next === "function" ? next(m.instructions) : next }))} />`
@@ -2174,7 +2176,7 @@ const bare = (meal) => !(meal.ingredients || []).length && !stepsOf(meal.instruc
 
 function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry, onBuiltIn, onPhotos }) {
   const [box, setBox] = useState((start && start.url) || "");
-  const [step, setStep] = useState("start");            // start | text | check
+  const [step, setStep] = useState(start && start.files ? "photo" : "start");   // start | photo | text | check
   const [text, setText] = useState("");
   const [link, setLink] = useState("");
   const [say, setSay] = useState(null);                 // { words, door, tryIt, open }
@@ -2185,13 +2187,26 @@ function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry,
   const gone = useRef(false);
   const boxRef = useRef(null);
   const picRef = useRef(null);
-  const [pics, setPics] = useState([]);                 // files, for a recipe kept as a photo
+  const [pics, setPics] = useState((start && start.files) || []);   // files, for a recipe kept as a photo
   const picUrls = useMemo(() => pics.map((f) => URL.createObjectURL(f)), [pics]);
   useEffect(() => () => picUrls.forEach((u) => URL.revokeObjectURL(u)), [picUrls]);
   useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
   useEffect(() => { if (boxRef.current && !(start && start.url)) boxRef.current.focus(); }, [step]);
 
   const url = linkIn(box);
+
+  /* the photo's words, by Claude: only at this press, since each reading costs a little */
+  const read = async (files) => {
+    setSay(null); setBusy("Claude is reading it…");
+    try {
+      const a = await Kitchen.read(files);
+      if (gone.current) return;
+      if (!(a.ingredients || []).length && !(a.steps || []).length) { setSay({ words: "No recipe could be read off that photo. A straight, sharp picture of the whole page works best. You can keep the photo as it is." }); return; }
+      const p = Parser.fromPhoto(a);
+      show(box.trim() && !linkIn(box) ? { ...p, name: box.trim() } : p);
+    } catch (e) { if (!gone.current) setSay({ words: capFirst(String((e && e.message) || e).replace(/\.$/, "")) + ". You can keep the photo as it is." }); }
+    finally { if (!gone.current) setBusy(""); }
+  };
 
   /* What was read, with its cups in ml and its °F in °C beside them, and a tick to do without. */
   const show = (p) => {
@@ -2228,7 +2243,7 @@ function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry,
       if (!gone.current) setSay({ words: capFirst(String((e && e.message) || e).replace(/\.$/, "")) + ".", door: !!(e && e.door), tryIt: true });
     } finally { if (!gone.current) setBusy(""); }
   };
-  useEffect(() => { if (start && start.url) get(start.url); }, []);
+  useEffect(() => { if (start && start.url) get(start.url); if (start && start.files) read(start.files); }, []);
 
   const sort = () => {
     const only = linkIn(text);
@@ -2286,12 +2301,13 @@ function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry,
         : step === "photo" ? html`
           <${Frag}>
             <div className="pic-row">${picUrls.map((u) => html`<img key=${u} src=${u} alt="" />`)}</div>
-            <p className="sub">The meal's page shows it large where the steps would be, and so does cooking.</p>
-            <input ref=${boxRef} className="big-box" value=${box} aria-label="Its name" placeholder="What is it called?"
-              onChange=${(e) => setBox(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && box.trim()) onPhotos(box.trim(), pics); }} />
+            ${busy ? html`<p className="sub" role="status">${busy}</p>` : word || html`<p className="sub">Keep it as a photo: the meal's page shows it large where the steps would be, and so does cooking.${Kitchen && Kitchen.read ? " Or have it read into words, which go on the shopping list too. A reading costs a little of your Claude money." : ""}</p>`}
+            ${!fillName && html`<input ref=${boxRef} className="big-box" value=${box} aria-label="Its name" placeholder="What is it called?"
+              onChange=${(e) => setBox(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && box.trim()) onPhotos(box.trim(), pics); }} />`}
             <div className="modal-btns">
-              <button className="btn btn-primary" disabled=${!box.trim()} onClick=${() => onPhotos(box.trim(), pics)}>Keep it</button>
-              <button className="btn" onClick=${() => { setPics([]); setStep("start"); }}>‹ Back</button>
+              ${!fillName && html`<button className="btn btn-primary" disabled=${!box.trim() || !!busy} onClick=${() => onPhotos(box.trim(), pics)}>Keep the photo</button>`}
+              ${Kitchen && Kitchen.read && html`<button className="btn" disabled=${!!busy} onClick=${() => read(pics)}>${fillName ? "Read it again" : "Read it into words"}</button>`}
+              <button className="btn" onClick=${() => { if (fillName) { onClose(); return; } setSay(null); setPics([]); setStep("start"); }}>${fillName ? "Close" : "‹ Back"}</button>
             </div>
           <//>`
         : step === "text" ? html`
@@ -2308,7 +2324,7 @@ function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry,
           <${Frag}>
             <div className="rp-top">
               ${parsed.image && html`<img src=${parsed.image} alt="" referrerPolicy="no-referrer" onError=${(e) => { e.currentTarget.style.display = "none"; }} />`}
-              <p className="sub">${parsed.found ? "Read from " + parsed.site + "." : parsed.usedHeadings ? "It found headings for what goes in and what to do, so this should be close." : "There were no headings, so it went line by line: look closely."} Change anything here first, one thing on a line.</p>
+              <p className="sub">${parsed.photo ? "Read off your photo. Hold the page beside it: a number read wrong looks as sure as a right one." : parsed.found ? "Read from " + parsed.site + "." : parsed.usedHeadings ? "It found headings for what goes in and what to do, so this should be close." : "There were no headings, so it went line by line: look closely."} Change anything here first, one thing on a line.</p>
             </div>
             ${swap.current.size > 0 && html`
               <div style=${{ marginBottom: 8 }}><${Check} on=${metric} onClick=${flip}>Also in ml, g and °C<//></div>`}
@@ -2367,8 +2383,8 @@ function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry,
 
             <div className="modal-btns">
               ${fillName && html`<button className="btn btn-primary" onClick=${() => onFill(kept())}>Fill in “${fillName}”</button>`}
-              <button className=${"btn" + (fillName ? "" : " btn-primary")} onClick=${() => onCreate(kept())}>${fillName ? "A new meal instead" : "Keep it"}</button>
-              <button className="btn" onClick=${() => { setParsed(null); setStep(text ? "text" : "start"); }}>‹ Back</button>
+              <button className=${"btn" + (fillName ? "" : " btn-primary")} onClick=${() => onCreate(kept(), pics)}>${fillName ? "A new meal instead" : "Keep it"}</button>
+              <button className="btn" onClick=${() => { setParsed(null); setStep(pics.length ? "photo" : text ? "text" : "start"); }}>‹ Back</button>
             </div>
           <//>`}
       </div>
@@ -4045,7 +4061,7 @@ function CookingOrganizer() {
     try { await photoOnto(mealId, await Kitchen.picture(address), updateMeal(mealId)); }
     catch { flash("Its picture didn't come. You can add one on its page."); }
   };
-  const createFromRecipe = (p) => {
+  const createFromRecipe = (p, files) => {
     const m = mealFromRecipe(p);
     resetHistory();
     setMeals((ms) => [...ms, m]);
@@ -4053,6 +4069,7 @@ function CookingOrganizer() {
     setPasteOpen(null);
     setTab(m.id);
     picFor(m.id, p.image);
+    (async () => { for (const x of files || []) { try { await photoOnto(m.id, x, updateMeal(m.id), true); } catch { /* the words are there */ } } })();
   };
   const fillFromRecipe = (p) => {
     const open = mealsRef.current.find((m) => m.id === tab);
@@ -4445,7 +4462,12 @@ function CookingOrganizer() {
           ${!MAIN.includes(tab) && back}
           ${open ? html`
             <${MealDetail} key=${open.id} meal=${open} meals=${meals} update=${updateMeal(open.id)} onDelete=${() => setConfirmDelete(open)}
-              have=${haveSet} onFillIn=${() => setPasteOpen({ fill: true })} onCook=${() => setCookId(open.id)}
+              have=${haveSet} onFillIn=${() => setPasteOpen({ fill: true })}
+              onRead=${Kitchen && Kitchen.read ? async () => {
+                const files = [];
+                for (const p of recipePages(open)) { const b = await idb.get("images", imgKey(open.id, p.id)); if (b) files.push(b); }
+                if (files.length) setPasteOpen({ fill: true, files });
+              } : null} onCook=${() => setCookId(open.id)}
               plan=${plan} setPlan=${setPlan} onAddToShopping=${addToShopping} inShopping=${(shopping.mealIds || []).includes(open.id)}
               editing=${editId === open.id} setEditing=${(on) => setEditId(on ? open.id : null)} narrow=${narrow}
               k=${portions[open.id] || 1} setK=${(v) => setPortions((p) => ({ ...p, [open.id]: v }))}

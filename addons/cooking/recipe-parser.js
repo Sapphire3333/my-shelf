@@ -503,6 +503,16 @@
     };
   }
 
+  /* what Claude read off a photo (kitchenRead in My Shelf's index.html), in parseRecipe's own shape. The photo's own words:
+     what it left open is worked out here as for any other text. */
+  function fromPhoto(a) {
+    const L = (v) => (Array.isArray(v) ? v : []).map((x) => String(x || "").replace(/\s+/g, " ").trim()).filter(Boolean);
+    const ingredients = L(a.ingredients), steps = L(a.steps).map((s) => s.replace(/^\s*(?:step\s*)?\d+\s*[.):]\s*/i, "")), name = String(a.name || "").trim();
+    const words = [name].concat(steps).join("\n"), temp = findTemp(words), n = parseInt(a.serves, 10), m = parseInt(a.minutes, 10);
+    return { photo: true, name: name || "A recipe from a photo", mealType: findMealType("", name), device: findDevice(words), prepTime: m > 0 && m < 1000 ? m : findMinutes(words) || 30,
+      temp: temp ? temp.c : null, tempFrom: temp ? temp.from : null, servings: n > 0 && n < 100 ? n : null, makes: "", ingredients, steps, usedHeadings: true };
+  }
+
   /* ---------- cups and °F, in ml, g and °C ----------
      What the recipe says stays; the measure is written behind it in brackets. A cup of something you pour is 240 ml. A
      cup of flour is a weight only a table knows, and how full the cup was nobody does: those say "about". A cup of
@@ -640,6 +650,6 @@
     parseRecipe, ingredientKey, looseKey, findDurations, splitByDurations,
     parseQuantity, formatQty, scaleIngredient,
     fromPage, toMetric, inMetric, stepInC, isAmerican,
-    needsOf, stepName, scaleInText, addUp, thingOf,
+    needsOf, stepName, scaleInText, addUp, thingOf, fromPhoto,
   };
 })();
