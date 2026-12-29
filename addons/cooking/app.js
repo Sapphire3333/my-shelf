@@ -699,21 +699,6 @@ const mmss = (s) => {
   return (h ? h + ":" + String(m).padStart(2, "0") : String(m)) + ":" + String(ss).padStart(2, "0");
 };
 
-/* A timer that only beeps is no use once you've switched to another app, which
-   is exactly when a long roast finishes. Asked for the first time you start one. */
-function askNotify() {
-  try {
-    if (window.Notification && Notification.permission === "default") Notification.requestPermission();
-  } catch { /* not available */ }
-}
-function notify(label) {
-  try {
-    if (!window.Notification || Notification.permission !== "granted") return;
-    if (!document.hidden) return;   // you're looking at it; the sound is enough
-    new Notification("Timer finished", { body: label, tag: "cookbook-timer", icon: "icon.svg" });
-  } catch { /* not available */ }
-}
-
 function useTimers() {
   const [timers, setTimers] = useState([]);
   const [, force] = useState(0);
@@ -759,7 +744,6 @@ function useTimers() {
         if (!t.done && now >= t.endsAt && !rang.current.has(t.id)) {
           rang.current.add(t.id);
           alarm();
-          notify(t.label);
           changed = true;
         }
       }
@@ -771,7 +755,6 @@ function useTimers() {
 
   const start = (seconds, label) => {
     primeAudio();
-    askNotify();
     const t = { id: uid(), label: label || mmss(seconds), total: seconds, endsAt: Date.now() + seconds * 1000, done: false };
     setTimers((ts) => [...ts, t]);
     return t.id;
@@ -798,13 +781,14 @@ function TimerBar({ timers, stop, addMinute }) {
           <div key=${t.id} className=${"timer" + (done ? " timer-done" : "")}>
             <div className="timer-fill" style=${{ width: pct + "%" }}></div>
             <span className="timer-label">${t.label}</span>
-            <span className="timer-left">${done ? "done!" : mmss(left)}</span>
+            <span className="timer-left">${done ? "Ready" : mmss(left)}</span>
             ${done
               ? html`<button title="Snooze one minute" onClick=${() => addMinute(t.id)}>+1</button>`
               : html`<button title="Add a minute" onClick=${() => addMinute(t.id)}>+1</button>`}
             <button title="Clear this timer" onClick=${() => stop(t.id)}>✕</button>
           </div>`;
       })}
+      <p className="timer-word">${timers.some((t) => t.endsAt > Date.now()) ? "Rings while this page is open and the screen is on." : ""}</p>
     </div>`;
 }
 
@@ -1407,28 +1391,44 @@ function Steps({ instructions, onChange, offerUndo }) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Cook mode                                                          */
-/*  For following a recipe with your hands full: big type, tap a step   */
-/*  to tick it off, nothing editable so you can't wreck the recipe by   */
-/*  leaning on the screen, and the display kept awake.                  */
+/*  Cooking                                                            */
+/*  One step at a time, in letters to be read from a pace away, with    */
+/*  what that step needs under it (needsOf in recipe-parser.js), or the */
+/*  whole of it as one list to tick (All steps): cookAll keeps which.   */
+/*  Nothing here can be written over by a wet thumb, and the display    */
+/*  is kept awake. Where you are and what is ticked are kept in         */
+/*  progress, so walking away loses nothing.                            */
 /* ------------------------------------------------------------------ */
-function CookMode({ meal, onClose, timers, progress, setProgress, onFinished }) {
+function CookMode({ meal, onClose, timers, progress, setProgress, onFinished, k, setK }) {
   const [wake, setWake] = useState("off");
+  const [made, setMade] = useState(false);
+  const [big, setBig] = useState(null);
+  const [all, setAllState] = useState(() => { try { return localStorage.getItem("cookAll") === "1"; } catch { return false; } });
+  const setAll = (v) => { setAllState(v); try { localStorage.setItem("cookAll", v ? "1" : ""); } catch { /* private window */ } };
   const lockRef = useRef(null);
+  const topRef = useRef(null);
   const steps = stepsOf(meal.instructions);
-  const ingredients = meal.ingredients || [];
+  const ingredients = (meal.ingredients || []).filter((x) => x.trim());
+  const pages = recipePages(meal);
+  const needs = useMemo(() => (Parser.needsOf ? Parser.needsOf(steps, ingredients.filter((x) => !isHead(x))) : steps.map(() => [])), [meal.instructions, meal.ingredients]);
 
-  /* Ticks are kept outside this component so walking away mid-recipe — which is
-     most of cooking — doesn't wipe them. */
   const mine = progress[meal.id] || { done: {}, got: {} };
-  const done = mine.done || {};
-  const got = mine.got || {};
+  const done = mine.done || {}, got = mine.got || {};
+  const last = Math.max(0, steps.length - 1);
+  const at = Math.min(last, Math.max(0, mine.step || 0));
   const patch = (part) => setProgress((p) => ({
     ...p, [meal.id]: { ...(p[meal.id] || { done: {}, got: {} }), ...part, at: Date.now() },
   }));
   const toggleStep = (i) => patch({ done: { ...done, [i]: !done[i] } });
   const toggleGot = (i) => patch({ got: { ...got, [i]: !got[i] } });
-  const resetTicks = () => setProgress((p) => ({ ...p, [meal.id]: { done: {}, got: {}, at: Date.now() } }));
+  const begun = at > 0 || Object.values(done).some(Boolean) || Object.values(got).some(Boolean);
+  const startOver = () => patch({ done: {}, got: {}, step: 0 });
+  const go = (to) => {
+    const d = { ...done };
+    for (let i = 0; i < steps.length; i++) d[i] = i < to;
+    patch({ step: to, done: d });
+    if (topRef.current) topRef.current.scrollTo(0, 0);
+  };
 
   /* Keep the screen on. Not every browser has this — when it's missing we say
      so rather than pretending, because a screen that sleeps mid-recipe is
@@ -1457,85 +1457,123 @@ function CookMode({ meal, onClose, timers, progress, setProgress, onFinished }) 
   }, []);
 
   useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e) => {
+      if (made || big) { if (e.key === "Escape") { setMade(false); setBig(null); } return; }
+      if (e.key === "Escape") onClose();
+      if (all || !steps.length || (e.target && /INPUT|TEXTAREA|BUTTON/.test(e.target.tagName) && e.key === " ")) return;
+      if (e.key === "ArrowRight" && at < last) go(at + 1);
+      if (e.key === "ArrowLeft" && at > 0) go(at - 1);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  });
 
-  const doneCount = steps.filter((_, i) => done[i]).length;
-  const cover = coverOf(meal);
-
-  const renderStep = (text) => Parser.splitByDurations(text).map((p, i) =>
+  const amounts = (text) => (k === 1 || !Parser.scaleInText ? text : Parser.scaleInText(text, k));
+  const renderStep = (text, i0) => Parser.splitByDurations(amounts(text)).map((p, i) =>
     p.kind === "text"
       ? html`<span key=${i}>${p.text}</span>`
       : html`
-        <button key=${i} className="time-chip" title=${"Start a " + p.label + " timer"}
-          onClick=${(e) => { e.stopPropagation(); timers.start(p.seconds, p.label); }}>
+        <button key=${i} className="time-chip" title=${"Start a timer of " + p.label}
+          onClick=${(e) => { e.stopPropagation(); timers.start(p.seconds, "Step " + (i0 + 1) + (Parser.stepName ? ": " + Parser.stepName(text) : "")); }}>
           ⏱ ${p.text.trim()}
         </button>`);
 
+  const wish = lastWish(meal);
+  const pictures = pages.length > 0 && html`
+    <div className="page-pics cook-pics">
+      ${pages.map((p) => p.src && html`<button key=${p.id} aria-label="The recipe's photo, large" onClick=${() => setBig(p.id)}><img src=${p.src} alt="The recipe, as you photographed it" /></button>`)}
+    </div>`;
+  const list = ingredients.length > 0 && html`
+    <section className="cook-ing">
+      <h3>Ingredients</h3>
+      <div className="cook-ing-list">
+        ${ingredients.map((ing, i) => (isHead(ing) ? html`<b key=${i} className="cook-ing-head">${ing}</b>` : html`
+          <button key=${i} className=${"cook-ing-item" + (got[i] ? " got" : "")} aria-pressed=${!!got[i]} onClick=${() => toggleGot(i)}>
+            <span className="chk-box">${got[i] ? "✓" : ""}</span><span>${scaled(ing, k)}</span>
+          </button>`))}
+      </div>
+    </section>`;
+  const end = html`
+    <div className="cook-finish">
+      <button className="btn btn-cook" onClick=${() => setMade(true)}>✓ Made it</button>
+      ${begun && html`<button className="btn btn-ghost" onClick=${startOver}>Start over</button>`}
+    </div>`;
+  const awake = wake === "on" ? "The screen stays on while you cook."
+    : wake === "unsupported" ? "This browser can't keep the screen on: set it to sleep later while you cook."
+    : wake === "failed" ? "The screen couldn't be kept on here." : "";
+
   return html`
-    <div className="cook">
+    <div className="cook" ref=${topRef}>
       <header className="cook-top">
         <button className="btn cook-exit" onClick=${onClose}>✕ Close</button>
         <div className="cook-title">
           <b>${meal.name}</b>
-          <span>${meal.device} · ${meal.prepTime} min${doneCount ? " · " + doneCount + " of " + steps.length + " done" : ""}</span>
+          <span>${[meal.device, meal.prepTime + " min", !all && steps.length ? "step " + (at + 1) + " of " + steps.length : "", k !== 1 ? "× " + (k === 0.5 ? "½" : k) : ""].filter(Boolean).join(" · ")}</span>
         </div>
-        ${cover && cover.src && html`<img className="cook-cover" src=${cover.src} alt="" />`}
       </header>
-
-      <div className="cook-progress"><div style=${{ width: steps.length ? (doneCount / steps.length) * 100 + "%" : "0%" }}></div></div>
+      <div className="cook-progress"><div style=${{ width: steps.length ? ((all ? steps.filter((_, i) => done[i]).length : at) / steps.length) * 100 + "%" : "0%" }}></div></div>
 
       <div className="cook-body">
-        ${ingredients.length > 0 && html`
-          <section className="cook-ing">
-            <h3>Ingredients</h3>
-            <div className="cook-ing-list">
-              ${ingredients.map((ing, i) => html`
-                <button key=${i} className=${"cook-ing-item" + (got[i] ? " got" : "")}
-                  aria-pressed=${!!got[i]} onClick=${() => toggleGot(i)}>
-                  <span className="chk-box">${got[i] ? "✓" : ""}</span>${ing}
-                </button>`)}
+        ${wish && (all || at === 0) && html`<p className="wish">Last time: “${wish.say}”</p>`}
+        ${!steps.length ? html`
+          <${Frag}>
+            ${pictures || html`<p className="cook-empty">This meal has no steps yet. Write them on its page and they show up here.</p>`}
+            ${list}${end}
+          <//>`
+        : all ? html`
+          <${Frag}>
+            <button className="btn cook-swap" onClick=${() => setAll(false)}>One step at a time</button>
+            <${Portions} meal=${meal} k=${k} setK=${setK} />
+            ${list}${pictures}
+            <section>
+              <h3>Method</h3>
+              <ol className="cook-steps">
+                ${steps.map((s, i) => html`
+                  <li key=${i}>
+                    <div className=${"cook-step" + (done[i] ? " cook-done" : "")}
+                      role="checkbox" tabIndex=${0} aria-checked=${!!done[i]} aria-label=${"Step " + (i + 1)}
+                      onClick=${() => toggleStep(i)}
+                      onKeyDown=${(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleStep(i); } }}>
+                      <span className="cook-n">${done[i] ? "✓" : i + 1}</span>
+                      <span className="cook-text">${renderStep(s, i)}</span>
+                    </div>
+                  </li>`)}
+              </ol>
+            </section>
+            ${end}
+          <//>`
+        : html`
+          <${Frag}>
+            <div className="one-step" aria-live="polite">
+              <span className="cook-n">${at + 1}</span>
+              <div className="one-text">${renderStep(steps[at], at)}</div>
+              ${needs[at].length > 0 && html`<div className="one-need"><b>You need:</b> ${needs[at].map((x) => scaled(x, k)).join(" · ")}</div>`}
             </div>
-          </section>`}
-
-        <section>
-          <h3>Method</h3>
-          ${steps.length === 0 && html`
-            <p className="cook-empty">This meal has no steps yet. Add some on the meal page and they'll show up here.</p>`}
-          <ol className="cook-steps">
-            ${steps.map((s, i) => html`
-              <li key=${i}>
-                <div className=${"cook-step" + (done[i] ? " cook-done" : "")}
-                  role="checkbox" tabIndex=${0} aria-checked=${!!done[i]}
-                  aria-label=${"Step " + (i + 1)}
-                  onClick=${() => toggleStep(i)}
-                  onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleStep(i); } }}>
-                  <span className="cook-n">${done[i] ? "✓" : i + 1}</span>
-                  <span className="cook-text">${renderStep(s)}</span>
-                </div>
-              </li>`)}
-          </ol>
-        </section>
-
-        ${meal.notes && html`
-          <section className="cook-notes"><h3>Notes</h3><p>${meal.notes}</p></section>`}
-
-        <div className="cook-finish">
-          <button className="btn btn-cook" onClick=${() => onFinished(meal.id)}>✓ I cooked this</button>
-          <span className="hint">records today's date and clears the ticks</span>
-          ${(doneCount > 0 || Object.values(got).some(Boolean)) && html`
-            <button className="btn btn-ghost" onClick=${resetTicks}>Clear ticks only</button>`}
-        </div>
-
-        <p className="cook-foot">
-          Tap a step to tick it off. Tap a time to start a timer.
-          ${wake === "on" ? " The screen is being kept awake." : ""}
-          ${wake === "unsupported" ? " This browser can't keep the screen awake — you may want to lengthen its sleep timeout." : ""}
-          ${wake === "failed" ? " Couldn't keep the screen awake on this device." : ""}
-        </p>
+            ${at < last ? html`<p className="one-next">Next: ${amounts(steps[at + 1])}</p>` : end}
+            <div className="one-nav">
+              <button className="btn" disabled=${at === 0} onClick=${() => go(at - 1)}>‹ Back</button>
+              <button className="btn" onClick=${() => setAll(true)}>All steps</button>
+              <button className="btn btn-primary" disabled=${at === last} onClick=${() => go(at + 1)}>Next ›</button>
+            </div>
+            ${pictures}
+          <//>`}
+        ${(meal.notes || "").trim() && html`<section className="cook-notes"><h3>Notes</h3><p>${meal.notes}</p></section>`}
+        <p className="cook-foot">${awake}</p>
       </div>
+
+      ${made && html`<${MadeSheet} meal=${meal} onClose=${() => setMade(false)} onKeep=${(when, say, mark) => { setMade(false); onFinished(meal.id, when, say, mark); }} />`}
+      ${big && html`<${PageLarge} photo=${pages.find((p) => p.id === big)} onClose=${() => setBig(null)} />`}
+    </div>`;
+}
+
+/* A photographed page as large as the screen, wider at a press, to be moved about with a finger. */
+function PageLarge({ photo, onClose }) {
+  const [wide, setWide] = useState(false);
+  if (!photo) return null;
+  return html`
+    <div className="page-large" role="dialog" aria-modal="true" aria-label="The recipe's photo">
+      <img src=${photo.src} alt="The recipe, as you photographed it" className=${wide ? "wide" : ""} onClick=${() => setWide(!wide)} />
+      <div className="page-large-acts"><button className="btn" onClick=${() => setWide(!wide)}>${wide ? "Whole page" : "Larger"}</button><button className="btn" onClick=${onClose}>✕ Close</button></div>
     </div>`;
 }
 
@@ -2309,138 +2347,107 @@ function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry,
 /* ------------------------------------------------------------------ */
 /*  Temps & times                                                      */
 /* ------------------------------------------------------------------ */
-const cell = (v) => (v ? (v[0] ? v[0] + " °C · " + v[1] : v[1]) : "—");
-
-function TempsTab({ meals, onInsert, customTemps, setCustomTemps }) {
+const cell = (v) => (v ? (v[0] ? v[0] + " °C · " + v[1] : v[1]) : "–");
+const HEATS = [["oven", "Oven"], ["air", "Air fryer"], ["pan", "Pan"]];
+/* ------------------------------------------------------------------ */
+/*  Temps & times                                                      */
+/*  A search that stays in sight, the kinds of food as chips, and on a */
+/*  phone one way of cooking at a time (cookHeat), so nothing slides   */
+/*  sideways. A press on a row offers to put it on a meal, where it    */
+/*  joins one table of the scrapbook.                                   */
+/* ------------------------------------------------------------------ */
+function TempsTab({ meals, narrow, onInsert, customTemps, setCustomTemps, offerUndo }) {
   const [q, setQ] = useState("");
-  const [target, setTarget] = useState("");
-  const [draft, setDraft] = useState({ food: "", oven: "", air: "", pan: "" });
-
+  const [only, setOnly] = useState("");
+  const [heat, setHeatState] = useState(() => { try { return localStorage.getItem("cookHeat") || "oven"; } catch { return "oven"; } });
+  const setHeat = (v) => { setHeatState(v); try { localStorage.setItem("cookHeat", v); } catch { /* private window */ } };
+  const [open, setOpen] = useState("");                 // the food of the row pressed
+  const [draft, setDraft] = useState(null);             // a row of your own being written
   const needle = q.trim().toLowerCase();
-  const groups = COOK_TEMPS
-    .map((g) => ({ ...g, rows: g.rows.filter((r) => !needle || r.food.toLowerCase().includes(needle)) }))
-    .filter((g) => g.rows.length);
+  const fits = (food) => !needle || food.toLowerCase().includes(needle);
+  const own = customTemps.map((r) => ({ id: r.id, food: r.food || "", oven: r.oven ? [null, r.oven] : null, air: r.air ? [null, r.air] : null, pan: r.pan ? [null, r.pan] : null, raw: r }));
+  const groups = [{ group: "Your own", rows: own }, ...COOK_TEMPS]
+    .filter((g) => !only || g.group === only)
+    .map((g) => ({ ...g, rows: g.rows.filter((r) => fits(r.food)) })).filter((g) => g.rows.length);
+  const safe = DONENESS.filter((d) => fits(d.food) && (!only || only === SAFE));
+  const byName = [...meals].sort((a, b) => a.name.localeCompare(b.name));
+  const cols = narrow ? HEATS.filter(([h]) => h === heat) : HEATS;
 
-  const insertRows = (title, rows) => {
-    if (!target) return;
-    onInsert(target, {
-      title,
-      headers: ["Food", "Oven", "Air fryer", "Pan / hob"],
-      rows: rows.map((r) => [r.food, cell(r.oven), cell(r.air), cell(r.pan)]),
-    });
-  };
-
-  const addCustom = () => {
-    if (!draft.food.trim()) return;
-    setCustomTemps([...customTemps, { ...draft, id: uid() }]);
-    setDraft({ food: "", oven: "", air: "", pan: "" });
-  };
+  const put = (r) => html`
+    <tr className="tt-put"><td colSpan=${cols.length + 1}>
+      <span className="put-line">
+        ${r.raw && html`<button className="btn" onClick=${() => setDraft({ ...r.raw })}>✎ Edit</button>
+          <button className="btn" onClick=${() => { const kept = r.raw; setOpen(""); setCustomTemps(customTemps.filter((x) => x.id !== kept.id)); offerUndo("“" + kept.food + "” taken off.", () => setCustomTemps((now) => [...now, kept])); }}>Take it off</button>`}
+        ${meals.length > 0 && html`<select value="" aria-label="Put this row on a meal" onChange=${(e) => { if (!e.target.value) return; onInsert(e.target.value, { title: "Times & temps", headers: ["Food", "Oven", "Air fryer", "Pan"], rows: [[r.food, cell(r.oven), cell(r.air), cell(r.pan)]] }); setOpen(""); }}>
+          <option value="">Put this row on a meal…</option>
+          ${byName.map((m) => html`<option key=${m.id} value=${m.id}>${m.name}</option>`)}
+        </select>`}
+      </span></td></tr>`;
 
   return html`
     <div>
       <h3 className="sec-h">Temps & times</h3>
-      <p className="sub">
-        Everything in °C, for a preheated oven or air fryer. Times suit an average-sized piece of
-        whatever it is — treat them as a solid starting point and write your own version underneath
-        once you know better. Fan ovens: knock about 20 °C off.
-      </p>
-
-      <div className="temp-controls">
-        <input className="temp-search" value=${q} placeholder="search foods…" onChange=${(e) => setQ(e.target.value)} />
-        <label className="sortsel">Insert into
-          <select value=${target} onChange=${(e) => setTarget(e.target.value)}>
-            <option value="">Pick a meal</option>
-            ${meals.map((m) => html`<option key=${m.id} value=${m.id}>${m.name}</option>`)}
-          </select>
-        </label>
-        ${!meals.length && html`<span className="hint">create a meal first to insert tables into it</span>`}
+      <div className="temp-top">
+        <input className="find" type="search" value=${q} placeholder="Find a food…" aria-label="Find a food" onChange=${(e) => setQ(e.target.value)} />
+        ${narrow && html`
+          <div className="mode-seg" role="group" aria-label="How it is cooked">
+            ${HEATS.map(([h, l]) => html`<button key=${h} className=${heat === h ? "seg-on" : ""} aria-pressed=${heat === h} onClick=${() => setHeat(h)}>${l}</button>`)}
+          </div>`}
       </div>
+      <div className="fgroup temp-kinds scrollx">
+        <${Chip} active=${!only} onClick=${() => setOnly("")}>All<//>
+        ${COOK_TEMPS.map((g) => html`<${Chip} key=${g.group} active=${only === g.group} onClick=${() => setOnly(only === g.group ? "" : g.group)}>${g.group}<//>`)}
+        <${Chip} active=${only === SAFE} onClick=${() => setOnly(only === SAFE ? "" : SAFE)}>${SAFE}<//>
+      </div>
+      <p className="sub">For a hot oven or air fryer and a piece of middling size. With a fan, about 20 °C less. Press a row to put it on a meal.</p>
 
       ${groups.map((g) => html`
         <div key=${g.group} className="panel temp-panel">
-          <div className="temp-head">
-            <h4>${g.group}</h4>
-            <button className="btn btn-ghost" disabled=${!target}
-              onClick=${() => insertRows(g.group + " — times & temps", g.rows)}>Insert this table</button>
-          </div>
-          <div className="table-scroll">
-            <table className="temp-table">
-              <thead><tr><th>Food</th><th>Oven</th><th>Air fryer</th><th>Pan / hob</th><th></th></tr></thead>
-              <tbody>
-                ${g.rows.map((r) => html`
-                  <tr key=${r.food}>
-                    <td className="tt-food">${r.food}</td>
-                    <td>${cell(r.oven)}</td>
-                    <td>${cell(r.air)}</td>
-                    <td>${cell(r.pan)}</td>
-                    <td className="tt-ins">
-                      <button title="Insert just this row" disabled=${!target}
-                        onClick=${() => insertRows(r.food, [r])}>Insert</button>
-                    </td>
-                  </tr>`)}
-              </tbody>
-            </table>
-          </div>
+          <table className="temp-table temp-even">
+            <thead><tr><th>${g.group}</th>${cols.map(([h, l]) => html`<th key=${h}>${l}</th>`)}</tr></thead>
+            <tbody>
+              ${g.rows.map((r) => { const key = r.id || r.food; return html`
+                <${Frag} key=${key}>
+                  <tr className=${"tt-row" + (open === key ? " tt-open" : "")} onClick=${() => setOpen(open === key ? "" : key)}>
+                    <td className="tt-food"><button aria-expanded=${open === key}>${r.food}</button></td>
+                    ${cols.map(([h]) => html`<td key=${h}>${cell(r[h])}</td>`)}
+                  </tr>
+                  ${open === key && put(r)}
+                <//>`; })}
+            </tbody>
+          </table>
         </div>`)}
-      ${!groups.length && html`<p className="sub">Nothing matches “${q}”.</p>`}
 
-      <h3 className="sec-h">Your own</h3>
-      <div className="panel temp-panel">
-        <div className="table-scroll">
-          <table className="temp-table">
-            <thead><tr><th>Food</th><th>Oven</th><th>Air fryer</th><th>Pan / hob</th><th></th></tr></thead>
+      ${safe.length > 0 && html`
+        <div className="panel temp-panel">
+          <table className="temp-table temp-even">
+            <thead><tr><th>${SAFE}</th><th>In the middle</th>${!narrow && html`<th></th>`}</tr></thead>
             <tbody>
-              ${customTemps.map((r, i) => html`
-                <tr key=${r.id}>
-                  ${["food", "oven", "air", "pan"].map((k) => html`
-                    <td key=${k}>
-                      <input value=${r[k] || ""}
-                        onChange=${(e) => setCustomTemps(customTemps.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} />
-                    </td>`)}
-                  <td className="tt-ins">
-                    <button onClick=${() => setCustomTemps(customTemps.filter((_, j) => j !== i))}>Remove</button>
-                  </td>
-                </tr>`)}
-              <tr>
-                ${["food", "oven", "air", "pan"].map((k) => html`
-                  <td key=${k}>
-                    <input value=${draft[k]} placeholder=${k === "food" ? "food…" : "200 °C · 20 min"}
-                      onChange=${(e) => setDraft({ ...draft, [k]: e.target.value })}
-                      onKeyDown=${(e) => { if (e.key === "Enter") addCustom(); }} />
-                  </td>`)}
-                <td className="tt-ins"><button onClick=${addCustom}>Add</button></td>
-              </tr>
+              ${safe.map((d) => html`<tr key=${d.food}><td className="tt-food">${d.food}${narrow && html`<small>${capFirst(d.note)}</small>`}</td><td><b>${d.temp}</b></td>${!narrow && html`<td className="tt-note">${capFirst(d.note)}</td>`}</tr>`)}
             </tbody>
           </table>
-        </div>
-        ${customTemps.length > 0 && target && html`
-          <button className="btn btn-ghost"
-            onClick=${() => insertRows("My times & temps", customTemps.map((r) => ({
-              food: r.food, oven: [null, r.oven], air: [null, r.air], pan: [null, r.pan],
-            })))}>Insert my table</button>`}
-      </div>
+        </div>`}
+      ${!groups.length && !safe.length && html`<p className="sub">Nothing is called “${q}”.</p>`}
 
-      <h3 className="sec-h">Cooked all the way through</h3>
-      <p className="sub">Internal temperature at the thickest part. The poultry, pork and mince rows are the ones that matter for safety.</p>
-      <div className="panel temp-panel">
-        <div className="table-scroll">
-          <table className="temp-table">
-            <thead><tr><th>Food</th><th>Internal</th><th></th></tr></thead>
-            <tbody>
-              ${DONENESS.map((d) => html`
-                <tr key=${d.food}><td className="tt-food">${d.food}</td><td><b>${d.temp}</b></td><td className="tt-note">${d.note}</td></tr>`)}
-            </tbody>
-          </table>
-        </div>
-        <button className="btn btn-ghost" disabled=${!target}
-          onClick=${() => onInsert(target, {
-            title: "Cooked-through temperatures",
-            headers: ["Food", "Internal", "Note"],
-            rows: DONENESS.map((d) => [d.food, d.temp, d.note]),
-          })}>Insert this table</button>
-      </div>
+      ${draft ? html`
+        <div className="panel temp-own">
+          <h3>${draft.id ? "Your own row" : "A row of your own"}</h3>
+          <div className="rp-grid">
+            ${[["food", "Food", "Sweet potatoes"], ["oven", "Oven", "200 °C · 35 min"], ["air", "Air fryer", "190 °C · 20 min"], ["pan", "Pan", "10 min"]].map(([f, l, hint]) => html`
+              <label key=${f}>${l}<input value=${draft[f] || ""} placeholder=${hint} autoFocus=${f === "food"} onChange=${(e) => setDraft({ ...draft, [f]: e.target.value })} /></label>`)}
+          </div>
+          <div className="modal-btns" style=${{ marginTop: 0 }}>
+            <button className="btn btn-primary" disabled=${!(draft.food || "").trim()} onClick=${() => {
+              const row = { food: draft.food.trim(), oven: (draft.oven || "").trim(), air: (draft.air || "").trim(), pan: (draft.pan || "").trim(), id: draft.id || uid() };
+              setCustomTemps(draft.id ? customTemps.map((x) => (x.id === draft.id ? row : x)) : [...customTemps, row]); setDraft(null); setOpen("");
+            }}>Keep it</button>
+            <button className="btn" onClick=${() => setDraft(null)}>Cancel</button>
+          </div>
+        </div>`
+      : html`<button className="btn" onClick=${() => setDraft({})}>＋ A row of your own</button>`}
     </div>`;
 }
+const SAFE = "Cooked through";
 
 /* ------------------------------------------------------------------ */
 /*  What can I cook?                                                   */
@@ -3754,22 +3761,18 @@ function CookingOrganizer() {
                : "Deleted “" + meal.name + "”.");
   };
 
-  /* Drop a table onto a meal's page, below whatever is already there. */
+  /* A table for a meal's scrapbook. */
   const insertTable = (mealId, table) => {
     const target = mealsRef.current.find((m) => m.id === mealId);
     if (!target) return;
-    const lowest = target.items.reduce((y, it) => Math.max(y, it.y + it.h), 320);
-    updateMeal(mealId)((m) => ({
-      ...m,
-      boardH: Math.max(m.boardH, 640),
-      items: [...m.items, {
-        id: uid(), kind: "table", x: 24, y: lowest + 16,
-        w: Math.min(560, 120 + table.headers.length * 120),
-        h: Math.min(420, 90 + table.rows.length * 34),
-        parent: null, title: table.title, headers: table.headers, rows: table.rows,
-      }],
-    }));
-    flash("Added “" + table.title + "” to " + target.name + ".");
+    updateMeal(mealId)((m) => {
+      const had = m.items.find((x) => x.kind === "table" && x.title === table.title && (x.headers || []).join() === table.headers.join());
+      return { ...m, items: had
+        ? m.items.map((x) => (x === had ? { ...x, h: Math.min(420, (x.h || 90) + 34), rows: [...x.rows, ...table.rows] } : x))
+        : [...m.items, { id: uid(), kind: "table", ...boardSpot(m), w: Math.min(560, 120 + table.headers.length * 120), h: Math.min(420, 90 + table.rows.length * 34),
+          parent: null, title: table.title, headers: table.headers, rows: table.rows }] };
+    });
+    flash("It's in the scrapbook of " + target.name + ".");
   };
 
   /* The temperature goes in Notes rather than becoming step 1 — it's a fact
@@ -3898,7 +3901,11 @@ function CookingOrganizer() {
       const s = backState.current;
       if (document.querySelector(".lightbox")) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return true; }
       if (s.confirmDelete) { setConfirmDelete(null); return true; }
-      if (s.cookId) { setCookId(null); return true; }
+      if (s.cookId) {
+        const over = document.querySelector(".cook .modal-head .mini-x, .cook .page-large-acts .btn:last-child");
+        if (over) over.click(); else setCookId(null);
+        return true;
+      }
       if (s.pasteOpen) { setPasteOpen(null); return true; }
       const shut = document.querySelector(".modal-head .mini-x");      // a sheet of the meal's own
       if (shut) { shut.click(); return true; }
@@ -4150,7 +4157,7 @@ function CookingOrganizer() {
           : tab === "pantry" ? html`
             <${Pantry} pantry=${pantry} setPantry=${setPantry} haveCount=${haveCount} />`
           : tab === "temps" ? html`
-            <${TempsTab} meals=${meals} onInsert=${insertTable} customTemps=${customTemps} setCustomTemps=${setCustomTemps} />`
+            <${TempsTab} meals=${meals} narrow=${narrow} offerUndo=${offerUndo} onInsert=${insertTable} customTemps=${customTemps} setCustomTemps=${setCustomTemps} />`
           : tab === "more" ? html`
             <${MoreTab} meals=${meals} usage=${usage} cloud=${cloud} haveCount=${haveCount} onGo=${setTab}
               look=${{ ...backgroundPanel, theme, setTheme: changeTheme }} older=${backupsPanel}
@@ -4205,6 +4212,7 @@ function CookingOrganizer() {
 
       ${cooking && html`
         <${CookMode} meal=${cooking} timers=${timers} onClose=${() => setCookId(null)}
+          k=${portions[cooking.id] || 1} setK=${(v) => setPortions((p) => ({ ...p, [cooking.id]: v }))}
           progress=${cookProgress} setProgress=${setCookProgress} onFinished=${finishedCooking} />`}
 
       ${undo

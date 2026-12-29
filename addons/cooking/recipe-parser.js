@@ -559,9 +559,57 @@
     return { ...r, ingredients: (r.ingredients || []).map(inMetric), steps: (r.steps || []).map(stepInC) };
   }
 
+  /* ---------- what a step needs ----------
+     needsOf(steps, ingredients): for each step the ingredients it names, each with its amount. An ingredient is known by
+     its name (looseKey) or by a word of it that no other ingredient has: "the chicken" is the chicken thighs, "potatoes"
+     the baby potatoes, but "oil" says nothing where there are two oils. A word of the kitchen is no name. It is said once, at the
+     first step that names it. */
+  const NO_NAME = new Set("large small medium big fresh dried ground chopped sliced powder sauce paste leaves leaf mix water taste baby whole half halves piece pieces extra more warm hot cold cooked raw good free range breast breasts thigh thighs fillet fillets white black red green yellow brown dark light sweet sour plain strong fine finely juice zest stock cube cubes tin tins and with for the of".split(" "));
+  const stemOf = (w) => (/ies$/.test(w) && w.length > 4 ? w.slice(0, -3) + "y" : /(?:oes|ches|shes|xes)$/.test(w) ? w.slice(0, -2) : /[^s]s$/.test(w) && w.length > 3 ? w.slice(0, -1) : w);
+  const wordsOf = (s) => (String(s || "").toLowerCase().match(/[a-zà-ÿ]+/g) || []).map(stemOf);
+  function needsOf(steps, ingredients) {
+    const things = ingredients.flatMap((line) => {
+      /* "salt and pepper" is two things on one line */
+      const key = looseKey(line) || ingredientKey(line), names = key.split(/\s+(?:and|&|or)\s+/).filter(Boolean);
+      return names.length ? [{ line, names: names.map((n) => wordsOf(n)).filter((n) => n.length) }] : [];
+    });
+    const count = new Map();
+    things.forEach((t) => new Set(t.names.flat()).forEach((w) => count.set(w, (count.get(w) || 0) + 1)));
+    const seen = new Set();
+    return steps.map((s) => {
+      const text = " " + wordsOf(s).join(" ") + " ", out = [];
+      for (const t of things) {
+        if (seen.has(t)) continue;
+        const whole = t.names.some((n) => text.includes(" " + n.join(" ") + " "));
+        const pair = t.names.some((n) => n.some((w, i) => i && text.includes(" " + n[i - 1] + " " + w + " ")));   // "packed brown sugar" is brown sugar
+        const part = whole || pair || t.names.some((n) => n.some((w) => w.length > 2 && !NO_NAME.has(w) && count.get(w) === 1 && text.includes(" " + w + " ")));
+        if (part) { seen.add(t); out.push(t.line); }
+      }
+      return out;
+    });
+  }
+  /* what a timer is for, out of its step: "Roast the potatoes" and not "20 min" */
+  function stepName(step) {
+    const s = String(step || "").replace(/\([^)]*\)/g, " ");
+    let part = s.split(/(?<=[.!?;])\s+/).find((x) => findDurations(x).length) || s;
+    const hit = findDurations(part)[0];
+    let words = hit ? part.slice(0, hit.start) : part;
+    words = words.replace(/\b(?:for|about|another|a further|around|approximately|roughly|at least|up to|in|until|then|and|over|on|at)\s*$/i, "").replace(/\b(?:for|about|another|around|at least)\s*$/i, "").replace(/[\s,–-]+$/, "").trim();
+    if (words.split(/\s+/).filter(Boolean).length < 1) words = part.replace(/^\W+/, "");
+    const w = words.split(/\s+/);
+    const say = (w.length > 7 ? w.slice(0, 7).join(" ") + "…" : words) || "Timer";
+    return say.charAt(0).toUpperCase() + say.slice(1);
+  }
+  /* the amounts inside a step's own words, for a recipe read twice over: only a number with a measure to it */
+  function scaleInText(text, k) {
+    return String(text || "").replace(new RegExp("(\\d+\\s*[¼½¾⅓⅔⅛]|[¼½¾⅓⅔⅛]|\\d+(?:[.,]\\d+)?)(\\s*)(g|kg|ml|cl|l|litres?|cups?|tsp|teaspoons?|tbsp|tablespoons?|cloves?|tins?|cans?|slices?)\\b(?!\\s*(?:°|tin\\b|dish\\b|pan\\b))", "gi"),
+      (all, n, gap, u) => scaleIngredient(n + " " + u, k).replace(" ", gap || "") );
+  }
+
   window.RecipeParser = {
     parseRecipe, ingredientKey, looseKey, findDurations, splitByDurations,
     parseQuantity, formatQty, scaleIngredient,
     fromPage, toMetric, inMetric, stepInC, isAmerican,
+    needsOf, stepName, scaleInText,
   };
 })();
