@@ -1,5 +1,5 @@
 /* ============================================================
-   The Cookbook Board — recipe parser
+   Cooking — recipe parser
    ------------------------------------------------------------
    Turns a block of text copied off a recipe site into the fields
    this app uses. No AI and no network: it is pattern matching,
@@ -16,7 +16,7 @@
    ============================================================ */
 (function () {
 
-  const UNITS = "g|kg|ml|l|litre|litres|oz|lb|lbs|cup|cups|tsp|teaspoon|teaspoons|tbsp|tablespoon|tablespoons|clove|cloves|pinch|handful|slice|slices|tin|tins|can|cans|packet|packets|pack|bunch|sprig|sprigs|stick|sticks|piece|pieces|dash|knob|splash|rasher|rashers|fillet|fillets|stalk|stalks|head|heads|jar|jars|bottle|bottles|carton|cartons|bag|bags|g|cm";
+  const UNITS = "g|kg|ml|l|litre|litres|oz|lb|lbs|cup|cups|tsp|teaspoon|teaspoons|tbsp|tablespoon|tablespoons|clove|cloves|pinch|handful|slice|slices|tin|tins|can|cans|packet|packets|pack|bunch|sprig|sprigs|stick|sticks|piece|pieces|dash|knob|splash|rasher|rashers|fillet|fillets|stalk|stalks|head|heads|jar|jars|bottle|bottles|carton|cartons|bag|bags|bulb|bulbs|g|cm";
   const FRACTIONS = "¼|½|¾|⅓|⅔|⅛|⅜|⅝|⅞";
 
   const ING_HEAD = /^(ingredients?|you(?:'ll)? will need|you'll need|shopping list|for the\b.*)[:\s]*$/i;

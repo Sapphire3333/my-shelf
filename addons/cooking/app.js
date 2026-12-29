@@ -1,5 +1,5 @@
 /* ============================================================
-   The Cookbook Board
+   Cooking
    ------------------------------------------------------------
    Storage lives in IndexedDB (database "cookbook"):
 
@@ -61,21 +61,37 @@ const SWATCHES = [
 ];
 const FRAMES = {
   none: { label: "No frame" },
-  sakura: { label: "Sakura blossoms", emoji: ["🌸", "💮", "🌷"], edge: "#F0BFCE" },
+  sakura: { label: "Sakura", emoji: ["🌸", "💮", "🌷"], edge: "#F0BFCE" },
   leaves: { label: "Fresh leaves", emoji: ["🍃", "🌿", "☘️"], edge: "#B8D3A8" },
   autumn: { label: "Autumn leaves", emoji: ["🍁", "🍂", "🌰"], edge: "#E0B183" },
   citrus: { label: "Citrus grove", emoji: ["🍋", "🍊", "🍃"], edge: "#EEDA96" },
   berries: { label: "Berries", emoji: ["🍓", "🫐", "🍒"], edge: "#E3AEBE" },
   herbs: { label: "Herb garden", emoji: ["🌱", "🪴", "🌾"], edge: "#C6CCA4" },
 };
-const FRAME_SPOTS = [
-  { top: 4, left: 3, s: 22, r: -15 }, { top: 2, left: 22, s: 15, r: 20 }, { top: 5, left: 44, s: 18, r: -8 },
-  { top: 2, left: 66, s: 14, r: 12 }, { top: 4, left: 88, s: 21, r: -22 }, { top: 30, left: 1, s: 15, r: 30 },
-  { top: 58, left: 2, s: 18, r: -12 }, { top: 82, left: 1, s: 14, r: 18 }, { top: 32, right: 1, s: 16, r: -25 },
-  { top: 60, right: 2, s: 19, r: 10 }, { top: 84, right: 1, s: 14, r: -18 }, { bottom: 3, left: 6, s: 20, r: 14 },
-  { bottom: 1, left: 30, s: 15, r: -20 }, { bottom: 4, left: 52, s: 18, r: 8 }, { bottom: 2, left: 74, s: 14, r: -10 },
-  { bottom: 3, left: 93, s: 21, r: 24 },
-];
+/* The leaves of one garland, eight along the top of the page and eight at its foot: how large each is and how it hangs. */
+const GARLAND = [[[22, -15], [15, 20], [18, -8], [14, 12], [21, -22], [15, 30], [18, -12], [16, 18]],
+  [[20, 14], [15, -20], [19, 10], [14, -18], [18, 8], [16, -25], [14, -10], [21, 24]]];
+
+/* The tabs, and the pages reached from one of them. */
+const MAIN = ["meals", "week", "shop", "more"];
+const TAB_NAMES = { meals: "Meals", week: "Week", shop: "Shopping", more: "More",
+  cookable: "What can I cook?", pantry: "My pantry", temps: "Temps & times" };
+const IN_SHELF = !!window.__inShelf;
+
+/* A meal with no photo has a small picture for what it is: by a word of its name, or else by its kind. */
+const KIND_PICS = [[/curry|dal\b|korma|masala/, "🍛"], [/omelett|\begg|frittata|shakshuka/, "🍳"], [/soup|broth|ramen|noodle|pho\b/, "🍜"],
+  [/salad|slaw/, "🥗"], [/pizza/, "🍕"], [/pasta|spaghetti|lasagn|carbonara|macaroni|bolognese|penne|tagliatelle/, "🍝"],
+  [/burger/, "🍔"], [/taco|fajita/, "🌮"], [/wrap|burrito|kebab|pitta|gyros/, "🌯"], [/sandwich|toast/, "🥪"], [/pancake|crepe|crêpe/, "🥞"],
+  [/waffle/, "🧇"], [/brownie|chocolate/, "🍫"], [/cookie|biscuit/, "🍪"], [/cake|muffin/, "🍰"], [/\bpie\b|tart|quiche|crumble/, "🥧"],
+  [/bread|loaf|focaccia/, "🍞"], [/ice cream|sorbet/, "🍨"], [/chicken|turkey|wings/, "🍗"], [/lamb|beef|steak|pork|ribs|roast|meatball/, "🍖"],
+  [/fish|salmon|tuna|cod\b|trout|mackerel/, "🐟"], [/prawn|shrimp/, "🍤"], [/sushi/, "🍣"], [/risotto|rice|paella/, "🍚"], [/potato|chips|fries/, "🥔"],
+  [/oats|porridge|granola|yogh?urt/, "🥣"], [/smoothie|juice|shake/, "🥤"], [/stew|casserole|chilli|tagine|goulash/, "🍲"]];
+const TYPE_PICS = { Breakfast: "🥣", Lunch: "🥪", Dinner: "🍽", Snack: "🍎", Dessert: "🍨" };
+function kindPic(meal) {
+  const n = String(meal.name || "").toLowerCase();
+  const hit = KIND_PICS.find(([re]) => re.test(n));
+  return hit ? hit[1] : TYPE_PICS[meal.mealType] || "🍽";
+}
 
 /* Things almost everyone has. Missing one of these shouldn't stop a recipe
    being suggested, so they score much lower than real ingredients. */
@@ -585,8 +601,9 @@ function smallFlat(s, was) {
   for (const r of s.customTemps || []) if (r && r.id) v["temp:" + r.id] = r;
   for (const k of Object.keys(s.cookProgress || {})) v["cook:" + k] = s.cookProgress[k];
   if (s.theme && s.theme !== "none") v["look:frame"] = s.theme;
-  if (s.background && !s.background.custom && s.background.id && s.background.id !== "paper") v["look:back"] = s.background.id;
-  else if (s.background && s.background.custom && was && was["look:back"]) v["look:back"] = was["look:back"];   // a picture of your own says nothing of the others
+  /* once "look:back": the paper is My Shelf's since then, and what was chosen before is let go on every device */
+  if (s.background && !s.background.custom && s.background.id && s.background.id !== "paper") v["look:wash"] = s.background.id;
+  else if (s.background && s.background.custom && was && was["look:wash"]) v["look:wash"] = was["look:wash"];   // a picture of your own says nothing of the others
   return v;
 }
 function smallBuild(small) {
@@ -604,7 +621,7 @@ function smallBuild(small) {
     else if (kind === "temp") o.customTemps.push(v);
     else if (kind === "cook") o.cookProgress[k] = v;
     else if (key === "look:frame") o.theme = v;
-    else if (key === "look:back") o.back = v;
+    else if (key === "look:wash") o.back = v;
   }
   return o;
 }
@@ -811,63 +828,31 @@ const inside = (cx, cy, it) => cx >= it.x && cx <= it.x + it.w && cy >= it.y && 
 /* ------------------------------------------------------------------ */
 /*  Small UI bits                                                      */
 /* ------------------------------------------------------------------ */
-/* The scattered emoji are kept clear of the header by starting their layer
-   underneath it — see the note on .frame-spots in index.html for why. The height
-   is measured rather than assumed because the header wraps to two rows on a
-   narrow screen, and a guess would be wrong on exactly the screens where the
-   overlap is worst. */
-function useHeaderHeight(barKey) {
+function useNarrow() {
+  const q = "(max-width:640px)";
+  const [is, setIs] = useState(() => window.matchMedia(q).matches);
   useEffect(() => {
-    const bar = document.querySelector(".top");
-    if (!bar) return;
-    const apply = () => document.documentElement.style.setProperty("--frame-top", bar.offsetHeight + "px");
-    apply();
-
-    /* Two ways in, deliberately, because they cover different things and one of
-       them can go quiet. The window resizing is what makes the header wrap from
-       one row to three on a phone, and that event arrives whatever the page is
-       doing. A ResizeObserver catches the rest — opening a meal adds a tab to
-       the nav, which can wrap the header without the window changing at all —
-       but it only delivers while the page is actually drawing frames, so it is
-       the extra, never the only one. Left alone as the sole trigger it silently
-       did nothing and the emoji went straight back over the header. */
-    window.addEventListener("resize", apply);
-    window.addEventListener("orientationchange", apply);
-    const vv = window.visualViewport;
-    if (vv) vv.addEventListener("resize", apply);   // the phone keyboard opening counts too
-    let ro = null;
-    if (window.ResizeObserver) { ro = new ResizeObserver(apply); ro.observe(bar); }
-    return () => {
-      window.removeEventListener("resize", apply);
-      window.removeEventListener("orientationchange", apply);
-      if (vv) vv.removeEventListener("resize", apply);
-      if (ro) ro.disconnect();
-    };
-    /* barKey is whatever changes the header's own contents — the tab you're on
-       and the name of the meal that adds a tab of its own. Re-measuring on that
-       rather than on every render keeps a long name wrapping the header from
-       being missed, without reading the layout during a drawing stroke. */
-  }, [barKey]);
+    const mq = window.matchMedia(q), on = () => setIs(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return is;
 }
 
-function Frame({ theme, barKey }) {
+function Frame({ theme }) {
   const f = FRAMES[theme];
-  useHeaderHeight(barKey);
+  if (!f || !f.emoji) return null;
+  return html`<div className="frame" style=${{ "--edge": f.edge }}></div>`;
+}
+function Garland({ theme, foot }) {
+  const f = FRAMES[theme];
   if (!f || !f.emoji) return null;
   return html`
-    <${Frag}>
-      <div className="frame" style=${{ boxShadow: `inset 0 0 0 6px ${f.edge}, inset 0 0 0 8px #FFFFFF` }}></div>
-      <div className="frame-spots">
-        ${FRAME_SPOTS.map((p, i) => html`
-          <span key=${i} className="frame-emoji" style=${{
-            top: p.top !== undefined ? p.top + "%" : "auto",
-            bottom: p.bottom !== undefined ? p.bottom + "%" : "auto",
-            left: p.left !== undefined ? p.left + "%" : "auto",
-            right: p.right !== undefined ? p.right + "%" : "auto",
-            fontSize: p.s, transform: `rotate(${p.r}deg)`,
-          }}>${f.emoji[i % f.emoji.length]}</span>`)}
-      </div>
-    <//>`;
+    <div className=${"garland" + (foot ? " garland-foot" : "")} aria-hidden="true">
+      ${GARLAND[foot ? 1 : 0].map(([s, r], i) => html`
+        <span key=${i} style=${{ fontSize: s, transform: `rotate(${r}deg)` }}>${f.emoji[(i + (foot ? 1 : 0)) % f.emoji.length]}</span>`)}
+    </div>`;
 }
 
 function Chip({ active, onClick, children, tone }) {
@@ -880,7 +865,7 @@ function Chip({ active, onClick, children, tone }) {
 
 function Star({ on, onClick, size = 18 }) {
   return html`
-    <button className="starbtn" onClick=${onClick} title=${on ? "Unfavorite" : "Favorite"}
+    <button className="starbtn" onClick=${onClick} title=${on ? "Take the star away" : "A favourite"} aria-label=${on ? "Take the star away" : "A favourite"}
       style=${{ fontSize: size, color: on ? "var(--paprika)" : "var(--line-dark)" }}>
       ${on ? "★" : "☆"}
     </button>`;
@@ -913,13 +898,14 @@ const lastCooked = (meal) => {
 };
 function cookedSummary(meal) {
   const log = meal.cookLog || [];
-  if (!log.length) return "";
-  const last = new Date(log[log.length - 1]);
-  const days = Math.floor((Date.now() - last.getTime()) / 86400000);
-  const when = days === 0 ? "today" : days === 1 ? "yesterday"
+  if (!log.length) return "Not cooked yet";
+  const last = new Date(log[log.length - 1]), now = new Date();
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(last)) / 86400000);
+  const when = days <= 0 ? "today" : days === 1 ? "yesterday"
     : days < 30 ? days + " days ago"
-    : last.toLocaleDateString(undefined, { month: "long", year: "numeric" });
-  return "Cooked " + log.length + (log.length === 1 ? " time" : " times") + " · last " + when;
+    : last.toLocaleDateString(undefined, last.getFullYear() === now.getFullYear() ? { month: "long" } : { month: "long", year: "numeric" });
+  return "Cooked " + (log.length === 1 ? "once" : log.length + " times") + " · " + when;
 }
 
 function coverOf(meal) {
@@ -927,14 +913,17 @@ function coverOf(meal) {
   return imgs.find((i) => i.id === meal.coverId) || imgs[0] || null;
 }
 
-function MealCard({ meal, onOpen, onFav, onCook }) {
+function MealPic({ meal }) {
   const cov = coverOf(meal);
+  return cov && cov.src
+    ? html`<img src=${cov.src} alt="" draggable=${false} />`
+    : html`<span className="card-kind" title=${cov ? "Its photo isn't on this device yet" : undefined}>${kindPic(meal)}</span>`;
+}
+function MealCard({ meal, onOpen, onFav, onCook }) {
   return html`
     <div className="card" onClick=${() => onOpen(meal.id)}>
       <div className="card-img">
-        ${cov && cov.src
-          ? html`<img src=${cov.src} alt=${meal.name} draggable=${false} />`
-          : html`<div className="card-noimg">${cov ? "Photo unavailable" : "No photo yet"}</div>`}
+        <${MealPic} meal=${meal} />
         ${meal.rating > 0 && html`<span className="card-rating">${meal.rating.toFixed(1)}</span>`}
         ${onCook && html`
           <button className="card-cook" title=${"Cook " + meal.name} aria-label=${"Cook " + meal.name}
@@ -942,19 +931,35 @@ function MealCard({ meal, onOpen, onFav, onCook }) {
       </div>
       <div className="card-body">
         <div className="card-title-row">
-          <span className="card-title">${meal.name}</span>
+          <span className="card-title"><button onClick=${(e) => { e.stopPropagation(); onOpen(meal.id); }}>${meal.name || "A meal with no name"}</button></span>
           <${Star} on=${meal.favorite} onClick=${(e) => { e.stopPropagation(); onFav(meal.id); }} />
         </div>
         <div className="card-meta">
           ${meal.mealType} · ${meal.device} · ${meal.prepTime} min
           ${(meal.variants || []).length > 0 &&
-            html`<span className="var-tag"> +${meal.variants.length} prep${meal.variants.length > 1 ? "s" : ""}</span>`}
+            html`<span className="var-tag"> +${meal.variants.length} way${meal.variants.length > 1 ? "s" : ""}</span>`}
         </div>
-        ${(meal.cookLog || []).length > 0 && html`
-          <div className="card-cooked">🍽 ${cookedSummary(meal)}</div>`}
+        <div className="card-cooked">${cookedSummary(meal)}</div>
       </div>
     </div>`;
 }
+/* the same meal on a phone: its whole name, and ▶ the size of a thumb */
+function MealRow({ meal, onOpen, onCook }) {
+  return html`
+    <div className="mrow" onClick=${() => onOpen(meal.id)}>
+      <div className="mrow-img"><${MealPic} meal=${meal} /></div>
+      <div className="mrow-txt">
+        <button onClick=${(e) => { e.stopPropagation(); onOpen(meal.id); }}>${meal.name || "A meal with no name"}${meal.favorite && html`<span className="fav-on" title="A favourite"> ★</span>`}</button>
+        <div>${meal.mealType} · ${meal.prepTime} min${meal.rating > 0 ? " · " + meal.rating.toFixed(1) + " of 10" : ""}</div>
+        <div>${cookedSummary(meal)}</div>
+      </div>
+      <button className="play" title=${"Cook " + meal.name} aria-label=${"Cook " + meal.name}
+        onClick=${(e) => { e.stopPropagation(); onCook(meal.id); }}>▶</button>
+    </div>`;
+}
+const MealList = ({ meals, narrow, onOpen, onFav, onCook }) => (narrow
+  ? html`<div className="mrows">${meals.map((m) => html`<${MealRow} key=${m.id} meal=${m} onOpen=${onOpen} onCook=${onCook} />`)}</div>`
+  : html`<div className="grid">${meals.map((m) => html`<${MealCard} key=${m.id} meal=${m} onOpen=${onOpen} onFav=${onFav} onCook=${onCook} />`)}</div>`);
 
 /* ------------------------------------------------------------------ */
 /*  Photo lightbox                                                     */
@@ -2280,7 +2285,8 @@ function oneOf(key) {
     : /ves$/.test(w) && /^(?:loa|lea|hal|kni|cal)/.test(w) ? w.slice(0, -3) + "f"
     : /s$/.test(w) ? w.slice(0, -1) : w);
 }
-function ShoppingList({ meals, pantry, shopping, setShopping }) {
+const mealIngKeys = (m) => (m.ingredients || []).map((raw) => oneOf(normalize(Parser.ingredientKey(raw) || raw))).filter(Boolean);
+function ShoppingList({ meals, pantry, shopping, setShopping, onPantry }) {
   const [extra, setExtra] = useState("");
   const chosen = shopping.mealIds || [];
   const ticked = shopping.ticked || {};
@@ -2357,7 +2363,7 @@ function ShoppingList({ meals, pantry, shopping, setShopping }) {
     <${Frag}>
       <h3 className="sec-h">Pick the meals you're cooking</h3>
       <p className="sub">
-        Anything already ticked in your pantry is left off the list, as are staples like salt and oil.
+        Anything already ticked in <button className="btn-link" onClick=${onPantry}>your pantry</button> is left off the list, as are staples like salt and oil.
       </p>
       ${meals.length === 0
         ? html`<p className="sub">No meals yet — add some first.</p>`
@@ -2419,38 +2425,8 @@ function ShoppingList({ meals, pantry, shopping, setShopping }) {
     <//>`;
 }
 
-function PantryTab({ meals, pantry, setPantry, onOpen, onAddStarter, shopping, setShopping,
-                     plan, setPlan, onCook }) {
-  const [tab, setTab] = useState("suggest");
-  const [draft, setDraft] = useState("");
+function Cookable({ meals, have, haveCount, onOpen, onAddStarter, onPantry }) {
   const [onlyComplete, setOnlyComplete] = useState(false);
-
-  const have = useMemo(() => {
-    const s = new Set();
-    for (const k of Object.keys(pantry.have || {})) if (pantry.have[k]) matchKeys(k).forEach((x) => s.add(x));
-    return s;
-  }, [pantry]);
-
-  /* Functional updates throughout: ticking several things quickly must not have
-     each click overwrite the one before it from a stale copy of the pantry. */
-  const toggle = (name) => setPantry((p) => ({ ...p, have: { ...p.have, [name]: !p.have[name] } }));
-  const addCustom = () => {
-    const parts = draft.split(",").map((s) => s.trim()).filter(Boolean);
-    if (!parts.length) return;
-    setPantry((p) => {
-      const haveNext = { ...p.have };
-      parts.forEach((x) => { haveNext[x] = true; });
-      return { ...p, custom: [...new Set([...(p.custom || []), ...parts])], have: haveNext };
-    });
-    setDraft("");
-  };
-  const removeCustom = (name) => setPantry((p) => {
-    const haveNext = { ...p.have }; delete haveNext[name];
-    return { ...p, custom: (p.custom || []).filter((c) => c !== name), have: haveNext };
-  });
-
-  const haveCount = Object.values(pantry.have || {}).filter(Boolean).length;
-
   const suggestions = useMemo(() => {
     const mine = meals
       .filter((m) => (m.ingredients || []).length)
@@ -2482,209 +2458,195 @@ function PantryTab({ meals, pantry, setPantry, onOpen, onAddStarter, shopping, s
         (b.recipe.rating || 0) - (a.recipe.rating || 0))
       .slice(0, 40);
   }, [meals, have, onlyComplete]);
-
   const canCookNow = suggestions.filter((s) => s.score.missing.length === 0).length;
 
   return html`
     <div>
-      <div className="pantry-tabs">
-        <button className=${tab === "suggest" ? "seg-on" : ""} onClick=${() => setTab("suggest")}>Suggest a meal</button>
-        <button className=${tab === "pantry" ? "seg-on" : ""} onClick=${() => setTab("pantry")}>My pantry (${haveCount})</button>
-        <button className=${tab === "plan" ? "seg-on" : ""} onClick=${() => setTab("plan")}>Week plan</button>
-        <button className=${tab === "shop" ? "seg-on" : ""} onClick=${() => setTab("shop")}>Shopping list</button>
+      <h3 className="sec-h">What can I cook?</h3>
+      <p className="sub">
+        ${haveCount === 0
+          ? "Nothing is ticked in your pantry, so this shows everything. "
+          : "By the " + haveCount + (haveCount === 1 ? " thing" : " things") + " in your pantry. " +
+            (canCookNow > 0 ? "You can cook " + canCookNow + " of these right now. " : "Nothing is a complete match yet: the closest are first. ")}
+        <button className="btn-link" onClick=${onPantry}>${haveCount === 0 ? "Tick what you have" : "My pantry"}</button>
+      </p>
+      <div className="fgroup" style=${{ marginBottom: 10 }}>
+        <${Chip} active=${onlyComplete} onClick=${() => setOnlyComplete((v) => !v)}>Only what I can cook now<//>
       </div>
 
-      ${tab === "plan" ? html`
-        <${WeekPlan} meals=${meals} plan=${plan} setPlan=${setPlan} onOpen=${onOpen} onCook=${onCook}
-          onSendToShopping=${(ids) => { setShopping((s) => ({ ...s, mealIds: [...new Set([...(s.mealIds || []), ...ids])] })); setTab("shop"); }} />`
-      : tab === "shop" ? html`
-        <${ShoppingList} meals=${meals} pantry=${pantry} shopping=${shopping} setShopping=${setShopping} />`
-      : tab === "pantry" ? html`
-        <${Frag}>
-          <h3 className="sec-h">What have you got in?</h3>
-          <p className="sub">Tick everything you have. Salt, pepper, oil, flour, sugar, onion and garlic are assumed — no need to tick those unless you like.</p>
-          <div className="pantry-add">
-            <input value=${draft} placeholder="add your own — comma-separated is fine"
-              onChange=${(e) => setDraft(e.target.value)}
-              onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); addCustom(); } }} />
-            <button className="btn btn-primary" onClick=${addCustom}>Add</button>
-            ${haveCount > 0 && html`
-              <button className="btn" onClick=${() => setPantry((p) => ({ ...p, have: {} }))}>Untick everything</button>`}
-          </div>
-          ${(pantry.custom || []).length > 0 && html`
-            <div className="fgroup">
-              <span className="fg-label">Mine</span>
-              ${(pantry.custom || []).map((c) => html`
-                <span key=${c} className=${"ing-chip" + (pantry.have[c] ? " ing-have" : "")}>
-                  <button className="ing-tog" onClick=${() => toggle(c)}>${pantry.have[c] ? "✓ " : ""}${capFirst(c)}</button>
-                  <button onClick=${() => removeCustom(c)}>✕</button>
-                </span>`)}
-            </div>`}
-          ${PANTRY_GROUPS.map((g) => html`
-            <div key=${g.group} className="fgroup pantry-group">
-              <span className="fg-label">${g.group}</span>
-              ${g.items.map((i) => html`
-                <${Chip} key=${i} active=${!!pantry.have[i]} onClick=${() => toggle(i)}>${capFirst(i)}<//>`)}
-            </div>`)}
-        <//>`
-      : html`
-        <${Frag}>
-          <h3 className="sec-h">What can I cook?</h3>
-          ${haveCount === 0 ? html`
-            <p className="sub">
-              Your pantry is empty, so this is showing everything. Open <b>My pantry</b> and tick what you
-              actually have — then this list reorders itself around what you can cook right now.
-            </p>`
-          : html`
-            <p className="sub">
-              Based on ${haveCount} thing${haveCount === 1 ? "" : "s"} in your pantry.
-              ${canCookNow > 0 ? " You can cook " + canCookNow + " of these right now." : " Nothing's a complete match yet — the closest are first."}
-            </p>`}
-          <div className="fgroup" style=${{ marginBottom: 10 }}>
-            <${Chip} active=${onlyComplete} onClick=${() => setOnlyComplete((v) => !v)}>Only what I can cook now<//>
-          </div>
+      ${suggestions.length === 0 && html`
+        <p className="sub">Nothing to suggest yet. Add ingredients to your own meals, or take the filter off.</p>`}
 
-          ${suggestions.length === 0 && html`
-            <p className="sub">Nothing to suggest yet. Add ingredients to your own meals, or untick the filter above.</p>`}
+      <div className="sugg-list">
+        ${suggestions.map(({ recipe, score }) => html`
+          <div key=${recipe.id} className=${"sugg" + (score.missing.length === 0 ? " sugg-ready" : "")}>
+            <div className="sugg-top">
+              <span className="sugg-name">${kindPic(recipe)} ${recipe.name}</span>
+              <span className=${"sugg-pct" + (score.missing.length === 0 ? " pct-full" : "")}>${score.pct}%</span>
+            </div>
+            <div className="card-meta">
+              ${recipe.mealType} · ${recipe.device} · ${recipe.prepTime} min
+              ${recipe.mine ? html`<span className="var-tag"> · Your meal</span>` : html`<span className="hint"> · Built-in recipe</span>`}
+            </div>
+            ${score.missing.length === 0
+              ? html`<div className="sugg-ok">You have everything.</div>`
+              : html`<div className="sugg-miss">Missing: ${score.missing.join(", ")}</div>`}
+            <div className="sugg-btns">
+              ${recipe.mine
+                ? html`<button className="btn btn-ghost" onClick=${() => onOpen(recipe.id)}>Open it ›</button>`
+                : html`<button className="btn btn-ghost" onClick=${() => onAddStarter(recipe)}>Add to my meals ›</button>`}
+            </div>
+          </div>`)}
+      </div>
+    </div>`;
+}
 
-          <div className="sugg-list">
-            ${suggestions.map(({ recipe, score }) => html`
-              <div key=${recipe.id} className=${"sugg" + (score.missing.length === 0 ? " sugg-ready" : "")}>
-                <div className="sugg-top">
-                  <span className="sugg-name">${recipe.name}</span>
-                  <span className=${"sugg-pct" + (score.missing.length === 0 ? " pct-full" : "")}>${score.pct}%</span>
-                </div>
-                <div className="card-meta">
-                  ${recipe.mealType} · ${recipe.device} · ${recipe.prepTime} min
-                  ${recipe.mine ? html`<span className="var-tag"> · your meal</span>` : html`<span className="hint"> · built-in recipe</span>`}
-                </div>
-                ${score.missing.length === 0
-                  ? html`<div className="sugg-ok">You have everything.</div>`
-                  : html`<div className="sugg-miss">Missing: ${score.missing.join(", ")}</div>`}
-                <div className="sugg-btns">
-                  ${recipe.mine
-                    ? html`<button className="btn btn-ghost" onClick=${() => onOpen(recipe.id)}>Open meal →</button>`
-                    : html`<button className="btn btn-ghost" onClick=${() => onAddStarter(recipe)}>Add to my meals →</button>`}
-                </div>
-              </div>`)}
-          </div>
-        <//>`}
+function Pantry({ pantry, setPantry, haveCount }) {
+  const [draft, setDraft] = useState("");
+
+  /* Functional updates throughout: ticking several things quickly must not have
+     each click overwrite the one before it from a stale copy of the pantry. */
+  const toggle = (name) => setPantry((p) => ({ ...p, have: { ...p.have, [name]: !p.have[name] } }));
+  const addCustom = () => {
+    const parts = draft.split(",").map((s) => s.trim()).filter(Boolean);
+    if (!parts.length) return;
+    setPantry((p) => {
+      const haveNext = { ...p.have };
+      parts.forEach((x) => { haveNext[x] = true; });
+      return { ...p, custom: [...new Set([...(p.custom || []), ...parts])], have: haveNext };
+    });
+    setDraft("");
+  };
+  const removeCustom = (name) => setPantry((p) => {
+    const haveNext = { ...p.have }; delete haveNext[name];
+    return { ...p, custom: (p.custom || []).filter((c) => c !== name), have: haveNext };
+  });
+
+  return html`
+    <div>
+      <h3 className="sec-h">What have you got in?</h3>
+      <p className="sub">Tick everything you have. Salt, pepper, oil, flour, sugar, onion and garlic are assumed: no need to tick those unless you like.</p>
+      <div className="pantry-add">
+        <input value=${draft} placeholder="Add your own, commas between them"
+          onChange=${(e) => setDraft(e.target.value)}
+          onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); addCustom(); } }} />
+        <button className="btn btn-primary" onClick=${addCustom}>Add</button>
+        ${haveCount > 0 && html`
+          <button className="btn" onClick=${() => setPantry((p) => ({ ...p, have: {} }))}>Untick everything</button>`}
+      </div>
+      ${(pantry.custom || []).length > 0 && html`
+        <div className="fgroup">
+          <span className="fg-label">Mine</span>
+          ${(pantry.custom || []).map((c) => html`
+            <span key=${c} className=${"ing-chip" + (pantry.have[c] ? " ing-have" : "")}>
+              <button className="ing-tog" onClick=${() => toggle(c)}>${pantry.have[c] ? "✓ " : ""}${capFirst(c)}</button>
+              <button aria-label=${"Take off " + c} onClick=${() => removeCustom(c)}>✕</button>
+            </span>`)}
+        </div>`}
+      ${PANTRY_GROUPS.map((g) => html`
+        <div key=${g.group} className="fgroup pantry-group">
+          <span className="fg-label">${g.group}</span>
+          ${g.items.map((i) => html`
+            <${Chip} key=${i} active=${!!pantry.have[i]} onClick=${() => toggle(i)}>${capFirst(i)}<//>`)}
+        </div>`)}
     </div>`;
 }
 
 /* ------------------------------------------------------------------ */
 /*  Backups                                                            */
 /* ------------------------------------------------------------------ */
-function BackupsPanel({ backups, onCreate, onRestore, onDelete, busy, signedIn }) {
+/* The daily snapshots, for going back to. A fold, since most weeks nobody needs one; as they left it is how it stands. */
+function OlderStates({ backups, onCreate, onRestore, onDelete, busy, signedIn }) {
   const [code, setCode] = useState("");
   const [label, setLabel] = useState("");
   const [confirm, setConfirm] = useState(null);
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem("cookOlder") === "1"; } catch { return false; } });
 
-  const when = (t) => {
-    const d = new Date(t);
-    return d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  };
+  const when = (t) => new Date(t).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const why = (b) => (!b.label || b.label === "manual" ? "Made by you" : b.label === "automatic" ? "Made by itself" : capFirst(b.label));
   const byCode = () => {
     const c = code.trim();
     const hit = backups.find((b) => b.code === c);
     if (!hit) return;
     setConfirm(hit); setCode("");
   };
+  const make = () => { onCreate(label.trim()); setLabel(""); };
 
   return html`
-    <div className="panel cloud">
-      <div className="cloud-head">${signedIn ? "Backups" : "Backups in this browser"}</div>
-      <p className="sub" style=${{ margin: "0 0 8px" }}>
-        Snapshots of your whole cookbook — each one gets a 4-digit code you can type in to bring it back.
-        ${signedIn
-          ? html`<${Frag}> They travel with your account, so a code made on one device works on the others
-              once both have synced. Photos come back too, as long as the meal still exists in the cloud. </>`
-          : html`<${Frag}> <b>These stay on this device</b> — a code made here won't work on your phone.
-              To move a cookbook between devices, use <b>Download backup</b> and <b>Restore from backup
-              file</b>, or turn on cloud sync below. </>`}
-        Either way a <b>downloaded backup file</b> is the copy that survives anything.
+    <details className="panel" open=${open} onToggle=${(e) => {
+      const is = e.currentTarget.open;
+      if (is === open) return;
+      setOpen(is);
+      try { localStorage.setItem("cookOlder", is ? "1" : ""); } catch { /* private window */ }
+    }}>
+      <summary>Older states <small>${backups.length ? backups.length + " kept" : "None yet"}</small></summary>
+      <p className="sub">
+        A copy of all your meals is kept each day you change something, and before a meal is deleted. Bring one back
+        whenever something went wrong. ${signedIn ? "They reach your other devices too." : "They stay on this device until you sign in."}
       </p>
       <div className="store-btns" style=${{ marginLeft: 0, marginBottom: 10 }}>
-        <span className="mk-backup">
-          <input className="bk-label" value=${label} maxLength="40" placeholder="what's this backup for? (optional)"
-            onChange=${(e) => setLabel(e.target.value)}
-            onKeyDown=${(e) => { if (e.key === "Enter") { onCreate(label.trim()); setLabel(""); } }} />
-          <button className="btn btn-primary" disabled=${busy}
-            onClick=${() => { onCreate(label.trim()); setLabel(""); }}>Create a backup now</button>
-        </span>
+        <input className="bk-label" value=${label} maxLength="40" placeholder="What is this one for? (Optional)"
+          onChange=${(e) => setLabel(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter") make(); }} />
+        <button className="btn" disabled=${busy} onClick=${make}>Keep one now</button>
         <span className="code-entry">
-          <input value=${code} inputMode="numeric" maxLength="4" placeholder="code"
+          <input value=${code} inputMode="numeric" maxLength="4" placeholder="Code" aria-label="The four numbers of a state"
             onChange=${(e) => setCode(e.target.value.replace(/\D/g, ""))}
             onKeyDown=${(e) => { if (e.key === "Enter") byCode(); }} />
-          <button className="btn" disabled=${code.trim().length !== 4} onClick=${byCode}>Restore by code</button>
+          <button className="btn" disabled=${code.trim().length !== 4} onClick=${byCode}>Find by code</button>
         </span>
       </div>
-
-      ${backups.length === 0
-        ? html`<p className="sub" style=${{ margin: 0 }}>No snapshots yet. One is taken automatically the first time you save on a new day.</p>`
-        : html`
-          <div className="table-scroll">
-            <table className="bk-table">
-              <thead><tr><th>Code</th><th>Taken</th><th>Meals</th><th>Photos</th><th>Why</th><th></th></tr></thead>
-              <tbody>
-                ${backups.map((b) => html`
-                  <tr key=${b.code}>
-                    <td><span className="bk-code">${b.code}</span></td>
-                    <td>${when(b.at)}</td>
-                    <td>${b.mealCount}</td>
-                    <td>${b.photoCount}</td>
-                    <td className="tt-note">${b.label || "manual"}</td>
-                    <td className="tt-ins">
-                      <button onClick=${() => setConfirm(b)}>Restore</button>
-                      <button onClick=${() => onDelete(b.code)}>Delete</button>
-                    </td>
-                  </tr>`)}
-              </tbody>
-            </table>
-          </div>`}
+      ${backups.map((b) => html`
+        <div key=${b.code} className="bkrow">
+          <span className="bk-code">${b.code}</span>
+          <span>${when(b.at)}
+            <small>${b.mealCount} meal${b.mealCount === 1 ? "" : "s"}, ${b.photoCount} photo${b.photoCount === 1 ? "" : "s"} · ${why(b)}</small></span>
+          <button className="btn" onClick=${() => setConfirm(b)}>Bring back</button>
+          <button className="btn btn-ghost" onClick=${() => onDelete(b.code)}>Delete</button>
+        </div>`)}
 
       ${confirm && html`
         <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget) setConfirm(null); }}>
           <div className="modal modal-sm">
-            <div className="modal-head"><h3>Restore backup ${confirm.code}?</h3></div>
+            <div className="modal-head"><h3>Go back to ${when(confirm.at)}?</h3></div>
             <p className="sub">
-              ${"This replaces your current cookbook with the " + confirm.mealCount +
-                (confirm.mealCount === 1 ? " meal" : " meals") + " saved on " + when(confirm.at) + ". "}
-              A snapshot of what you have right now is taken first, so this is reversible.
+              ${"Your meals become the " + confirm.mealCount + " of that day. "}
+              What you have now is kept as an older state first, so this can be undone.
             </p>
             <div className="modal-btns">
-              <button className="btn btn-primary" onClick=${() => { const c = confirm; setConfirm(null); onRestore(c); }}>Restore it</button>
+              <button className="btn btn-primary" onClick=${() => { const c = confirm; setConfirm(null); onRestore(c); }}>Bring it back</button>
               <button className="btn" onClick=${() => setConfirm(null)}>Cancel</button>
             </div>
           </div>
         </div>`}
-    </div>`;
+    </details>`;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Background picker                                                  */
-/* ------------------------------------------------------------------ */
 const BG_KEY = "__background__";
 
-function BackgroundPanel({ background, setBackground, customUrl, onUploadCustom, onClearCustom, busy }) {
+function LookPanel({ theme, setTheme, background, setBackground, customUrl, onUploadCustom, onClearCustom, busy }) {
   const fileRef = useRef(null);
   return html`
-    <div className="panel cloud">
-      <div className="cloud-head">Page background</div>
-      <p className="sub" style=${{ margin: "0 0 10px" }}>
-        Applies everywhere and is remembered between visits. All of these are pale on purpose —
-        the writing is dark, so a dark background would be hard to read.
+    <div className="panel">
+      <h3>The look</h3>
+      <p className="sub" style=${{ margin: 0 }}>
+        ${IN_SHELF ? "Light or dark, the typeface and the size of the letters are My Shelf's." : "Light or dark and the typeface are My Shelf's, on this device."}
       </p>
+      <h4>Frame</h4>
+      <div className="fgroup">
+        ${Object.entries(FRAMES).map(([k, f]) => html`
+          <${Chip} key=${k} active=${theme === k} onClick=${() => setTheme(k)}>${f.emoji ? f.emoji[0] + " " : ""}${f.label}<//>`)}
+      </div>
+      <h4>Paper</h4>
       <div className="bg-grid">
         ${BACKGROUNDS.map((b) => html`
-          <button key=${b.id} title=${b.label}
+          <button key=${b.id} title=${b.label} aria-pressed=${background.id === b.id && !background.custom}
             className=${"bg-sw" + (background.id === b.id && !background.custom ? " bg-on" : "")}
             style=${{ background: b.css }}
             onClick=${() => setBackground({ id: b.id, custom: false })}>
             <span className="bg-label">${b.label}</span>
           </button>`)}
         ${customUrl && html`
-          <button title="Your picture"
+          <button title="Your picture" aria-pressed=${!!background.custom}
             className=${"bg-sw" + (background.custom ? " bg-on" : "")}
             style=${{ backgroundImage: "url(" + customUrl + ")", backgroundSize: "cover", backgroundPosition: "center" }}
             onClick=${() => setBackground({ id: "custom", custom: true })}>
@@ -2693,37 +2655,23 @@ function BackgroundPanel({ background, setBackground, customUrl, onUploadCustom,
       </div>
       <div className="store-btns" style=${{ marginLeft: 0, marginTop: 10 }}>
         <button className="btn" disabled=${busy} onClick=${() => fileRef.current.click()}>
-          ${customUrl ? "Replace my picture" : "Use my own picture"}
+          ${customUrl ? "Another picture of mine" : "A picture of mine"}
         </button>
-        ${customUrl && html`<button className="btn" onClick=${onClearCustom}>Remove my picture</button>`}
+        ${customUrl && html`<button className="btn" onClick=${onClearCustom}>Take my picture away</button>`}
         <input ref=${fileRef} type="file" accept="image/*" style=${{ display: "none" }}
           onChange=${(e) => { if (e.target.files[0]) onUploadCustom(e.target.files[0]); e.target.value = ""; }} />
       </div>
-      ${customUrl && html`
-        <p className="sub" style=${{ margin: "8px 0 0" }}>
-          A picture behind the whole app can make text harder to read — it's faded and fixed in place
-          to help, but a busy photo will still fight the writing.
-        </p>`}
+      <p className="sub" style=${{ margin: "8px 0 0" }}>In the dark the paper is always My Shelf's.</p>
     </div>`;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Cloud panel                                                        */
-/* ------------------------------------------------------------------ */
 function CloudPanel({ user, onSignIn, onSignUp, onSignOut, onSyncNow, syncing, lastSync }) {
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [msg, setMsg] = useState("");
   const [pending, setPending] = useState(false);
 
-  if (!Sync.configured()) return html`
-    <div className="panel cloud">
-      <div className="cloud-head">Cloud sync</div>
-      <p className="sub" style=${{ margin: 0 }}>
-        Not set up — the cookbook lives in this browser only. Add your Supabase project URL and key to
-        <b> config.js</b> to open the same cookbook on your phone and your computer. Backups work either way.
-      </p>
-    </div>`;
+  if (!Sync.configured()) return null;
 
   const run = async (fn, okMsg) => {
     setPending(true); setMsg("");
@@ -2733,39 +2681,65 @@ function CloudPanel({ user, onSignIn, onSignUp, onSignOut, onSyncNow, syncing, l
   };
 
   if (!user) return html`
-    <div className="panel cloud">
-      <div className="cloud-head">Cloud sync</div>
-      <p className="sub" style=${{ margin: "0 0 8px" }}>Sign in to keep this cookbook on every device.</p>
+    <div className="panel cloud" id="signIn">
+      <h3>This device isn't signed in</h3>
+      <p className="sub">What you add here stays here. Sign in to have the same meals, plan and shopping list on every device. It is Cooking's own sign-in, not My Shelf's.</p>
       <div className="cloud-form">
-        <input type="email" autoComplete="username" placeholder="email"
+        <input type="email" autoComplete="username" placeholder="Email" aria-label="Email"
           value=${email} onChange=${(e) => setEmail(e.target.value)} />
-        <input type="password" autoComplete="current-password" placeholder="password"
+        <input type="password" autoComplete="current-password" placeholder="Password" aria-label="Password"
           value=${pw} onChange=${(e) => setPw(e.target.value)} />
         <button className="btn btn-primary" disabled=${pending}
           onClick=${() => run(() => onSignIn(email, pw))}>Sign in</button>
         <button className="btn" disabled=${pending}
-          onClick=${() => run(() => onSignUp(email, pw), "Account created — check your email if confirmation is required.")}>Create account</button>
+          onClick=${() => run(() => onSignUp(email, pw), "Account made. If a mail came, press the link in it first.")}>Make an account</button>
       </div>
-      ${msg && html`<div className="status">${msg}</div>`}
+      ${msg && html`<div className="status" style=${{ marginTop: 8 }}>${msg}</div>`}
     </div>`;
 
   return html`
     <div className="panel cloud">
-      <div className="cloud-head">Cloud sync</div>
+      <h3>✓ Signed in on this device</h3>
       <div className="cloud-row">
-        <span className="sub" style=${{ margin: 0 }}>Signed in as <b>${user.email}</b>${lastSync ? " · last synced " + lastSync : ""}</span>
+        <span className="sub" style=${{ margin: 0 }}>As <b>${user.email}</b>${syncing ? " · syncing now" : lastSync ? " · last synced " + lastSync : ""}</span>
         <div className="store-btns">
-          <button className="btn btn-primary" disabled=${syncing} onClick=${onSyncNow}>${syncing ? "Syncing…" : "Sync now"}</button>
-          <button className="btn" onClick=${onSignOut}>Sign out</button>
+          <button className="btn" disabled=${syncing} onClick=${onSyncNow}>${syncing ? "Syncing…" : "Sync now"}</button>
+          <button className="btn btn-ghost" onClick=${onSignOut}>Sign out</button>
         </div>
       </div>
-      ${msg && html`<div className="status">${msg}</div>`}
     </div>`;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Search tab                                                         */
-/* ------------------------------------------------------------------ */
+function MoreTab({ meals, usage, cloud, look, older, haveCount, onGo, onBackup, onRestoreFile }) {
+  const restoreRef = useRef(null);
+  const photos = meals.reduce((n, m) => n + m.items.filter((i) => i.kind === "image").length, 0);
+  return html`
+    <div className="more">
+      <${CloudPanel} ...${cloud} />
+      <div className="doors">
+        <button className="door" onClick=${() => onGo("temps")}><i>🌡</i><span><b>Temps & times</b><small>Oven, air fryer and pan, and when meat is safe</small></span>›</button>
+        <button className="door" onClick=${() => onGo("pantry")}><i>🧺</i><span><b>My pantry</b><small>${haveCount ? haveCount + (haveCount === 1 ? " thing" : " things") + " ticked" : "What you have in"}</small></span>›</button>
+      </div>
+      <${LookPanel} ...${look} />
+      <${OlderStates} ...${older} />
+      ${!IN_SHELF && html`
+        <div className="panel">
+          <h3>A file of all of it</h3>
+          <p className="sub">Every meal with its photos, in one file.</p>
+          <div className="store-btns" style=${{ marginLeft: 0 }}>
+            <button className="btn" onClick=${onBackup}>Download it</button>
+            <button className="btn" onClick=${() => restoreRef.current.click()}>Bring one back</button>
+            <input ref=${restoreRef} type="file" accept=".json,application/json" style=${{ display: "none" }}
+              onChange=${(e) => { if (e.target.files[0]) onRestoreFile(e.target.files[0]); e.target.value = ""; }} />
+          </div>
+        </div>`}
+      <p className="more-foot">
+        ${meals.length} meal${meals.length === 1 ? "" : "s"}, ${photos} photo${photos === 1 ? "" : "s"}, ${usage} on this device. Everything saves by itself.
+        ${IN_SHELF && " My Shelf's own backup carries all of it."} Build ${window.APP_VERSION || "unknown"}.
+      </p>
+    </div>`;
+}
+
 function Check({ on, onClick, children, tone }) {
   return html`
     <button className=${"chk" + (on ? " chk-on" : "") + (tone ? " chk-" + tone : "")}
@@ -2774,186 +2748,106 @@ function Check({ on, onClick, children, tone }) {
     </button>`;
 }
 
-function SearchTab({ meals, onOpen, onFav }) {
-  const [q, setQ] = useState("");
-  const [sel, setSel] = useState({ types: [], devices: [], ratings: [], times: [], ings: [], fav: false });
-  const [ingMode, setIngMode] = useState("all");
-  const [ingQ, setIngQ] = useState("");
+/* ------------------------------------------------------------------ */
+/*  Meals: the list, its search box and the fold behind Filter         */
+/*  What is looked for and ticked is kept in App (view), so it stands  */
+/*  as it was when you come back from a meal; the order and whether    */
+/*  the fold is open are kept on the device (cookView).                */
+/* ------------------------------------------------------------------ */
+const NO_FILTER = { q: "", types: [], devices: [], ratings: [], times: [], ings: [], fav: false, ingMode: "all", ingQ: "" };
+function viewStart() {
+  let kept = {};
+  try { kept = JSON.parse(localStorage.getItem("cookView") || "{}") || {}; } catch { /* as it comes */ }
+  return { ...NO_FILTER, sort: SORTS.some(([k]) => k === kept.sort) ? kept.sort : "newest", open: !!kept.open };
+}
+const SORTS = [["newest", "Newest first"], ["rating", "Best marks first"], ["time", "Quickest first"], ["name", "Name, A to Z"],
+  ["stale", "Not cooked for longest"], ["mostcooked", "Cooked most often"], ["type", "By meal"], ["device", "By how it's cooked"], ["favorites", "Favourites first"]];
 
-  const toggle = (group, id) =>
-    setSel((s) => ({ ...s, [group]: s[group].includes(id) ? s[group].filter((x) => x !== id) : [...s[group], id] }));
-  const clearAll = () => {
-    setSel({ types: [], devices: [], ratings: [], times: [], ings: [], fav: false });
-    setQ(""); setIngQ("");
-  };
+function mealFits(m, v) {
+  if (v.types.length && !v.types.includes(m.mealType)) return false;
+  if (v.devices.length && !v.devices.includes(m.device)) return false;
+  if (v.ratings.length && !v.ratings.some((id) => RATING_BANDS.find((b) => b.id === id).test(m.rating))) return false;
+  if (v.times.length && !v.times.some((id) => TIME_BANDS.find((b) => b.id === id).test(m.prepTime))) return false;
+  if (v.fav && !m.favorite) return false;
+  if (v.ings.length) {
+    const keys = mealIngKeys(m);
+    const hit = (want) => keys.some((k) => k === want || containsWords(k, want));
+    if (v.ingMode === "all" ? !v.ings.every(hit) : !v.ings.some(hit)) return false;
+  }
+  const needle = v.q.trim().toLowerCase();
+  if (needle) {
+    const hay = [m.name, m.mealType, m.device, m.instructions, m.notes, (m.ingredients || []).join(" ")].join(" ").toLowerCase();
+    if (!needle.split(/\s+/).every((w) => hay.includes(w))) return false;
+  }
+  return true;
+}
 
-  /* Every ingredient across the cookbook, normalised so "2 cloves garlic" and
+function FilterFold({ meals, view, patch, narrow }) {
+  const toggle = (group, id) => patch({ [group]: view[group].includes(id) ? view[group].filter((x) => x !== id) : [...view[group], id] });
+
+  /* Every ingredient across the meals, normalised so "2 cloves garlic" and
      "Garlic" are one entry, with a count so the common ones sort to the top. */
-  const allIngredients = useMemo(() => {
+  const all = useMemo(() => {
     const counts = new Map();
-    for (const m of meals) {
-      const seen = new Set();
-      for (const raw of m.ingredients || []) {
-        const key = normalize(Parser.ingredientKey(raw) || raw);
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        counts.set(key, (counts.get(key) || 0) + 1);
-      }
-    }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([name, n]) => ({ name, n }));
+    for (const m of meals) for (const key of new Set(mealIngKeys(m))) counts.set(key, (counts.get(key) || 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, n]) => ({ name, n }));
   }, [meals]);
-
-  const shownIngredients = allIngredients.filter((i) => !ingQ.trim() || i.name.includes(ingQ.trim().toLowerCase()));
-
-  const mealIngKeys = (m) =>
-    (m.ingredients || []).map((raw) => normalize(Parser.ingredientKey(raw) || raw)).filter(Boolean);
-
-  const needle = q.trim().toLowerCase();
-  const anyFilter = needle || sel.types.length || sel.devices.length || sel.ratings.length ||
-    sel.times.length || sel.ings.length || sel.fav;
-
-  const results = meals.filter((m) => {
-    if (sel.types.length && !sel.types.includes(m.mealType)) return false;
-    if (sel.devices.length && !sel.devices.includes(m.device)) return false;
-    if (sel.ratings.length && !sel.ratings.some((id) => RATING_BANDS.find((b) => b.id === id).test(m.rating))) return false;
-    if (sel.times.length && !sel.times.some((id) => TIME_BANDS.find((b) => b.id === id).test(m.prepTime))) return false;
-    if (sel.fav && !m.favorite) return false;
-    if (sel.ings.length) {
-      const keys = mealIngKeys(m);
-      const hit = (want) => keys.some((k) => k === want || k.includes(want) || want.includes(k));
-      if (ingMode === "all" ? !sel.ings.every(hit) : !sel.ings.some(hit)) return false;
-    }
-    if (needle) {
-      const hay = [m.name, m.mealType, m.device, m.instructions, m.notes,
-        (m.ingredients || []).join(" ")].join(" ").toLowerCase();
-      if (!needle.split(/\s+/).every((w) => hay.includes(w))) return false;
-    }
-    return true;
-  });
+  const shown = all.filter((i) => !view.ingQ.trim() || i.name.includes(view.ingQ.trim().toLowerCase()));
 
   return html`
-    <div>
-      <h3 className="sec-h">Search</h3>
-      <p className="sub">
-        Type words, tick categories, tick ingredients — they all narrow the same list together.
-      </p>
-
-      <input className="big-search" value=${q}
-        placeholder="search names, ingredients, steps and notes…"
-        onChange=${(e) => setQ(e.target.value)} />
-
+    <div className="fold">
       <div className="filter-groups">
-        <div className="fgroup"><span className="fg-label">Meal type</span>
-          ${MEAL_TYPES.map((t) => html`<${Check} key=${t} on=${sel.types.includes(t)} onClick=${() => toggle("types", t)}>${t}<//>`)}
+        ${narrow && html`
+          <div className="fgroup"><span className="fg-label">Order</span>
+            <select value=${view.sort} aria-label="Order" onChange=${(e) => patch({ sort: e.target.value })}>
+              ${SORTS.map(([k, l]) => html`<option key=${k} value=${k}>${l}</option>`)}
+            </select>
+          </div>`}
+        <div className="fgroup"><span className="fg-label">Meal</span>
+          ${MEAL_TYPES.map((t) => html`<${Chip} key=${t} active=${view.types.includes(t)} onClick=${() => toggle("types", t)}>${t}<//>`)}
         </div>
-        <div className="fgroup"><span className="fg-label">Device</span>
-          ${DEVICES.map((t) => html`<${Check} key=${t} on=${sel.devices.includes(t)} onClick=${() => toggle("devices", t)}>${t}<//>`)}
+        <div className="fgroup"><span className="fg-label">Cooked in</span>
+          ${DEVICES.map((t) => html`<${Chip} key=${t} active=${view.devices.includes(t)} onClick=${() => toggle("devices", t)}>${t}<//>`)}
         </div>
-        <div className="fgroup"><span className="fg-label">Rating</span>
-          ${RATING_BANDS.map((b) => html`<${Check} key=${b.id} on=${sel.ratings.includes(b.id)} onClick=${() => toggle("ratings", b.id)}>${b.label}<//>`)}
+        <div className="fgroup"><span className="fg-label">Time</span>
+          ${TIME_BANDS.map((b) => html`<${Chip} key=${b.id} active=${view.times.includes(b.id)} onClick=${() => toggle("times", b.id)}>${b.label}<//>`)}
         </div>
-        <div className="fgroup"><span className="fg-label">Prep time</span>
-          ${TIME_BANDS.map((b) => html`<${Check} key=${b.id} on=${sel.times.includes(b.id)} onClick=${() => toggle("times", b.id)}>${b.label}<//>`)}
-        </div>
-        <div className="fgroup"><span className="fg-label">Favorites</span>
-          <${Check} on=${sel.fav} tone="fav" onClick=${() => setSel((s) => ({ ...s, fav: !s.fav }))}>★ Favorites only<//>
+        <div className="fgroup"><span className="fg-label">Mark</span>
+          ${RATING_BANDS.map((b) => html`<${Chip} key=${b.id} active=${view.ratings.includes(b.id)} onClick=${() => toggle("ratings", b.id)}>${b.label}<//>`)}
+          <${Chip} active=${view.fav} tone="fav" onClick=${() => patch({ fav: !view.fav })}>★ Favourites<//>
         </div>
       </div>
-
-      <div className="ing-search">
-        <div className="ing-search-head">
-          <span className="fg-label" style=${{ width: "auto" }}>Ingredients</span>
-          ${allIngredients.length > 0 && html`
-            <${Frag}>
-              <div className="mode-seg mode-sm">
-                <button className=${ingMode === "all" ? "seg-on" : ""} onClick=${() => setIngMode("all")}>Has all of these</button>
-                <button className=${ingMode === "any" ? "seg-on" : ""} onClick=${() => setIngMode("any")}>Has any of them</button>
-              </div>
-              <input className="ing-filter" value=${ingQ} placeholder="filter this list…"
-                onChange=${(e) => setIngQ(e.target.value)} />
-            <//>`}
-        </div>
-        ${allIngredients.length === 0
-          ? html`<p className="sub" style=${{ margin: 0 }}>
-              No ingredients recorded yet. Add some to a meal and they'll be searchable here.</p>`
-          : html`
-            <div className="ing-check-grid">
-              ${shownIngredients.map((i) => html`
-                <${Check} key=${i.name} on=${sel.ings.includes(i.name)} onClick=${() => toggle("ings", i.name)}>
-                  ${capFirst(i.name)}<span className="ing-n">${i.n}</span>
-                <//>`)}
-              ${shownIngredients.length === 0 && html`<span className="sub">Nothing matches “${ingQ}”.</span>`}
-            </div>`}
-      </div>
-
-      ${anyFilter ? html`
-        <${Frag}>
-          <h3 className="sec-h">
-            ${results.length} match${results.length === 1 ? "" : "es"}
-            <button className="btn btn-ghost" onClick=${clearAll}>Clear search</button>
-          </h3>
-          <div className="grid">
-            ${results.map((m) => html`<${MealCard} key=${m.id} meal=${m} onOpen=${onOpen} onFav=${onFav} />`)}
+      ${all.length > 0 && html`
+        <div className="ing-search">
+          <div className="ing-search-head">
+            <span className="fg-label" style=${{ width: "auto" }}>What is in it</span>
+            <div className="mode-seg mode-sm">
+              <button className=${view.ingMode === "all" ? "seg-on" : ""} onClick=${() => patch({ ingMode: "all" })}>All of these</button>
+              <button className=${view.ingMode === "any" ? "seg-on" : ""} onClick=${() => patch({ ingMode: "any" })}>Any of them</button>
+            </div>
+            <input className="ing-filter" value=${view.ingQ} placeholder="Find one…" aria-label="Find an ingredient"
+              onChange=${(e) => patch({ ingQ: e.target.value })} />
           </div>
-          ${results.length === 0 && html`
-            <p className="sub">Nothing matches all of that${sel.ings.length > 1 && ingMode === "all"
-              ? " — try “has any of them” for the ingredients." : " — untick something to widen it."}</p>`}
-        <//>`
-        : html`<p className="sub">Type something or tick anything above to start searching.</p>`}
+          <div className="ing-check-grid">
+            ${shown.map((i) => html`
+              <${Check} key=${i.name} on=${view.ings.includes(i.name)} onClick=${() => toggle("ings", i.name)}>
+                ${capFirst(i.name)}<span className="ing-n">${i.n}</span>
+              <//>`)}
+            ${shown.length === 0 && html`<span className="sub">Nothing is called “${view.ingQ}”.</span>`}
+          </div>
+        </div>`}
     </div>`;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Overview tab                                                       */
-/* ------------------------------------------------------------------ */
-function Overview(props) {
-  const { meals, status, onSave, onLoad, onBackup, onRestoreFile, usage } = props;
-  const restoreRef = useRef(null);
-  const imgCount = meals.reduce((n, m) => n + m.items.filter((i) => i.kind === "image").length, 0);
-
-  return html`
-    <div>
-      <div className="panel storage">
-        <div className="stats">
-          <div><b>${meals.length}</b><span>Meals</span></div>
-          <div><b>${imgCount}</b><span>Photos</span></div>
-          <div><b>${usage}</b><span>In use</span></div>
-        </div>
-        <div className="store-btns">
-          <button className="btn btn-primary" onClick=${onSave}>Save</button>
-          <button className="btn" onClick=${onLoad}>Restore last save</button>
-          <button className="btn" onClick=${onBackup}>Download backup</button>
-          <button className="btn" onClick=${() => restoreRef.current.click()}>Restore from backup file</button>
-          <input ref=${restoreRef} type="file" accept=".json,application/json" style=${{ display: "none" }}
-            onChange=${(e) => { if (e.target.files[0]) onRestoreFile(e.target.files[0]); e.target.value = ""; }} />
-        </div>
-        ${status && html`<div className="status">${status}</div>`}
-      </div>
-
-      <${BackupsPanel} ...${props.backupsPanel} />
-      <${CloudPanel} ...${props.cloud} />
-      <${BackgroundPanel} ...${props.background} />
-      <p className="sub" style=${{ opacity: 0.7, fontSize: "12px" }}>Build ${window.APP_VERSION || "unknown"}</p>
-    </div>`;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Meals list tab                                                     */
-/* ------------------------------------------------------------------ */
-function MealsTab({ meals, onOpen, onFav, onNew, onPasteRecipe, onCook }) {
-  const [sort, setSort] = useState("newest");
-  const [typeF, setTypeF] = useState([]);
-  const [devF, setDevF] = useState([]);
-  const [favOnly, setFavOnly] = useState(false);
-
-  const tg = (arr, setArr, v) => setArr(arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
-
-  const list = meals.filter((m) =>
-    (!typeF.length || typeF.includes(m.mealType)) &&
-    (!devF.length || devF.includes(m.device)) &&
-    (!favOnly || m.favorite));
+function MealsTab({ meals, view, setView, narrow, onOpen, onFav, onNew, onPasteRecipe, onCook }) {
+  const patch = (p) => setView((v) => {
+    const next = { ...v, ...p };
+    try { localStorage.setItem("cookView", JSON.stringify({ sort: next.sort, open: next.open })); } catch { /* private window */ }
+    return next;
+  });
+  const { sort } = view;
+  const list = meals.filter((m) => mealFits(m, view));
+  const on = view.types.length + view.devices.length + view.ratings.length + view.times.length + view.ings.length + (view.fav ? 1 : 0);
 
   const sorters = {
     newest: (a, b) => b.created - a.created,
@@ -2967,63 +2861,53 @@ function MealsTab({ meals, onOpen, onFav, onNew, onPasteRecipe, onCook }) {
   let groups;
   if (sort === "type") groups = MEAL_TYPES.map((t) => [t, list.filter((m) => m.mealType === t)]).filter(([, l]) => l.length);
   else if (sort === "device") groups = DEVICES.map((t) => [t, list.filter((m) => m.device === t)]).filter(([, l]) => l.length);
-  else if (sort === "favorites") groups = [["★ Favorites", list.filter((m) => m.favorite)], ["Everything else", list.filter((m) => !m.favorite)]].filter(([, l]) => l.length);
+  else if (sort === "favorites") groups = [["★ Favourites", list.filter((m) => m.favorite)], ["Everything else", list.filter((m) => !m.favorite)]].filter(([, l]) => l.length);
   else groups = [[null, [...list].sort(sorters[sort])]];
+
+  if (!meals.length) return html`
+    <div className="welcome">
+      <h3>No meals yet</h3>
+      <p>Three ways to start. Any of them works, and you can mix them.</p>
+      <div className="welcome-opts">
+        <button className="welcome-opt" onClick=${onNew}>
+          <b>✎ Write one down</b>
+          <span>A blank page for a meal. Add photos, steps and a mark as you go.</span>
+        </button>
+        <button className="welcome-opt" onClick=${onPasteRecipe}>
+          <b>⎘ Paste one from the internet</b>
+          <span>Copy a recipe's text and it's sorted into ingredients and steps for you.</span>
+        </button>
+        <button className="welcome-opt" onClick=${() => onOpen("cookable")}>
+          <b>🧺 Take a built-in one</b>
+          <span>Fourteen everyday recipes under “What can I cook?”. Add any with one press.</span>
+        </button>
+      </div>
+    </div>`;
 
   return html`
     <div>
       <div className="list-controls">
-        <button className="btn btn-primary" onClick=${onNew}>+ New meal</button>
+        <button className="btn btn-primary" onClick=${onNew}>＋ New meal</button>
         <button className="btn" onClick=${onPasteRecipe}>⎘ Paste a recipe</button>
-        <label className="sortsel">Sort / group
-          <select value=${sort} onChange=${(e) => setSort(e.target.value)}>
-            <option value="newest">Newest first</option>
-            <option value="rating">Rating (high → low)</option>
-            <option value="time">Prep time (short → long)</option>
-            <option value="name">Name A–Z</option>
-            <option value="stale">Not cooked in longest</option>
-            <option value="mostcooked">Cooked most often</option>
-            <option value="type">Group by meal type</option>
-            <option value="device">Group by device</option>
-            <option value="favorites">Favorites first</option>
-          </select>
-        </label>
-        <div className="quickchips">
-          ${MEAL_TYPES.map((t) => html`<${Chip} key=${t} active=${typeF.includes(t)} onClick=${() => tg(typeF, setTypeF, t)}>${t}<//>`)}
-          ${DEVICES.map((t) => html`<${Chip} key=${t} active=${devF.includes(t)} onClick=${() => tg(devF, setDevF, t)}>${t}<//>`)}
-          <${Chip} active=${favOnly} tone="fav" onClick=${() => setFavOnly((f) => !f)}>★<//>
-        </div>
+        <button className="btn" onClick=${() => onOpen("cookable")}>🧺 What can I cook?</button>
+        <button className="btn" aria-expanded=${view.open} onClick=${() => patch({ open: !view.open })}>Filter${on ? " (" + on + ")" : ""} ${view.open ? "▴" : "▾"}</button>
+        ${!narrow && html`
+          <span className="sortsel"><select value=${sort} aria-label="Order" onChange=${(e) => patch({ sort: e.target.value })}>
+            ${SORTS.map(([k, l]) => html`<option key=${k} value=${k}>${l}</option>`)}
+          </select></span>`}
+        <input className="find" type="search" value=${view.q} placeholder="Find a meal, an ingredient, a word…" aria-label="Find a meal"
+          onChange=${(e) => patch({ q: e.target.value })} />
       </div>
+      ${view.open && html`<${FilterFold} meals=${meals} view=${view} patch=${patch} narrow=${narrow} />`}
+      ${(on > 0 || view.q.trim()) && html`
+        <div className="shown">${list.length} of ${meals.length} meal${meals.length === 1 ? "" : "s"}
+          <button className="btn-link" onClick=${() => patch(NO_FILTER)}>Show them all</button></div>`}
       ${groups.map(([label, ms]) => html`
         <div key=${label || "all"}>
           ${label && html`<h3 className="sec-h">${label} <span className="count">(${ms.length})</span></h3>`}
-          <div className="grid">
-            ${(label ? [...ms].sort(sorters.rating) : ms).map((m) => html`
-              <${MealCard} key=${m.id} meal=${m} onOpen=${onOpen} onFav=${onFav} onCook=${onCook} />`)}
-          </div>
+          <${MealList} meals=${label ? [...ms].sort(sorters.rating) : ms} narrow=${narrow} onOpen=${onOpen} onFav=${onFav} onCook=${onCook} />
         </div>`)}
-
-      ${list.length === 0 && (meals.length > 0
-        ? html`<p className="sub">Nothing matches those filters — untick something to widen it.</p>`
-        : html`
-          <div className="welcome">
-            <h3>Your cookbook is empty</h3>
-            <p>Three ways to start — any of them works, and you can mix them freely.</p>
-            <div className="welcome-opts">
-              <button className="welcome-opt" onClick=${onNew}>
-                <b>Write one down</b>
-                <span>A blank meal page. Add photos, steps and a rating as you go.</span>
-              </button>
-              <button className="welcome-opt" onClick=${onPasteRecipe}>
-                <b>Paste one from the internet</b>
-                <span>Copy a recipe's text and it's sorted into ingredients and steps for you.</span>
-              </button>
-              <button className="welcome-opt" onClick=${() => onOpen("pantry")}>
-                <b>Start from a built-in recipe</b>
-                <span>Fourteen everyday recipes under “What can I cook?” — add any with one click.</span>
-              </button>
-            </div>
-          </div>`)}
+      ${list.length === 0 && html`<p className="sub">Nothing fits all of that${view.ings.length > 1 && view.ingMode === "all" ? ". Try “Any of them” for what is in it" : ""}.</p>`}
     </div>`;
 }
 
@@ -3032,7 +2916,8 @@ function MealsTab({ meals, onOpen, onFav, onNew, onPasteRecipe, onCook }) {
 /* ------------------------------------------------------------------ */
 function CookingOrganizer() {
   const [meals, setMeals] = useState([]);
-  const [tab, setTab] = useState("meals"); // meals | search | pantry | temps | overview | <meal id>
+  const [tab, setTabState] = useState("meals"); // MAIN, SUB or <meal id>
+  const narrow = useNarrow();
   const [status, setStatus] = useState("");
   const [dirty, setDirty] = useState(false);
   const [ready, setReady] = useState(false);
@@ -3051,7 +2936,7 @@ function CookingOrganizer() {
   const [cookId, setCookId] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [cookProgress, setCookProgress] = useState({});
-  const [dark, setDark] = useState("auto");   // auto | light | dark
+  const [authKnown, setAuthKnown] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [undo, setUndo] = useState(null);     // { message, restore }
   const [plan, setPlanState] = useState({});  // { "2026-07-28": [mealId, …] }
@@ -3069,6 +2954,36 @@ function CookingOrganizer() {
     if (undo && undo.restore) undo.restore();
     setUndo(null);
   };
+
+  /* Going from page to page. A tab starts afresh; a meal, or a page behind a
+     tab, remembers where it was opened from (trail), so Back and the ‹ at its
+     top lead there, and the page left is at the height it was read at. */
+  const tabRef = useRef("meals");
+  const trail = useRef([]);
+  const heights = useRef({});
+  const landAt = useRef(null);
+  const setTab = useCallback((to) => {
+    const at = tabRef.current;
+    if (to === at) return;
+    heights.current[at] = window.scrollY;
+    trail.current = MAIN.includes(to) ? [] : [...trail.current.filter((x) => x !== at && x !== to), at].slice(-8);
+    tabRef.current = to; landAt.current = 0;
+    setTabState(to);
+  }, []);
+  const goBack = useCallback(() => {
+    const to = trail.current.pop();
+    if (!to) return false;
+    tabRef.current = to; landAt.current = heights.current[to] || 0;
+    setTabState(to);
+    return true;
+  }, []);
+  React.useLayoutEffect(() => {
+    if (landAt.current === null) return;
+    window.scrollTo(0, landAt.current);
+    landAt.current = null;
+  }, [tab]);
+  const [view, setView] = useState(viewStart);
+
   const timers = useTimers();
   const unsynced = useRef(false);          // real edits made here since the last sync
   const small = useRef({ vals: {}, at: {} });   // see THE SMALL THINGS, ON EVERY DEVICE
@@ -3139,7 +3054,7 @@ function CookingOrganizer() {
       } catch { /* none */ }
       try { now.customTemps = (await idb.get("meta", "customTemps")) || []; setCustomTempsState(now.customTemps); } catch { /* none */ }
       try {
-        const b = await idb.get("meta", "background");
+        const b = await idb.get("meta", "wash");
         if (b && b.id) { setBackgroundState(b); now.background = b; }
         const blob = await idb.get("images", BG_KEY);
         if (blob) setCustomBgUrl(urlFor(BG_KEY, blob));
@@ -3156,10 +3071,6 @@ function CookingOrganizer() {
         const kept = await idb.get("meta", "small");
         small.current = kept && kept.vals && kept.at ? smallStamp(kept, smallFlat(now, kept.vals), Date.now()) || kept : smallUndated(smallFlat(now));
       } catch { small.current = smallUndated(smallFlat(now)); }
-      try {
-        const d = await idb.get("meta", "dark");
-        if (d) setDark(d);
-      } catch { /* default to following the system */ }
       await loadAll();
       await refreshBackups();
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* unsupported */ }
@@ -3172,7 +3083,7 @@ function CookingOrganizer() {
     if (!supa) return;
     supa.auth.getSession().then(({ data }) => {
       if (data && data.session) { Sync.user = data.session.user; setUser(data.session.user); }
-    }).catch(() => { });
+    }).catch(() => { }).finally(() => setAuthKnown(true));
     const { data: sub } = supa.auth.onAuthStateChange((_e, session) => {
       Sync.user = session ? session.user : null;
       setUser(session ? session.user : null);
@@ -3228,7 +3139,7 @@ function CookingOrganizer() {
     setBackgroundState((b) => {
       if (b.custom || b.id === o.back) return b;
       const nb = { id: o.back, custom: false };
-      idb.put("meta", nb, "background").catch(() => { });
+      idb.put("meta", nb, "wash").catch(() => { });
       return nb;
     });
   }, []);
@@ -3240,8 +3151,8 @@ function CookingOrganizer() {
       const first = !there || !there.vals || !there.at;
       if (first) {
         /* before this row there was one for each, whole */
-        const [p, t, l, b, s] = await Promise.all(["pantry", "customTemps", "plan", "background", "settings"].map((k) => Sync.readMeta(k)));
-        there = smallUndated(smallFlat({ pantry: p || {}, customTemps: Array.isArray(t) ? t : [], plan: l || {}, background: b, theme: s && s.theme }));
+        const [p, t, l, s] = await Promise.all(["pantry", "customTemps", "plan", "settings"].map((k) => Sync.readMeta(k)));
+        there = smallUndated(smallFlat({ pantry: p || {}, customTemps: Array.isArray(t) ? t : [], plan: l || {}, theme: s && s.theme }));
       }
       const here = small.current, both = smallMerge(here, there, Date.now());
       if (!smallSame(both, here)) { smallShow(both); idb.put("meta", both, "small").catch(() => { }); }
@@ -3262,25 +3173,9 @@ function CookingOrganizer() {
     smallTimer.current = setTimeout(go, 1200);
   }, [pantry, plan, shopping, customTemps, cookProgress, theme, background, ready, user, smallSync]);
 
-  /* "auto" leaves it to the system, which is what most people want most of the
-     time; the explicit settings are for when it's wrong. */
-  useEffect(() => {
-    const apply = () => {
-      const wantDark = dark === "dark" ||
-        (dark === "auto" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
-      document.documentElement.setAttribute("data-theme", wantDark ? "dark" : "light");
-    };
-    apply();
-    if (dark !== "auto" || !window.matchMedia) return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    mq.addEventListener ? mq.addEventListener("change", apply) : mq.addListener(apply);
-    return () => { mq.removeEventListener ? mq.removeEventListener("change", apply) : mq.removeListener(apply); };
-  }, [dark]);
-  const changeDark = (d) => { setDark(d); idb.put("meta", d, "dark").catch(() => { }); };
-
   const setBackground = (b) => {
     setBackgroundState(b);
-    idb.put("meta", b, "background").catch(() => { });
+    idb.put("meta", b, "wash").catch(() => { });
   };
   /* The picture is stored like any other photo — downscaled, as a Blob — but
      under a reserved key so the orphan sweep leaves it alone. */
@@ -3309,7 +3204,7 @@ function CookingOrganizer() {
       };
     }
     const preset = BACKGROUNDS.find((b) => b.id === background.id) || BACKGROUNDS[0];
-    return preset ? { background: preset.css, backgroundAttachment: "fixed" } : {};
+    return preset && preset.id !== "paper" ? { background: preset.css, backgroundAttachment: "fixed" } : {};
   }, [background, customBgUrl]);
 
   /* ---------- save ---------- */
@@ -3347,7 +3242,7 @@ function CookingOrganizer() {
       setDirty(false);
       setSaveError("");
       refreshUsage();
-      if (!quiet) flash("Saved ✓ (" + list.length + " meals)");
+      if (!quiet) flash("Saved ✓");
     } catch (err) {
       /* A failed autosave used to be swallowed: nothing was written, nothing was
          said, and the header sat on "saving…" indefinitely while you carried on
@@ -3392,7 +3287,7 @@ function CookingOrganizer() {
     const blob = new Blob([JSON.stringify(payload, null, 1)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "cookbook-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    a.download = "cooking-backup-" + new Date().toISOString().slice(0, 10) + ".json";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 20000);
     flash("Backup file downloaded.");
@@ -3432,7 +3327,7 @@ function CookingOrganizer() {
         resetHistory();
         setMeals(restored);
         touched();
-        flash("Backup loaded (" + restored.length + " meals) — press Save to keep it.");
+        flash("Backup loaded (" + restored.length + (restored.length === 1 ? " meal)." : " meals)."));
       } catch { flash("That file doesn't look like a cookbook backup."); }
     };
     r.readAsText(file);
@@ -3460,7 +3355,7 @@ function CookingOrganizer() {
       touched();
       await refreshBackups();
       setTab("meals");
-      flash("Restored backup " + b.code + " (" + restored.length + " meals).");
+      flash("Back as it was: " + restored.length + (restored.length === 1 ? " meal." : " meals."));
     } catch { flash("Couldn't restore that backup."); }
   };
 
@@ -3558,7 +3453,7 @@ function CookingOrganizer() {
     setMeals((ms) => ms.filter((m) => m.id !== meal.id));
     touched();
     setTab("meals");
-    flash(code ? "Deleted “" + meal.name + "”. Backup " + code + " has it if you want it back."
+    flash(code ? "Deleted “" + meal.name + "”. It is still in the older state " + code + ", under ⚙ More."
                : "Deleted “" + meal.name + "”.");
   };
 
@@ -3684,19 +3579,20 @@ function CookingOrganizer() {
     try { Shelf.tell(w.up.length, w.down.length); } catch { /* My Shelf was closed */ }
   }, [meals, ready]);
 
-  /* My Shelf's Back closes what is open here before it leaves */
+  /* My Shelf's Back closes what is open here, then goes to where a meal or a
+     page was opened from; from one of the four tabs it leaves (false). */
   const backState = useRef({});
-  backState.current = { cookId, pasteOpen, tab };
+  backState.current = { cookId, pasteOpen, confirmDelete };
   useEffect(() => {
     window.__addonOwnBack = () => {
       const s = backState.current;
       if (document.querySelector(".lightbox")) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return true; }
+      if (s.confirmDelete) { setConfirmDelete(null); return true; }
       if (s.cookId) { setCookId(null); return true; }
       if (s.pasteOpen) { setPasteOpen(false); return true; }
-      if (s.tab !== "meals") { setTab("meals"); return true; }
-      return false;
+      return goBack();
     };
-  }, []);
+  }, [goBack]);
 
   /* ---------- cloud sync ---------- */
   const syncNow = useCallback(async () => {
@@ -3840,10 +3736,10 @@ function CookingOrganizer() {
     backups, busy: !ready, signedIn: !!user,
     onCreate: async (label) => {
       const c = await makeSnapshot(label || "manual");
-      if (c) flash("Backup created — code " + c + (label ? " (" + label + ")" : "") + ".");
+      if (c) flash("Kept, as " + c + ".");
     },
     onRestore: restoreSnapshot,
-    onDelete: async (code) => { await idb.del("backups", code); await refreshBackups(); flash("Backup " + code + " deleted."); },
+    onDelete: async (code) => { await idb.del("backups", code); await refreshBackups(); flash("State " + code + " deleted."); },
   };
 
   const backgroundPanel = {
@@ -3853,102 +3749,98 @@ function CookingOrganizer() {
 
   const cooking = meals.find((m) => m.id === cookId);
   const open = meals.find((m) => m.id === tab);
-  const TABS = [
-    ["meals", "Meals"], ["search", "Search"], ["pantry", "What can I cook?"],
-    ["temps", "Temps & times"], ["overview", "Storage & backups"],
-  ];
+  const lit = MAIN.includes(tab) ? tab : trail.current.find((x) => MAIN.includes(x)) || "meals";
+  const press = (id) => { setCookId(null); setPasteOpen(false); setTab(id); };
+  const pressRef = useRef(press);
+  pressRef.current = press;
+
+  /* Its tabs in My Shelf's strip on a computer; on a phone they are at the foot
+     of this page, and the strip has only the way back. */
+  useEffect(() => { window.__addonTab = (id) => pressRef.current(id); }, []);
+  useEffect(() => {
+    if (!IN_SHELF) return;
+    try {
+      window.parent.addonHead("cook", narrow ? [] : MAIN.map((id) => ({ id, word: TAB_NAMES[id], i: id === "more" ? "⚙" : "", on: id === lit })));
+    } catch { /* My Shelf was closed */ }
+  }, [lit, narrow]);
+
+  const from = trail.current[trail.current.length - 1] || "meals";
+  const fromMeal = meals.find((m) => m.id === from);
+  const back = html`
+    <button className="btn btn-ghost back" onClick=${() => { if (!goBack()) setTab("meals"); }}>‹ ${
+      from === "meals" ? "All meals" : TAB_NAMES[from] || (fromMeal && fromMeal.name) || "Back"}</button>`;
+  const haveCount = Object.values(pantry.have || {}).filter(Boolean).length;
 
   return html`
     <div className="app" style=${bgStyle}>
-      <${Frame} theme=${theme} barKey=${tab + "|" + (open ? open.name : "")} />
-      <header className="top">
-        <div className="brand">The Cookbook Board</div>
-        <nav className="tabs">
-          ${TABS.map(([id, label]) => html`
-            <button key=${id} className=${tab === id ? "tab-on" : ""} onClick=${() => setTab(id)}>${label}</button>`)}
-          ${open && html`<button className="tab-on tab-meal">${open.name || "Meal"}</button>`}
-        </nav>
-        <div className="top-right">
-          <label className="frame-sel">Frame
-            <select value=${theme} onChange=${(e) => changeTheme(e.target.value)}>
-              ${Object.entries(FRAMES).map(([k, f]) => html`<option key=${k} value=${k}>${f.label}</option>`)}
-            </select>
-          </label>
-          <label className="frame-sel">Light
-            <select value=${dark} onChange=${(e) => changeDark(e.target.value)}>
-              <option value="auto">Match my device</option>
-              <option value="light">Always light</option>
-              <option value="dark">Always dark</option>
-            </select>
-          </label>
-          <span className=${"savestate" + (saveError ? " savestate-error" : dirty ? " savestate-dirty" : "")}>
-            ${saveError ? "⚠ Not saved" : dirty ? "Saving…" : "Auto-saved ✓"}
-          </span>
-          <button className="btn btn-primary" onClick=${() => saveAll(false)}>Save</button>
-        </div>
-      </header>
+      <${Frame} theme=${theme} />
+      ${!narrow && !IN_SHELF && html`
+        <header className="top">
+          <div className="brand">🍳 Cooking</div>
+          <nav className="tabs" aria-label="Its pages">
+            ${MAIN.map((id) => html`
+              <button key=${id} className=${lit === id ? "tab-on" : ""} aria-current=${lit === id ? "page" : undefined} onClick=${() => press(id)}>${TAB_NAMES[id]}</button>`)}
+          </nav>
+        </header>`}
 
       ${saveError && html`
         <div className="save-banner">
           <b>${saveError}</b> Your meals are still here in this window, but they aren't being written to
-          disk — closing the tab would lose recent changes.
+          disk: closing it would lose what you changed last.
           <button className="btn" onClick=${backup}>Download a backup now</button>
           <button className="btn" onClick=${() => saveAll(false)}>Try saving again</button>
         </div>`}
 
       ${MISSING_FILES.length > 0 && html`
         <div className="missing-banner">
-          <b>${MISSING_FILES.join(" and ")}</b> ${MISSING_FILES.length > 1 ? "didn't" : "didn't"} load.
-          Your meals are fine, but
+          <b>${MISSING_FILES.join(" and ")}</b> didn't load. Your meals are fine, but
           ${!window.COOK_TEMPS ? " the temperature charts, pantry list and built-in recipes are empty" : ""}
           ${MISSING_FILES.length > 1 ? " and" : ""}
-          ${!window.RecipeParser ? " pasting a recipe won't work" : ""}.
-          Upload ${MISSING_FILES.length > 1 ? "those files" : "that file"} next to index.html and reload.
+          ${!window.RecipeParser ? " pasting a recipe won't work" : ""}. Reload the page to try again.
         </div>`}
 
+      <${Garland} theme=${theme} />
       ${!ready
-        ? html`<div className="loading">Opening the cookbook…</div>`
-        : open
-        ? html`
-          <div className="page">
-            <button className="btn btn-ghost back" onClick=${() => setTab("meals")}>← All meals</button>
+        ? html`<div className="loading">Opening your meals…</div>`
+        : html`
+        <main className="page">
+          ${!MAIN.includes(tab) && back}
+          ${open ? html`
             <${MealDetail} meal=${open} update=${updateMeal(open.id)} onDelete=${() => setConfirmDelete(open)}
               have=${haveSet} onPasteRecipe=${() => setPasteOpen(true)} onCook=${() => setCookId(open.id)}
               onAddToShopping=${addToShopping} inShopping=${(shopping.mealIds || []).includes(open.id)}
-              offerUndo=${offerUndo} />
-          </div>`
-        : tab === "meals"
-        ? html`
-          <div className="page">
-            <${MealsTab} meals=${meals} onOpen=${setTab} onFav=${toggleFav} onNew=${addMeal}
-              onPasteRecipe=${() => setPasteOpen(true)} onCook=${setCookId} />
-          </div>`
-        : tab === "search"
-        ? html`
-          <div className="page">
-            <${SearchTab} meals=${meals} onOpen=${setTab} onFav=${toggleFav} />
-          </div>`
-        : tab === "pantry"
-        ? html`
-          <div className="page">
-            <${PantryTab} meals=${meals} pantry=${pantry} setPantry=${setPantry}
-              onOpen=${setTab} onAddStarter=${addStarter}
-              shopping=${shopping} setShopping=${setShopping}
-              plan=${plan} setPlan=${setPlan} onCook=${setCookId} />
-          </div>`
-        : tab === "temps"
-        ? html`
-          <div className="page">
-            <${TempsTab} meals=${meals} onInsert=${insertTable}
-              customTemps=${customTemps} setCustomTemps=${setCustomTemps} />
-          </div>`
-        : html`
-          <div className="page">
-            <${Overview} meals=${meals} status=${status} usage=${usage} cloud=${cloud}
-              backupsPanel=${backupsPanel} background=${backgroundPanel}
-              onSave=${() => saveAll(false)} onBackup=${backup} onRestoreFile=${restoreFile}
-              onLoad=${async () => { const n = await loadAll(); flash(n ? "Restored last save (" + n + " meals)." : "No save found yet."); }} />
-          </div>`}
+              offerUndo=${offerUndo} />`
+          : tab === "week" ? html`
+            <${WeekPlan} meals=${meals} plan=${plan} setPlan=${setPlan} onOpen=${setTab} onCook=${setCookId}
+              onSendToShopping=${(ids) => { setShopping((s) => ({ ...s, mealIds: [...new Set([...(s.mealIds || []), ...ids])] })); setTab("shop"); }} />`
+          : tab === "shop" ? html`
+            <${ShoppingList} meals=${meals} pantry=${pantry} shopping=${shopping} setShopping=${setShopping} onPantry=${() => setTab("pantry")} />`
+          : tab === "cookable" ? html`
+            <${Cookable} meals=${meals} have=${haveSet} haveCount=${haveCount} onOpen=${setTab} onAddStarter=${addStarter} onPantry=${() => setTab("pantry")} />`
+          : tab === "pantry" ? html`
+            <${Pantry} pantry=${pantry} setPantry=${setPantry} haveCount=${haveCount} />`
+          : tab === "temps" ? html`
+            <${TempsTab} meals=${meals} onInsert=${insertTable} customTemps=${customTemps} setCustomTemps=${setCustomTemps} />`
+          : tab === "more" ? html`
+            <${MoreTab} meals=${meals} usage=${usage} cloud=${cloud} haveCount=${haveCount} onGo=${setTab}
+              look=${{ ...backgroundPanel, theme, setTheme: changeTheme }} older=${backupsPanel}
+              onBackup=${backup} onRestoreFile=${restoreFile} />`
+          : html`
+            <${Frag}>
+              ${authKnown && !user && html`
+                <div className="signline"><span>This device isn't signed in to Cooking: what you add here stays here.</span>
+                  <button className="btn" onClick=${() => setTab("more")}>Sign in</button></div>`}
+              <${MealsTab} meals=${meals} view=${view} setView=${setView} narrow=${narrow} onOpen=${setTab} onFav=${toggleFav}
+                onNew=${addMeal} onPasteRecipe=${() => setPasteOpen(true)} onCook=${setCookId} />
+            <//>`}
+        </main>`}
+      <${Garland} theme=${theme} foot=${true} />
+
+      ${narrow && html`
+        <nav className="botbar" aria-label="Its pages">
+          ${[["meals", "🍽"], ["week", "🗓"], ["shop", "🛒"], ["more", "⚙"]].map(([id, i]) => html`
+            <button key=${id} className=${lit === id ? "tab-on" : ""} aria-current=${lit === id ? "page" : undefined} onClick=${() => press(id)}><i>${i}</i>${TAB_NAMES[id]}</button>`)}
+        </nav>`}
 
       ${pasteOpen && html`
         <${RecipePaste} onClose=${() => setPasteOpen(false)}
@@ -3964,7 +3856,7 @@ function CookingOrganizer() {
               ${confirmDelete.items.filter((i) => i.kind === "image").length}
               ${confirmDelete.items.filter((i) => i.kind === "image").length === 1 ? " photo" : " photos"}
               ${" and everything on its page"}${Sync.user ? ", on this device and any other you've synced" : ""}.
-              A backup is taken first and you'll get its code, so this can be undone.
+              An older state is kept first, under ⚙ More, so this can be undone.
             </p>
             <div className="modal-btns">
               <button className="btn btn-danger" onClick=${() => reallyDelete(confirmDelete)}>Delete it</button>
@@ -3986,7 +3878,7 @@ function CookingOrganizer() {
             <button onClick=${takeUndo}>Undo</button>
             <button className="toast-x" aria-label="Dismiss" onClick=${() => setUndo(null)}>✕</button>
           </div>`
-        : status && tab !== "overview" && html`<div className="toast">${status}</div>`}
+        : status && html`<div className="toast">${status}</div>`}
     </div>`;
 }
 
@@ -3999,13 +3891,13 @@ function CookingOrganizer() {
 class ErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { err: null }; }
   static getDerivedStateFromError(err) { return { err }; }
-  componentDidCatch(err, info) { console.error("The Cookbook Board hit an error:", err, info); }
+  componentDidCatch(err, info) { console.error("Cooking hit an error:", err, info); }
   render() {
     if (!this.state.err) return this.props.children;
     return html`
       <div className="crash">
         <h2>Something in the app broke</h2>
-        <p>Your cookbook is safe — this is a display problem, nothing was deleted.</p>
+        <p>Your meals are safe: this is a display problem, nothing was deleted.</p>
         <pre>${String(this.state.err && this.state.err.message || this.state.err)}</pre>
         ${MISSING_FILES.length > 0 && html`
           <p className="crash-hint">

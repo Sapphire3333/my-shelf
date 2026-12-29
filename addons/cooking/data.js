@@ -200,7 +200,7 @@ window.PANTRY_GROUPS = [
    background dark enough to fight it would make the whole thing unreadable.
    `css` goes straight into the background shorthand. */
 window.BACKGROUNDS = [
-  { id: "paper", label: "Plain paper", css: "#F3F5EF" },
+  { id: "paper", label: "My Shelf's paper", css: "var(--bg)" },
   { id: "cream", label: "Cream", css: "#FAF6EC" },
   { id: "linen", label: "Linen", css: "repeating-linear-gradient(45deg,#F6F4EC,#F6F4EC 6px,#F1EEE3 6px,#F1EEE3 12px)" },
   { id: "grid", label: "Notebook grid", css: "linear-gradient(#E4E9DC 1px,transparent 1px) 0 0/22px 22px,linear-gradient(90deg,#E4E9DC 1px,transparent 1px) 0 0/22px 22px,#F5F7F0" },
