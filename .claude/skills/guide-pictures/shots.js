@@ -2559,6 +2559,12 @@ SHOTS["mu-player"] = { async at(dev) {
   const lyr = $('[data-mp="lyr"]', card); if (lyr && !$(".mplyrw", card)) { lyr.click(); await wait(300); }
   return { clip: box([card, fab], dev === "ph" ? 4 : 10), spots: { fab, toggle: $('[data-mp="toggle"]', card), bar: $('[data-mp="seek"]', card), vol: $('input[type="range"]', card), sleep: $("[data-mpsleep]", card), lyr: $('[data-mp="lyr"]', card), open: $(".mpopen a", card), out: $('[data-mp="out"]', card), bin: $('[data-mp="bin"]', card), shuffle: $('[data-music="shuffle"]', card) } };
 } };
+/* the same window pulled down to the words: with the song's picture on top they stand below a phone's edge */
+SHOTS["mu-words"] = { async at(dev) {
+  const r = await SHOTS["mu-player"].at(dev), card = need("#musicCard"), l = need('[data-mp="lyr"]', card);
+  card.scrollTop += l.getBoundingClientRect().top - card.getBoundingClientRect().top - (dev === "ph" ? 260 : 330); await wait(300);
+  return { clip: box([card], dev === "ph" ? 4 : 10), spots: { lyr: l, open: $(".mpopen a", card) } };
+} };
 /* a book's page: 🎵 Its songs at the top, ▸ 🎵 3 songs with ▶ Play under the title */
 SHOTS["mu-book"] = { async at(dev) {
   musicSeed();
