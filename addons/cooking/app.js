@@ -73,8 +73,9 @@ const GARLAND = [[[22, -15], [15, 20], [18, -8], [14, 12], [21, -22], [15, 30], 
   [[20, 14], [15, -20], [19, 10], [14, -18], [18, 8], [16, -25], [14, -10], [21, 24]]];
 
 /* The tabs, and the pages reached from one of them. */
-const MAIN = ["meals", "week", "shop", "more"];
-const TAB_NAMES = { meals: "Meals", week: "Week", shop: "Shopping", more: "More",
+const MAIN = ["tonight", "meals", "week", "shop", "more"];
+const TAB_SIGNS = { tonight: "🌙", meals: "🍽", week: "🗓", shop: "🛒", more: "⚙" };
+const TAB_NAMES = { tonight: "Tonight", meals: "Meals", week: "Week", shop: "Shopping", more: "More",
   cookable: "What can I cook?", pantry: "My pantry", temps: "Temps & times" };
 const IN_SHELF = !!window.__inShelf;
 
@@ -1656,7 +1657,7 @@ function MadeSheet({ meal, onClose, onKeep }) {
 /* Onto a day of the week, from the meal itself. */
 function PlanSheet({ meal, meals, plan, setPlan, onClose }) {
   const days = Array.from({ length: 8 }, (_, i) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i); return d; });
-  const nameOf = (id) => (meals.find((m) => m.id === id) || {}).name;
+  const nameOf = (id) => (isWords(id) ? id.slice(1) : (meals.find((m) => m.id === id) || {}).name);
   return html`
     <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal modal-sm" role="dialog" aria-modal="true">
@@ -1942,7 +1943,7 @@ function Fold({ id, title, small, className, children }) {
       setOpen(is);
       try { localStorage.setItem(key, is ? "1" : ""); } catch { /* private window */ }
     }}>
-      <summary>${title} <small>${small}</small></summary>
+      <summary><span className="nobr">${title}</span> <small>${small}</small></summary>
       ${open && children}
     </details>`;
 }
@@ -2491,89 +2492,95 @@ function weekStart(offsetWeeks) {
   return d;
 }
 
-function WeekPlan({ meals, plan, setPlan, onOpen, onCook, onSendToShopping }) {
-  const [week, setWeek] = useState(0);
-  const [adding, setAdding] = useState(null);       // the day key being added to
-  const start = weekStart(week);
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(start); d.setDate(d.getDate() + i); return d;
-  });
-  const today = dayKey(new Date());
-  const byId = new Map(meals.map((m) => [m.id, m]));
+/* ------------------------------------------------------------------ */
+/*  What a day of the plan holds: meals by their id, and plain words   */
+/*  ("=Leftovers", "=Out"), which need no recipe and buy nothing.       */
+/* ------------------------------------------------------------------ */
+const isWords = (x) => String(x).charAt(0) === "=";
+const planned = (plan, key, byId) => (plan[key] || []).map((x, i) => (isWords(x) ? { i, words: x.slice(1) } : { i, id: x, meal: byId.get(x) })).filter((x) => x.words || x.meal);
+const DAY_WORDS = ["Leftovers", "Out", "From the freezer", "Something quick"];
 
-  const label = start.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + " – " +
-    days[6].toLocaleDateString(undefined, { day: "numeric", month: "short" });
-
-  const add = (key, id) => {
-    setPlan((p) => ({ ...p, [key]: [...(p[key] || []), id] }));
-    setAdding(null);
-  };
-  const remove = (key, i) => setPlan((p) => ({ ...p, [key]: (p[key] || []).filter((_, j) => j !== i) }));
-
-  const weekMealIds = [...new Set(days.flatMap((d) => plan[dayKey(d)] || []))].filter((id) => byId.has(id));
-
+/* Which meal for a day: big rows, one box to find by, and what is typed can stand as it is. */
+function DaySheet({ day, meals, onPick, onClose }) {
+  const [q, setQ] = useState("");
+  const needle = q.trim().toLowerCase();
+  const L = [...meals].filter((m) => !needle || (m.name + " " + (m.ingredients || []).join(" ")).toLowerCase().includes(needle))
+    .sort((a, b) => (needle ? (b.name.toLowerCase().includes(needle) ? 1 : 0) - (a.name.toLowerCase().includes(needle) ? 1 : 0) : 0) || (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || a.name.localeCompare(b.name));
+  const exact = meals.find((m) => m.name.toLowerCase() === needle);
   return html`
-    <${Frag}>
-      <div className="plan-head">
-        <h3 className="sec-h" style=${{ margin: 0 }}>Week plan</h3>
-        <div className="plan-nav">
-          <button className="btn" onClick=${() => setWeek((w) => w - 1)} aria-label="Previous week">←</button>
-          <span>${week === 0 ? "This week" : week === 1 ? "Next week" : week === -1 ? "Last week" : label}</span>
-          <button className="btn" onClick=${() => setWeek((w) => w + 1)} aria-label="Next week">→</button>
-          ${week !== 0 && html`<button className="btn btn-ghost" onClick=${() => setWeek(0)}>Today</button>`}
+    <div className="modal-back sheet-back" onPointerDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal modal-sm sheet" role="dialog" aria-modal="true">
+        <div className="modal-head"><h3>${day.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</h3><button className="mini-x" aria-label="Close" onClick=${onClose}>✕</button></div>
+        <input className="big-box" value=${q} placeholder="Find a meal, or type your own words" aria-label="Find a meal, or type your own words"
+          onChange=${(e) => setQ(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && needle) onPick(exact ? exact.id : L.length === 1 ? L[0].id : "=" + q.trim()); }} />
+        <div className="pick-words">
+          ${(needle && !exact ? [q.trim()] : needle ? [] : DAY_WORDS).map((w) => html`<${Chip} key=${w} onClick=${() => onPick("=" + w)}>${needle ? "＋ “" + w + "”" : w}<//>`)}
+        </div>
+        <div className="ways picks">
+          ${L.map((m) => html`
+            <button key=${m.id} onClick=${() => onPick(m.id)}>
+              <span className="mrow-img pick-img"><${MealPic} meal=${m} /></span>
+              <span><b>${m.name}</b><small>${bare(m) ? "Only a name so far" : m.prepTime + " min · " + cookedSummary({ ...m, link: "" })}</small></span></button>`)}
         </div>
       </div>
-      <p className="sub">${label} · plan what you're cooking, then send the whole week to the shopping list.</p>
+    </div>`;
+}
 
-      ${meals.length === 0
-        ? html`<p className="sub">Add some meals first and they'll be pickable here.</p>`
-        : html`
-          <${Frag}>
-            <div className="plan-grid">
-              ${days.map((d) => {
-                const key = dayKey(d);
-                const ids = plan[key] || [];
-                return html`
-                  <div key=${key} className=${"plan-day" + (key === today ? " plan-today" : "")}>
-                    <div className="plan-date">
-                      <b>${d.toLocaleDateString(undefined, { weekday: "short" })}</b>
-                      <span>${d.getDate()}</span>
-                    </div>
-                    ${ids.map((id, i) => {
-                      const m = byId.get(id);
-                      if (!m) return null;
-                      return html`
-                        <div key=${i} className="plan-meal">
-                          <button className="plan-name" onClick=${() => onOpen(id)} title=${m.name}>${m.name}</button>
-                          <button className="plan-cook" title=${"Cook " + m.name} onClick=${() => onCook(id)}>▶</button>
-                          <button className="plan-x" title="Remove" onClick=${() => remove(key, i)}>✕</button>
-                        </div>`;
-                    })}
-                    ${adding === key
-                      ? html`
-                        <select className="plan-pick" autoFocus size="1"
-                          onChange=${(e) => e.target.value && add(key, e.target.value)}
-                          onBlur=${() => setAdding(null)}>
-                          <option value="">Choose a meal…</option>
-                          ${meals.map((m) => html`<option key=${m.id} value=${m.id}>${m.name}</option>`)}
-                        </select>`
-                      : html`<button className="plan-add" onClick=${() => setAdding(key)}>+ Add</button>`}
-                  </div>`;
-              })}
-            </div>
+function WeekPlan({ meals, plan, setPlan, onOpen, onSendToShopping, inShopping, offerUndo }) {
+  const [week, setWeek] = useState(0);
+  const [adding, setAdding] = useState(null);       // the day being added to
+  const start = weekStart(week);
+  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d; });
+  const today = dayKey(new Date());
+  const byId = new Map(meals.map((m) => [m.id, m]));
+  const short = (d) => d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const ids = [...new Set(days.flatMap((d) => planned(plan, dayKey(d), byId).filter((x) => x.meal).map((x) => x.id)))];
+  const toBuy = ids.filter((id) => !inShopping.includes(id));
+  const any = days.some((d) => (plan[dayKey(d)] || []).length);
 
-            <div className="plan-foot">
-              <button className="btn btn-primary" disabled=${!weekMealIds.length}
-                onClick=${() => onSendToShopping(weekMealIds)}>
-                Send ${weekMealIds.length || ""} meal${weekMealIds.length === 1 ? "" : "s"} to the shopping list
-              </button>
-              ${weekMealIds.length > 0 && html`
-                <button className="btn" onClick=${() => {
-                  setPlan((p) => { const next = { ...p }; days.forEach((d) => delete next[dayKey(d)]); return next; });
-                }}>Clear this week</button>`}
-            </div>
-          <//>`}
-    <//>`;
+  const add = (key, x) => { setPlan((p) => ({ ...p, [key]: [...(p[key] || []), x] })); setAdding(null); };
+  const remove = (key, i, name) => {
+    const was = plan[key];
+    setPlan((p) => ({ ...p, [key]: (p[key] || []).filter((_, j) => j !== i) }));
+    offerUndo("“" + name + "” taken off.", () => setPlan((p) => ({ ...p, [key]: was })));
+  };
+  const clear = () => {
+    const was = Object.fromEntries(days.map((d) => [dayKey(d), plan[dayKey(d)]]).filter(([, v]) => v));
+    setPlan((p) => { const next = { ...p }; days.forEach((d) => delete next[dayKey(d)]); return next; });
+    offerUndo("The week is empty.", () => setPlan((p) => ({ ...p, ...was })));
+  };
+
+  return html`
+    <div>
+      <div className="shop-top">
+        <h3 className="sec-h">${week === 0 ? "This week" : week === 1 ? "Next week" : week === -1 ? "Last week" : "The week of " + short(start)} <span className="count">${short(start)} – ${short(days[6])}</span></h3>
+        <button className="btn" onClick=${() => setWeek((w) => w - 1)} aria-label="The week before">‹</button>
+        ${week !== 0 && html`<button className="btn" onClick=${() => setWeek(0)}>This week</button>`}
+        <button className="btn" onClick=${() => setWeek((w) => w + 1)} aria-label="The week after">›</button>
+      </div>
+      <div className="wk">
+        ${days.map((d) => {
+          const key = dayKey(d);
+          return html`
+            <section key=${key} className=${"wk-day" + (key === today ? " wk-today" : key < today ? " wk-past" : "")} aria-label=${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}>
+              <div className="wk-date"><b>${d.toLocaleDateString(undefined, { weekday: "short" })}</b><span>${d.getDate()}</span></div>
+              <div className="wk-in">
+                ${planned(plan, key, byId).map((x) => html`
+                  <div key=${x.i} className=${"wk-meal" + (x.words ? " wk-words" : "")}>
+                    ${x.words ? html`<span>${x.words}</span>` : html`<button onClick=${() => onOpen(x.id)}>${x.meal.name}</button>`}
+                    <button className="btn-x" aria-label=${"Take off " + (x.words || x.meal.name)} onClick=${() => remove(key, x.i, x.words || x.meal.name)}>✕</button>
+                  </div>`)}
+                <button className="wk-add" onClick=${() => setAdding(d)}>＋ Add</button>
+              </div>
+            </section>`;
+        })}
+      </div>
+      <div className="put-line" style=${{ marginTop: 14 }}>
+        ${ids.length > 0 && html`<button className="btn btn-primary" disabled=${!toBuy.length} onClick=${() => onSendToShopping(ids)}>${toBuy.length ? "🛒 Put this week on the shopping list" : "✓ All of it is on the shopping list"}</button>`}
+        ${any && html`<button className="btn btn-ghost" onClick=${clear}>Empty this week</button>`}
+      </div>
+      ${adding && html`<${DaySheet} day=${adding} meals=${meals} onClose=${() => setAdding(null)} onPick=${(x) => add(dayKey(adding), x)} />`}
+    </div>`;
 }
 
 /* one and many are the same thing to buy */
@@ -2781,6 +2788,122 @@ function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds
             </div>
           </div>
         </div>`}
+    </div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Tonight, the first page                                            */
+/*  What is planned for today; with nothing planned three ideas from   */
+/*  the reader's own meals, each with its reason (ideasFor): one there  */
+/*  is everything for, one not made for longest, one that is quick. A   */
+/*  day has its own three, and ↻ deals others.                         */
+/* ------------------------------------------------------------------ */
+function ideasFor(meals, have, turn) {
+  const real = meals.filter((m) => !bare(m)), main = real.filter((m) => /Dinner|Lunch/.test(m.mealType));
+  const pool = main.length >= 3 ? main : real, used = new Set(), out = [];
+  const month = (t) => new Date(t).toLocaleDateString(undefined, new Date(t).getFullYear() === new Date().getFullYear() ? { month: "long" } : { month: "long", year: "numeric" });
+  const deal = (L, why) => {
+    const free = L.filter((m) => !used.has(m.id));
+    if (!free.length) return;
+    const m = free[turn % Math.min(free.length, 4)];
+    used.add(m.id); out.push({ meal: m, why: why(m) });
+  };
+  const missing = new Map(pool.map((m) => [m.id, scoreRecipe({ ingredients: (m.ingredients || []).filter((x) => x.trim() && !isHead(x)) }, have)]).filter(([, s]) => s));
+  const all = pool.filter((m) => missing.has(m.id) && !missing.get(m.id).missing.length);
+  if (all.length) deal(all, () => "You have everything for it");
+  else deal(pool.filter((m) => missing.has(m.id) && missing.get(m.id).missing.length <= 2).sort((a, b) => missing.get(a.id).missing.length - missing.get(b.id).missing.length), (m) => "Only " + missing.get(m.id).missing.map((x) => (Parser.thingOf ? Parser.thingOf(x) : x).toLowerCase()).join(" and ") + " to buy");
+  const ago = Date.now() - 14 * 86400000;
+  deal(pool.filter((m) => lastCooked(m) && lastCooked(m) < ago).sort((a, b) => lastCooked(a) - lastCooked(b)), (m) => {
+    const weeks = Math.round((Date.now() - lastCooked(m)) / 604800000);
+    return weeks < 9 ? "Not made for " + weeks + " weeks" : "Not made since " + month(lastCooked(m));
+  });
+  deal(pool.filter((m) => m.prepTime <= 25).sort((a, b) => a.prepTime - b.prepTime), () => "Quick");
+  deal(pool.filter((m) => toTry(m)), () => "To try");
+  deal(pool.filter((m) => m.rating >= 8 || m.favorite), () => "One of your best");
+  deal(pool, () => "From your meals");
+  return out.slice(0, 3);
+}
+
+function Tonight({ meals, plan, setPlan, have, buy, shopFor, onOpen, onCook, onMade, onNew, onGo, onTries, offerUndo }) {
+  const [turn, setTurn] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [made, setMade] = useState(null);
+  const now = new Date(), key = dayKey(now), byId = new Map(meals.map((m) => [m.id, m]));
+  const L = planned(plan, key, byId), tries = meals.filter(toTry);
+  const day = Math.floor((now.getTime() - now.getTimezoneOffset() * 60000) / 86400000);
+  const ideas = useMemo(() => ideasFor(meals, have, day + turn), [meals, have, day, turn]);
+  const madeToday = (m) => (m.cookLog || []).some((t) => dayKey(new Date(t)) === key);
+  const week = Array.from({ length: 7 }, (_, i) => { const d = weekStart(0); d.setDate(d.getDate() + i); return d; });
+  const put = (x) => { setPlan((p) => ({ ...p, [key]: [...(p[key] || []), x] })); setAdding(false); };
+  const off = (x) => {
+    const was = plan[key];
+    setPlan((p) => ({ ...p, [key]: (p[key] || []).filter((_, j) => j !== x.i) }));
+    offerUndo("“" + (x.words || x.meal.name) + "” is off tonight.", () => setPlan((p) => ({ ...p, [key]: was })));
+  };
+
+  return html`
+    <div className="home">
+      <div className="home-main">
+        <h3 className="sec-h">Tonight <span className="count">${now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</span></h3>
+        ${L.map((x) => (x.words ? html`
+          <div key=${x.i} className="tonight"><div className="tonight-txt"><b>${x.words}</b><div className="acts"><button className="btn" onClick=${() => off(x)}>Something else</button></div></div></div>`
+        : html`
+          <div key=${x.i} className="tonight">
+            <button className="tonight-pic" aria-label=${"Open " + x.meal.name} onClick=${() => onOpen(x.id)}><${MealPic} meal=${x.meal} /></button>
+            <div className="tonight-txt">
+              <button className="tonight-name" onClick=${() => onOpen(x.id)}>${x.meal.name}</button>
+              <p>${bare(x.meal) ? "Only a name so far" : x.meal.prepTime + " min · " + x.meal.device}${lastWish(x.meal) ? html`<span className="wish">Last time: “${lastWish(x.meal).say}”</span>` : ""}</p>
+              <div className="acts">
+                ${madeToday(x.meal) ? html`<span className="made-today">✓ Made today</span>` : html`
+                  <${Frag}><button className="btn btn-cook" onClick=${() => onCook(x.id)}>▶ Cook</button>
+                    <button className="btn" onClick=${() => setMade(x.meal)}>✓ Made it</button><//>`}
+                <button className="btn" onClick=${() => off(x)}>Something else</button>
+              </div>
+            </div>
+          </div>`))}
+
+        ${!L.length && (ideas.length >= 3 || (ideas.length && meals.length >= 3) ? html`
+          <${Frag}>
+            <p className="sub">Nothing planned. Three ideas from your own meals:</p>
+            <div className="mrows">
+              ${ideas.map(({ meal: m, why }) => html`
+                <div key=${m.id} className="mrow" onClick=${() => onOpen(m.id)}>
+                  <div className="mrow-img"><${MealPic} meal=${m} /></div>
+                  <div className="mrow-txt"><span className="why">${why}</span><button onClick=${(e) => { e.stopPropagation(); onOpen(m.id); }}>${m.name}</button><div>${m.prepTime} min</div></div>
+                  <button className="btn" onClick=${(e) => { e.stopPropagation(); put(m.id); }}>Tonight</button>
+                </div>`)}
+            </div>
+            <div className="put-line" style=${{ marginTop: 10 }}>
+              <button className="btn" onClick=${() => setTurn((t) => t + 1)}>↻ Others</button>
+              <button className="btn" onClick=${() => setAdding(true)}>Choose one</button>
+              <button className="btn btn-ghost" onClick=${() => onGo("cookable")}>What can I cook?</button>
+            </div>
+          <//>`
+        : html`
+          <div className="panel">
+            <p className="sub" style=${{ marginTop: 0 }}>Nothing planned yet, and ${meals.length ? "only " + meals.length + (meals.length === 1 ? " meal" : " meals") + " in the book" : "no meals in the book"}. With three this page has ideas for you.</p>
+            <div className="ways" style=${{ marginTop: 0, borderTop: "none" }}>
+              <button onClick=${onNew}><i>＋</i><span><b>A new meal</b><small>From a link, a photo, or just its name</small></span></button>
+              <button onClick=${() => onGo("cookable")}><i>🧺</i><span><b>A built-in one</b><small>Fourteen everyday recipes</small></span></button>
+              ${meals.length > 0 && html`<button onClick=${() => setAdding(true)}><i>🌙</i><span><b>Choose for tonight</b><small>One of yours, or plain words</small></span></button>`}
+            </div>
+          </div>`)}
+      </div>
+
+      <div className="home-side">
+        <h3 className="sec-h">This week</h3>
+        <button className="panel week-small" aria-label="The week, to plan it" onClick=${() => onGo("week")}>
+          ${week.map((d) => { const k = dayKey(d), W = planned(plan, k, byId).map((x) => x.words || x.meal.name); return html`
+            <span key=${k} className=${"week-row" + (k === key ? " week-now" : "")}><b>${d.toLocaleDateString(undefined, { weekday: "short" })}</b><span>${W.length ? W.join(", ") : "–"}</span></span>`; })}
+        </button>
+        <div className="panel buy-door"><i>🛒</i><span><b>${buy ? buy + (buy === 1 ? " thing" : " things") + " to buy" : "Nothing to buy"}</b><small>${shopFor ? "For " + shopFor + (shopFor === 1 ? " meal" : " meals") : buy ? "Added by hand" : "Put a meal or the week on the list"}</small></span>
+          <button className=${"btn" + (buy ? " btn-primary" : "")} onClick=${() => onGo("shop")}>Open the list</button></div>
+        ${tries.length > 0 && html`
+          <button className="panel tries" onClick=${onTries}><b>To try (${tries.length})</b><small>${tries.slice(-6).reverse().map((m) => m.name).join(" · ")}</small></button>`}
+      </div>
+
+      ${adding && html`<${DaySheet} day=${now} meals=${meals} onClose=${() => setAdding(false)} onPick=${put} />`}
+      ${made && html`<${MadeSheet} meal=${made} onClose=${() => setMade(null)} onKeep=${(at, say, mark) => { const id = made.id; setMade(null); onMade(id, at, say, mark); }} />`}
     </div>`;
 }
 
@@ -3310,7 +3433,7 @@ function MealsTab({ meals, view, setView, narrow, onOpen, onFav, onNew, onCook }
 /* ------------------------------------------------------------------ */
 function CookingOrganizer() {
   const [meals, setMeals] = useState([]);
-  const [tab, setTabState] = useState("meals"); // MAIN, SUB or <meal id>
+  const [tab, setTabState] = useState("tonight"); // one of MAIN, a page behind one, or a meal's id
   const narrow = useNarrow();
   const [status, setStatus] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -3354,7 +3477,7 @@ function CookingOrganizer() {
   /* Going from page to page. A tab starts afresh; a meal, or a page behind a
      tab, remembers where it was opened from (trail), so Back and the ‹ at its
      top lead there, and the page left is at the height it was read at. */
-  const tabRef = useRef("meals");
+  const tabRef = useRef("tonight");
   const trail = useRef([]);
   const heights = useRef({});
   const landAt = useRef(null);
@@ -3927,9 +4050,12 @@ function CookingOrganizer() {
     setCookProgress((p) => (p[id] ? { ...p, [id]: { done: {}, got: {}, at: Date.now() } } : p));
     setCookId(null);
     const m = mealsRef.current.find((x) => x.id === id), n = ((m && m.cookLog) || []).length + 1;
+    const wasOn = (shopping.mealIds || []).includes(id);
+    if (wasOn) setShopping((s) => ({ ...s, mealIds: (s.mealIds || []).filter((x) => x !== id) }));
     const gone = m ? usedUp(m, pantry).filter((w) => pantry.have[w] <= t + 86400000) : [], had = pantry;
     if (gone.length) setPantry((p) => gone.reduce((q, w) => pantrySet(q, w, false), p));
     offerUndo((n === 1 ? "Written down: the first time you made it." : "Written down: that is " + n + " times now.") + (gone.length ? " Out of the pantry, as used up: " + gone.join(", ") + "." : ""), () => {
+      if (wasOn) setShopping((s) => ({ ...s, mealIds: [...new Set([...(s.mealIds || []), id])] }));
       if (gone.length) setPantry((p) => ({ ...p, have: { ...p.have, ...Object.fromEntries(gone.map((w) => [w, had.have[w]])) } }));
       updateMeal(id)((x) => {
         const said = { ...(x.madeNotes || {}) }; delete said[t];
@@ -4194,6 +4320,7 @@ function CookingOrganizer() {
   const cooking = meals.find((m) => m.id === cookId);
   const open = meals.find((m) => m.id === tab);
   const lit = MAIN.includes(tab) ? tab : trail.current.find((x) => MAIN.includes(x)) || "meals";
+  const buying = useMemo(() => buyList(meals, pantry, shopping).filter((i) => !i.got).length, [meals, pantry, shopping]);
   const press = (id) => { setCookId(null); setPasteOpen(null); setTab(id); };
   const pressRef = useRef(press);
   pressRef.current = press;
@@ -4208,11 +4335,14 @@ function CookingOrganizer() {
     } catch { /* My Shelf was closed */ }
   }, [lit, narrow]);
 
+  const signLine = authKnown && !user && html`
+    <div className="signline"><span>This device isn't signed in to Cooking: what you add here stays here.</span>
+      <button className="btn" onClick=${() => setTab("more")}>Sign in</button></div>`;
   const from = trail.current[trail.current.length - 1] || "meals";
   const fromMeal = meals.find((m) => m.id === from);
   const back = html`
     <button className="btn btn-ghost back" onClick=${() => { if (!goBack()) setTab("meals"); }}>‹ ${
-      from === "meals" ? "All meals" : TAB_NAMES[from] || (fromMeal && fromMeal.name) || "Back"}</button>`;
+      from === "meals" ? "All meals" : from === "week" ? "The week" : TAB_NAMES[from] || (fromMeal && fromMeal.name) || "Back"}</button>`;
   const weekIds = [...new Set(Array.from({ length: 7 }, (_, i) => { const d = weekStart(0); d.setDate(d.getDate() + i); return plan[dayKey(d)] || []; }).flat())].filter((id) => meals.some((m) => m.id === id));
   const haveCount = Object.values(pantry.have || {}).filter(Boolean).length;
 
@@ -4248,7 +4378,7 @@ function CookingOrganizer() {
       ${!ready
         ? html`<div className="loading">Opening your meals…</div>`
         : html`
-        <main className="page">
+        <main className=${"page" + (tab === "week" ? " page-wide" : "")}>
           ${!MAIN.includes(tab) && back}
           ${open ? html`
             <${MealDetail} key=${open.id} meal=${open} meals=${meals} update=${updateMeal(open.id)} onDelete=${() => setConfirmDelete(open)}
@@ -4258,8 +4388,15 @@ function CookingOrganizer() {
               k=${portions[open.id] || 1} setK=${(v) => setPortions((p) => ({ ...p, [open.id]: v }))}
               onMade=${finishedCooking} offerUndo=${offerUndo} />`
           : tab === "week" ? html`
-            <${WeekPlan} meals=${meals} plan=${plan} setPlan=${setPlan} onOpen=${setTab} onCook=${setCookId}
+            <${WeekPlan} meals=${meals} plan=${plan} setPlan=${setPlan} onOpen=${setTab} offerUndo=${offerUndo} inShopping=${shopping.mealIds || []}
               onSendToShopping=${(ids) => { setShopping((s) => ({ ...s, mealIds: [...new Set([...(s.mealIds || []), ...ids])] })); setTab("shop"); }} />`
+          : tab === "tonight" ? html`
+            <${Frag}>
+              ${signLine}
+              <${Tonight} meals=${meals} plan=${plan} setPlan=${setPlan} have=${haveSet} buy=${buying} shopFor=${(shopping.mealIds || []).filter((id) => meals.some((m) => m.id === id)).length}
+                onOpen=${setTab} onCook=${setCookId} onMade=${finishedCooking} onNew=${() => setPasteOpen({})} onGo=${setTab} offerUndo=${offerUndo}
+                onTries=${() => { setView((v) => ({ ...v, ...NO_FILTER, made: "try" })); setTab("meals"); }} />
+            <//>`
           : tab === "shop" ? html`
             <${ShoppingList} meals=${meals} pantry=${pantry} setPantry=${setPantry} shopping=${shopping} setShopping=${setShopping}
               weekIds=${weekIds} onPantry=${() => setTab("pantry")} onOpen=${setTab} offerUndo=${offerUndo} />`
@@ -4275,9 +4412,6 @@ function CookingOrganizer() {
               onBackup=${backup} onRestoreFile=${restoreFile} />`
           : html`
             <${Frag}>
-              ${authKnown && !user && html`
-                <div className="signline"><span>This device isn't signed in to Cooking: what you add here stays here.</span>
-                  <button className="btn" onClick=${() => setTab("more")}>Sign in</button></div>`}
               <${MealsTab} meals=${meals} view=${view} setView=${setView} narrow=${narrow} onOpen=${setTab} onFav=${toggleFav}
                 onNew=${() => setPasteOpen({})} onCook=${setCookId} />
             <//>`}
@@ -4286,8 +4420,8 @@ function CookingOrganizer() {
 
       ${narrow && html`
         <nav className="botbar" aria-label="Its pages">
-          ${[["meals", "🍽"], ["week", "🗓"], ["shop", "🛒"], ["more", "⚙"]].map(([id, i]) => html`
-            <button key=${id} className=${lit === id ? "tab-on" : ""} aria-current=${lit === id ? "page" : undefined} onClick=${() => press(id)}><i>${i}</i>${TAB_NAMES[id]}</button>`)}
+          ${MAIN.map((id) => html`
+            <button key=${id} className=${lit === id ? "tab-on" : ""} aria-current=${lit === id ? "page" : undefined} onClick=${() => press(id)}><i>${TAB_SIGNS[id]}</i>${TAB_NAMES[id]}</button>`)}
         </nav>`}
 
       ${pasteOpen && html`
