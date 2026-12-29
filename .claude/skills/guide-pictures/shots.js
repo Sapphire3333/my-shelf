@@ -4251,6 +4251,35 @@ SHOTS["set-fold"] = { async at(dev) {
   return { clip: box({ x: m.left, y: r.y, w: m.width, h: Math.min(r.h, innerHeight - r.y - (dev === "ph" ? 66 : 4)) }, dev === "ph" ? 6 : 14), spots: { fold: need("[data-setfold=setThree]") } };
 } };
 
+/* ---- 🍳 Cooking, inside its frame: invented meals in the add-on's own database (this Chrome's profile is thrown away) ---- */
+const cookOpen = async (tab) => {
+  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const meal = (id, name, type, device, min, mark, ing, steps, ago) => ({ id, name, mealType: type, device, prepTime: min, rating: mark, favorite: id === "g1", coverId: null, variants: [], instructions: steps.map((s, i) => (i + 1) + ". " + s).join("\n"), notes: "", ingredients: ing, items: [], strokes: [], boardH: 640, created: 1, modified: 1, servings: 4, cookLog: ago ? [Date.now() - ago * 864e5] : [] });
+  const L = [meal("g1", "Lemon chicken traybake", "Dinner", "Oven", 45, 8.8, ["8 chicken thighs", "750 g potatoes", "2 lemons"], ["Heat the oven to 200°C.", "Halve the potatoes.", "Roast for 40 minutes."], 9),
+    meal("g2", "Chickpea and spinach curry", "Dinner", "Stovetop", 30, 8.4, ["2 tins chickpeas", "200 g spinach", "1 tin coconut milk"], ["Fry the spices.", "Simmer for 15 minutes."], 33),
+    meal("g3", "Tomato soup", "Lunch", "Stovetop", 35, 7.1, ["2 tins tomatoes", "1 lemon"], ["Simmer for 20 minutes."], 50), meal("g4", "Overnight oats", "Breakfast", "No-cook", 5, 0, ["50 g oats", "150 ml milk"], ["Stir and leave it overnight."], 0)];
+  const d = await new Promise((ok, no) => { const r = indexedDB.open("cookbook", 2); r.onupgradeneeded = () => { const b = r.result; b.createObjectStore("meals", { keyPath: "id" }); b.createObjectStore("images"); b.createObjectStore("meta"); b.createObjectStore("backups", { keyPath: "code" }); }; r.onsuccess = () => ok(r.result); r.onerror = no; });
+  const t = d.transaction(["meals", "meta"], "readwrite"); L.forEach(m => t.objectStore("meals").put(m));
+  const mon = -((new Date().getDay() + 6) % 7), plan = {}; ["g3", "g1", "g2", "=Leftovers", "", "=Out", "g1"].forEach((x, i) => { if (x) plan[day(mon + i)] = [x]; }); plan[day(0)] = ["g1"];
+  const M = { plan, settings: { theme: "leaves" }, shopping: { mealIds: ["g1", "g2", "g3"], ticked: { "coconut milk": true }, extra: ["Washing-up liquid"], usual: ["Milk", "Bread"] }, pantry: { have: { milk: true, "coconut milk": 1 }, custom: [] } };
+  for (const k in M) t.objectStore("meta").put(M[k], k); await new Promise(r => { t.oncomplete = r; }); d.close();
+  settings.addons = { cook: 1 }; addonOpen("cook");
+  let f = null; for (let i = 0; i < 80; i++) { await wait(150); f = $("#addonPage iframe"); try { if (f && f.contentWindow.document.querySelector(".page .sec-h")) break; } catch (e) { /* not there yet */ } }
+  const D = f.contentWindow.document, st = D.createElement("style"); st.textContent = ".signline{display:none!important}"; D.head.append(st);
+  if (tab) { f.contentWindow.__addonTab(tab); } await wait(700);
+  const z = f.getBoundingClientRect().width / f.contentWindow.innerWidth, o = f.getBoundingClientRect();
+  const at = e => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: o.left + r.left * z, y: o.top + r.top * z, w: r.width * z, h: r.height * z }; };
+  return { D, at, o, tabs: dev => (dev === "ph" ? at(D.querySelector(".botbar")) : $("#addonPage .adtabs").getBoundingClientRect()) };
+};
+const cookClip = (dev, C, last) => { const b = $("#addonPage").getBoundingClientRect(), e = last && C.at(last); return { x: 0, y: Math.round(b.top), w: innerWidth, h: Math.round(Math.min(innerHeight, dev === "ph" ? innerHeight : e ? e.y + e.h + 26 : innerHeight) - b.top) }; };
+SHOTS["cook-tonight"] = { async at(dev) {
+  const C = await cookOpen(""), D = C.D;
+  return { clip: cookClip(dev, C, D.querySelector(".tries") || D.querySelector(".buy-door")), spots: { tabs: C.tabs(dev), cook: C.at(D.querySelector(".tonight .btn-cook")), made: C.at(D.querySelectorAll(".tonight .btn")[1]), week: C.at(D.querySelector(".week-small")), buy: C.at(D.querySelector(".buy-door")) } };
+} };
+SHOTS["cook-shop"] = { async at(dev) {
+  const C = await cookOpen("shop"), D = C.D;
+  return { clip: cookClip(dev, C, D.querySelector(".doors")), spots: { list: C.at(D.querySelector(".buy-list .buy")), usual: C.at([...D.querySelectorAll(".shop-top .btn")].find(b => /usual/.test(b.textContent))), add: C.at(D.querySelector(".shop-add")), got: C.at(D.querySelector(".buy-done .shop-top")) } };
+} };
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
 for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
