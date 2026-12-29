@@ -210,4 +210,11 @@ class Chrome:
                 self.proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
-        shutil.rmtree(self.profile, ignore_errors=True)
+        # a helper process of Chrome's can hold a file for a moment after the browser has gone, and one pass then
+        # leaves a rest: try again until it is gone, ten seconds at most. A run cut off before close() leaves the
+        # whole folder (70 to 280 MB), which nothing here can help
+        for _ in range(20):
+            shutil.rmtree(self.profile, ignore_errors=True)
+            if not os.path.exists(self.profile):
+                break
+            time.sleep(0.5)
