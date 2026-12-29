@@ -3443,7 +3443,7 @@ SHOTS["lib-youtube"] = { async at(dev) {
   await goTo("lib:youtube"); await wait(700); fabOff(); const im = $("#ytRoom .ythr img"); if (im) { im.onerror = null; im.src = artCover("The Night|Ferry", 2); im.style.visibility = ""; }
   [["The Lantern|Keeper", 0], ["Salt and|Meridian", 3], ["A Harbour of|Small Lights", 1], ["Ember|Road", 2], ["The Orchard|Cipher", 3]].forEach(([t, i], k) => { const im = $$("#ytRoom .ytpc img")[k]; if (im) { im.onerror = null; im.loading = "eager"; im.src = artCover(t, i); } }); await wait(300);
   const pg = need(".abpages"), sh = need("#abShelf"), H = t => $$("#ytRoom .abh").find(e => e.textContent.startsWith(t)); await place(pg, 14);
-  return { clip: dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([pg, sh], 12), spots: { page: need('[data-abpage="yt"]'), top: vis($("#ytRoom .ythsay")), wait: vis(H("Waiting")), go: vis($('#ytRoom .ythac a')), chan: vis(H("The Fireside")) } };
+  return { clip: dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([pg, sh], 12), spots: { page: need('[data-abpage="yt"]'), top: vis($("#ytRoom .ythsay")), wait: vis(H("Waiting")), go: vis($('#ytRoom .ythac a')), chan: vis(H("The Fireside")), sort: vis($("#ytRoom .ytsort")) } };
 } };
 SHOTS["lib-audio"] = { at: dev => audioTab(dev, "audio") };
 SHOTS["lib-making"] = { at: dev => audioTab(dev, "making") };
