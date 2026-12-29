@@ -4,7 +4,8 @@
 // the app's diary pages, without waiting for tomorrow's backup in Drive; and so the
 // 📚 button at claude.ai, AO3 or fanfiction.net can leave a chat or a fic in your cloud
 // for whichever copy of My Shelf next syncs; and Claude can leave an answer to a 🐞 report.
-// Nothing else can be written through it.
+// Nothing else can be written through it. And it fetches a recipe's page for 🍳 Cooking,
+// since one web page may not read another.
 //
 // To set it up (once), from ⚙ Settings → 🔑 Keys and services → 🚪 A door for Claude,
 // which shows these steps with the text to copy:
@@ -50,6 +51,14 @@
 //                                   the button packs it ({id, here, chat, …}, at most
 //                                   GIVE_MAX characters), is kept in the meta table as
 //                                   the row inbox:<id> until a copy of My Shelf takes it
+//   POST ?ask=recipe                with your sign-in to My Shelf, sent by the app: {url}. The
+//                                   page at that address, as {ok, url, html}: scripts, styles
+//                                   and drawings taken out, but the tidy recipe many sites carry
+//                                   for search engines left in. The app does all the reading of
+//                                   it, so a site that changes is mended there and not here. A
+//                                   site that refuses is told as {ok: false, why, status}
+//   POST ?ask=picture               the same sign-in: {url}, one picture handed on as it is
+//                                   Both take only an ordinary web address, one the reader named.
 //
 // And at …/door/mcp it speaks the Model Context Protocol over HTTP (JSON-RPC by POST,
 // plain JSON answers), so the Claude app itself can read the shelf from any chat: add it
@@ -60,10 +69,11 @@
 //
 // No npm packages: fetch and WebCrypto only, like the app's other functions.
 
-const FN_VERSION = 8;
+const FN_VERSION = 9;
 const BOOKS_MAX = 2000;
 const DAYS_MAX = 14;
 const GIVE_MAX = 3e6;
+const PAGE_MAX = 6e6, PAGE_SEND = 1.5e6, PIC_MAX = 10e6, PAGE_WAIT = 14000;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -451,6 +461,83 @@ async function answer(req, user) {
   return say(200, { ok: true, version: FN_VERSION, key: "bugans:" + id });
 }
 
+// ---- a recipe's page, for Cooking ----
+// Only the owner may ask: the app sends its own sign-in, and that account has to have a door here.
+async function whoSigned(req) {
+  const token = String(req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (token.length < 40) return null;
+  const r = await fetch(base() + "/auth/v1/user", { headers: { apikey: Deno.env.get("SUPABASE_ANON_KEY") || String(req.headers.get("apikey") || ""), Authorization: "Bearer " + token } });
+  if (!r.ok) return null;
+  const user = String(((await r.json()) || {}).id || "");
+  if (!/^[0-9a-f-]{36}$/.test(user)) return null;
+  const { rows } = await db("door?user_id=eq." + user + "&select=user_id");
+  return rows && rows[0] ? user : null;
+}
+// an ordinary web address, never one inside a network, and never a site My Shelf leaves alone
+function webAddress(s) {
+  let u = null;
+  try { u = new URL(String(s || "").trim()); } catch (_e) { return null; }
+  const h = u.hostname.toLowerCase();
+  if (!/^https?:$/.test(u.protocol) || u.port || u.username || u.password) return null;
+  if (!/\.[a-z][a-z0-9-]+$/.test(h) || /(^|\.)(localhost|local|internal|intranet|lan|home|arpa|onion|test|invalid)$/.test(h)) return null;
+  if (/(^|\.)(archiveofourown\.org|youtube\.com|youtu\.be)$/.test(h)) return null;
+  return u;
+}
+// follows a page that has moved, looking at each address it is sent to
+async function fetchWeb(first, accept) {
+  let u = webAddress(first);
+  if (!u) throw new Error("that is not a web address this helper goes to");
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), PAGE_WAIT);
+  try {
+    for (let i = 0; i < 6; i++) {
+      const r = await fetch(u.href, { redirect: "manual", signal: ctl.signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; My Shelf; one reader's cookbook)", Accept: accept, "Accept-Language": "en;q=0.9,*;q=0.5" } });
+      if (r.status < 300 || r.status > 399 || !r.headers.get("location")) return { r, url: u.href, done: () => clearTimeout(t) };
+      try { await r.body?.cancel(); } catch (_e) { /* nothing to let go of */ }
+      u = webAddress(new URL(r.headers.get("location"), u.href).href);
+      if (!u) throw new Error("the site sends on to an address this helper doesn't go to");
+    }
+    throw new Error("the site sends round in a circle");
+  } catch (e) { clearTimeout(t); throw e && e.name === "AbortError" ? new Error("the site did not answer in time") : e; }
+}
+async function bytesUpTo(r, max) {
+  const parts = [], rd = r.body.getReader();
+  let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { try { await rd.cancel(); } catch (_e) { /* let go of */ } throw new Error("too big"); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+async function recipePage(url) {
+  const { r, url: at, done } = await fetchWeb(url, "text/html,application/xhtml+xml");
+  try {
+    if (!r.ok) { try { await r.body?.cancel(); } catch (_e) { /* let go of */ } return say(200, { ok: false, version: FN_VERSION, why: "refused", status: r.status, url: at }); }
+    const type = r.headers.get("content-type") || "";
+    if (type && !/html|xml|text\/plain/i.test(type)) { try { await r.body?.cancel(); } catch (_e) { /* let go of */ } return say(200, { ok: false, version: FN_VERSION, why: "not a page", type, url: at }); }
+    const raw = await bytesUpTo(r, PAGE_MAX), head = new TextDecoder("latin1").decode(raw.slice(0, 3000));
+    let set = (/charset=["']?([\w-]+)/i.exec(type) || /charset=["']?([\w-]+)/i.exec(head) || [])[1] || "utf-8", html = "";
+    try { html = new TextDecoder(set).decode(raw); } catch (_e) { html = new TextDecoder().decode(raw); }
+    const kept = [];
+    html = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, (_a, attrs, body) => (/ld\+json/i.test(attrs) ? (kept.push('<script type="application/ld+json">' + body + "</" + "script>"), "") : ""))
+      .replace(/<style\b[\s\S]*?<\/style\s*>/gi, "").replace(/<svg\b[\s\S]*?<\/svg\s*>/gi, "").replace(/<!--[\s\S]*?-->/g, "").replace(/data:[a-z]+\/[^"'\s>]{200,}/gi, "");
+    return say(200, { ok: true, version: FN_VERSION, url: at, html: (kept.join("\n") + html).slice(0, PAGE_SEND) });
+  } finally { done(); }
+}
+async function recipePicture(url) {
+  const { r, done } = await fetchWeb(url, "image/avif,image/webp,image/*");
+  try {
+    const type = (r.headers.get("content-type") || "").split(";")[0].trim();
+    if (!r.ok || !/^image\/(jpeg|png|webp|avif|gif)$/i.test(type)) { try { await r.body?.cancel(); } catch (_e) { /* let go of */ } return say(200, { ok: false, version: FN_VERSION, why: r.ok ? "not a picture" : "refused", status: r.status }); }
+    return new Response(await bytesUpTo(r, PIC_MAX), { status: 200, headers: { ...CORS, "Content-Type": type } });
+  } finally { done(); }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const url = new URL(req.url), q = url.searchParams, ask = q.get("ask") || "count";
@@ -461,6 +548,13 @@ Deno.serve(async (req) => {
         const who = await whoseKey(String(req.headers.get("x-door-key") || "").trim());
         if (!who) return say(401, { error: "no door opens with that key" });
         return await answer(req, who);
+      }
+      if (ask === "recipe" || ask === "picture") {
+        if (!await whoSigned(req)) return say(401, { error: "sign in to My Shelf first" });
+        let o = null;
+        try { o = JSON.parse((await req.text()).slice(0, 5000)); } catch (_e) { return say(400, { error: "the body isn't JSON" }); }
+        try { return ask === "recipe" ? await recipePage(o && o.url) : await recipePicture(o && o.url); }
+        catch (e) { return say(200, { ok: false, version: FN_VERSION, why: String(e && e.message || e).slice(0, 200) }); }
       }
       if (ask !== "give") return say(405, { error: "a POST is ?ask=give, from the 📚 button, or ?ask=answer" });
       const user = await whoseKey(String(req.headers.get("x-door-give-key") || "").trim(), "give_hash");

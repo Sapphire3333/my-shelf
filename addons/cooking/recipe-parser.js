@@ -40,7 +40,7 @@
 
   function findTemp(text) {
     // °C wins outright.
-    let m = text.match(/(\d{2,3})\s*(?:°|º|\s)?\s*C\b(?!\w)/);
+    let m = text.match(/(\d{2,3})\s*(?:°|º|degrees?|\s)?\s*C\b(?!\w)/);
     if (m && +m[1] >= 50 && +m[1] <= 300) return { c: +m[1], from: "C" };
     // Gas mark, which UK sites love.
     m = text.match(/gas(?:\s*mark)?\s*(\d(?:\s*½)?)/i);
@@ -50,7 +50,7 @@
       if (c) return { c, from: "gas" };
     }
     // Fahrenheit, converted and rounded to the nearest 5.
-    m = text.match(/(\d{3})\s*(?:°|º|\s)?\s*F\b(?!\w)/);
+    m = text.match(/(\d{3})\s*(?:°|º|degrees?|\s)?\s*F(?:ahrenheit)?\b(?!\w)/);
     if (m && +m[1] >= 150 && +m[1] <= 550) {
       return { c: Math.round(((+m[1] - 32) * 5 / 9) / 5) * 5, from: "F" };
     }
@@ -92,17 +92,18 @@
     if (/slow cooker|crock ?pot/.test(t)) return "Slow cooker";
     if (/\bgrill\b|barbecue|bbq/.test(t)) return "Grill";
     if (/microwave/.test(t)) return "Microwave";
-    if (/\boven\b|\bbake\b|\broast\b|preheat/.test(t)) return "Oven";
-    if (/\bfry\b|\bpan\b|skillet|saucepan|\bhob\b|\bsimmer\b|\bboil\b|\bsauté|saute/.test(t)) return "Stovetop";
+    if (/preheat|(?:heat|turn on)[^.]{0,12}\boven\b|\boven to\b|\bbake\b|\broast\b/.test(t)) return "Oven";
+    if (/\bfry\b|\bpan\b|skillet|saucepan|\bhob\b|\bsimmer\b|\bboil\b|\bsauté|saute/.test(t)) return "Stovetop";   // "keep warm in a low oven" is still a pan's work
+    if (/\boven\b/.test(t)) return "Oven";
     if (/no[\s-]?cook|no baking|refrigerate until set/.test(t)) return "No-cook";
     return "Stovetop";
   }
 
   function findMealType(text, name) {
     const t = (name + " " + text).toLowerCase();
-    if (/dessert|cake|brownie|cookie|pudding|ice cream|cheesecake|tart|pie\b|crumble|mousse/.test(t)) return "Dessert";
+    if (/dessert|(?:^|[^n])cakes?\b|cupcake|brownie|cookie|pudding|ice cream|cheesecake|\btarts?\b|\bpies?\b|crumble|mousse/.test(t)) return "Dessert";
     if (/breakfast|pancake|porridge|granola|omelette|scrambled|brunch|waffle/.test(t)) return "Breakfast";
-    if (/snack|dip\b|nibbles|popcorn|energy ball/.test(t)) return "Snack";
+    if (/snack|dip\b|nibbles|popcorn|energy ball|\b(?:quick|banana|soda) ?bread|\bloaf\b|muffin|scone/.test(t)) return "Snack";
     if (/lunch|sandwich|wrap\b|salad\b|soup\b/.test(t)) return "Lunch";
     return "Dinner";
   }
@@ -395,8 +396,161 @@
     return [formatQty(t.qty), t.unit, rest].filter(Boolean).join(" ");
   }
 
+  /* ---------- a recipe off its own web page ----------
+     Most recipe sites carry the recipe a second time in a tidy form made for search engines: schema.org's Recipe, as
+     JSON in a script (JSON-LD) or as marks on the page itself (itemprop). fromPage takes the page's HTML, as the door
+     fetched it (?ask=recipe in door-function.ts), and answers in parseRecipe's own shape with image, url and site. The
+     page is read by a parser that runs nothing and loads nothing. With no tidy form it gives back the page's words, for
+     the paste box. */
+  function plain(s) {
+    const d = new DOMParser().parseFromString(String(s == null ? "" : s).replace(/<(?:br|\/p|\/li|\/div)[^>]*>/gi, "\n"), "text/html");
+    return (d.body.textContent || "").replace(/[ \t\u00a0]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+  }
+  const flat = (v) => plain(v).replace(/\s+/g, " ");
+  const listOf = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+  function isoMinutes(v) {
+    const m = /^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+)S)?)?$/i.exec(String(v || "").trim());
+    return m ? Math.round((+m[1] || 0) * 1440 + (+m[2] || 0) * 60 + (+m[3] || 0)) : 0;
+  }
+  function findRecipeNode(v, deep) {
+    if (!v || typeof v !== "object" || deep > 6) return null;
+    if (Array.isArray(v)) { for (const x of v) { const hit = findRecipeNode(x, deep + 1); if (hit) return hit; } return null; }
+    if (listOf(v["@type"]).some((t) => /(^|\/)Recipe$/i.test(String(t))) && (v.recipeIngredient || v.ingredients || v.recipeInstructions)) return v;
+    for (const k of ["@graph", "mainEntity", "mainEntityOfPage", "itemListElement", "item", "hasPart"]) { const hit = findRecipeNode(v[k], deep + 1); if (hit) return hit; }
+    return null;
+  }
+  function stepsFrom(v) {
+    const out = [];
+    const sentences = (t) => (t.length > 220 ? (t.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) || [t]).map((s) => s.trim()).filter(Boolean) : [t]);
+    const walk = (x, deep) => {
+      if (!x || deep > 5) return;
+      if (typeof x === "string") { const L = plain(x).split("\n").map((s) => s.trim()).filter(Boolean); out.push(...(L.length === 1 && deep < 2 ? sentences(L[0]) : L)); return; }
+      if (Array.isArray(x)) { x.forEach((y) => walk(y, deep + 1)); return; }
+      if (x.itemListElement) { walk(x.itemListElement, deep + 1); return; }
+      const t = flat(x.text || x.description || x.name);
+      if (t) out.push(t);
+    };
+    walk(v, 0);
+    return out.map((s) => s.replace(/^\s*(?:step\s*)?\d+\s*[.):]\s*/i, "").trim())
+      .filter((s, i, a) => s.length > 1 && !/^step\s*\d*$/i.test(s) && s !== a[i - 1]);
+  }
+  function webAddress(v, base) {
+    const x = listOf(v)[0], s = x && typeof x === "object" ? x.url || x.contentUrl || x["@id"] : x;
+    if (!s) return "";
+    try { const u = new URL(String(s), base); return /^https?:$/.test(u.protocol) ? u.href : ""; } catch (e) { return ""; }
+  }
+  function fromPage(html, url) {
+    const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+    const meta = (n) => { const e = doc.querySelector('meta[property="' + n + '"],meta[name="' + n + '"]'); return e ? (e.getAttribute("content") || "").trim() : ""; };
+    let site = "";
+    try { site = new URL(url).hostname.replace(/^www\./, ""); } catch (e) { /* no address, no site */ }
+
+    let node = null;
+    for (const s of doc.querySelectorAll('script[type*="ld+json"]')) {
+      let v = null;
+      const t = s.textContent.trim().replace(/^<!\[CDATA\[|\]\]>$/g, "");
+      try { v = JSON.parse(t); } catch (e) { try { v = JSON.parse(t.replace(/[\u0000-\u001f]+/g, " ").replace(/,\s*([}\]])/g, "$1")); } catch (e2) { /* a broken one is passed by */ } }
+      node = findRecipeNode(v, 0);
+      if (node) break;
+    }
+    if (!node) {
+      /* the same names, as marks on the page's own words */
+      const box = doc.querySelector('[itemtype*="schema.org/Recipe" i]');
+      const all = (n) => (box ? [...box.querySelectorAll('[itemprop="' + n + '"]')] : []);
+      const val = (e) => (e ? e.getAttribute("content") || e.getAttribute("datetime") || e.getAttribute("src") || e.textContent : "");
+      const ing = [...all("recipeIngredient"), ...all("ingredients")].map(val);
+      if (ing.length) node = { name: val(all("name")[0]), recipeIngredient: ing, totalTime: val(all("totalTime")[0]), prepTime: val(all("prepTime")[0]), cookTime: val(all("cookTime")[0]),
+        recipeYield: val(all("recipeYield")[0]), image: val(all("image")[0]), recipeCategory: val(all("recipeCategory")[0]),
+        recipeInstructions: all("recipeInstructions").flatMap((e) => { const li = [...e.querySelectorAll("li,p")]; return (li.length ? li : [e]).map((x) => x.textContent); }) };
+    }
+    const title = flat(meta("og:title") || (doc.querySelector("title") || {}).textContent || "").replace(/\s+[|–—-]\s+[^|–—-]{2,40}$/, "");
+    if (!node) {
+      doc.querySelectorAll("script,style,noscript,nav,header,footer,form,button,aside,iframe").forEach((e) => e.remove());
+      return { found: false, url, site, name: title, image: webAddress(meta("og:image"), url), text: plain((doc.querySelector("article,main") || doc.body).innerHTML.replace(/<\/(h\d|tr|section|ul|ol)>/gi, "\n")).slice(0, 30000) };
+    }
+    const ingredients = listOf(node.recipeIngredient || node.ingredients).flatMap((x) => plain(typeof x === "object" ? x.text || x.name : x).split("\n"))
+      .map((s) => s.replace(/^[-•*▢☐]\s*/, "").replace(/\s+/g, " ").replace(/\s+,/g, ",").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")")
+        /* one plugin's marks: "oil (, peanut or canola)", "(($1.30))", "((Note 3))" */
+        .replace(/\(\s*(?:see )?notes?\s*\d*\s*\)/gi, "").replace(/\(\s*\)/g, "").replace(/\(+\s*\$[\d.]+\s*\)+/g, "").replace(/,\s*\$[\d.]+\)/g, ")")
+        .replace(/\s*\(,\s*((?:[^()]|\([^()]*\))*)\)/g, ", $1").replace(/\(\(([^()]*)\)\)/g, "($1)").replace(/\s+,/g, ",").replace(/[*†]+(?=\s|,|$)/g, "").replace(/\s+/g, " ").trim()).filter(Boolean);
+    const steps = stepsFrom(node.recipeInstructions);
+    const name = flat(node.name) || title || "A recipe";
+    const words = [name].concat(steps).join("\n"), temp = findTemp(words);
+    const prep = isoMinutes(node.prepTime), cook = isoMinutes(node.cookTime), total = isoMinutes(node.totalTime);
+    /* "4", "4 servings", "serves 4 to 6" are people; "16 cookies" and "1 loaf" say what it makes */
+    const yields = listOf(node.recipeYield).map((x) => flat(typeof x === "object" ? x.value : x)).filter((x) => /\d/.test(x));
+    const things = yields.find((x) => /[a-z]{3,}/i.test(x) && !/serv|people|person|portion|feeds/i.test(x)) || "";
+    const serves = things ? null : /\d+/.exec(yields[0] || "");
+    const kind = listOf(node.recipeCategory).map(flat).join(" ");
+    return {
+      found: true, url, site, name, image: webAddress(node.image, url) || webAddress(meta("og:image"), url),
+      mealType: findMealType(kind, name), device: findDevice(words), prepTime: Math.min(999, total || prep + cook || findMinutes(words) || 30),
+      temp: temp ? temp.c : null, tempFrom: temp ? temp.from : null,
+      servings: serves && +serves[0] > 0 && +serves[0] < 100 ? +serves[0] : null,
+      makes: things.replace(/^(?:makes|yields?|serves)\s*:?\s*/i, "").slice(0, 60),
+      ingredients, steps, usedHeadings: true,
+    };
+  }
+
+  /* ---------- cups and °F, in ml, g and °C ----------
+     What the recipe says stays; the measure is written behind it in brackets. A cup of something you pour is 240 ml. A
+     cup of flour is a weight only a table knows, and how full the cup was nobody does: those say "about". A cup of
+     something in neither list is left alone. Nothing is added where the line gives a metric measure already. */
+  const POURED = /\b(?:water|milk|buttermilk|cream|stock|broth|juice|wine|beer|oil|vinegar|coffee|tea|sauce|passata|syrup|honey|molasses|treacle|liquid|cider|rum|brandy|sherry|half[- ]and[- ]half|yogh?urt|kefir|puree|purée|ketchup)\b/i;
+  const NOT_POURED = /\bcream cheese\b|\bcream of tartar\b|\bmilk (?:powder|chocolate)\b|\b(?:dry|dried|powdered) (?:milk|buttermilk)\b|\bbroth powder\b/i;
+  const CUP_G = [[/\b(?:icing|powdered|confectioners'?’?) sugar/i, 120], [/\bbrown sugar|muscovado|demerara/i, 200], [/\bsugar\b/i, 200], [/\b(?:almond|coconut|rye|whole[- ]?wheat|wholemeal) flour|ground almonds/i, 115], [/\bflour\b/i, 125],
+    [/\bbutter\b|margarine|shortening|\blard\b/i, 225], [/\bcocoa/i, 90], [/\bcorn ?starch|cornflour/i, 125], [/\brolled oats|\boats\b|oatmeal/i, 90], [/\bcooked rice/i, 175], [/\brice\b/i, 190], [/\bquinoa|couscous|bulgu?r|lentils|dried beans|chickpeas|\bbeans\b/i, 180],
+    [/chocolate (?:chips|chunks)|chopped chocolate/i, 170], [/breadcrumbs|panko/i, 60], [/(?:grated|shredded).*cheese|cheese.*(?:grated|shredded)|cheddar|mozzarella/i, 115], [/parmesan/i, 90], [/ricotta|cream cheese|cottage cheese|mascarpone|sour cream/i, 235],
+    [/walnuts|pecans|almonds|hazelnuts|cashews|peanuts(?! butter)|\bnuts\b/i, 120], [/peanut butter|tahini|\bjam\b/i, 260], [/raisins|sultanas|cranberries|\bdates\b/i, 150], [/blueberries|raspberries|strawberries|berries/i, 145],
+    [/\bpeas\b|sweetcorn|\bcorn\b/i, 145], [/chopped onions?|onions?.*chopped/i, 150], [/shredded coconut|desiccated coconut|coconut flakes/i, 85]];
+  const inC = (f) => Math.round(((f - 32) * 5 / 9) / 5) * 5;
+  const near = (n) => (n >= 100 ? Math.round(n / 5) * 5 : n >= 20 ? Math.round(n / 5) * 5 : Math.round(n));
+  const isAmerican = (lines) => lines.some((l) => /\d\s*(?:°|º|degrees?)?\s*F\b/.test(l) || /\b(?:cups?|ounces?|oz|pounds?|lbs?|quarts?|pints?)\b/i.test(l) || /\bsticks?\b.*butter/i.test(l));
+  function stepInC(s) {
+    return String(s || "").replace(/(\d{3})(\s*(?:-|–|to)\s*(\d{3}))?\s*(?:°|º|degrees?)?\s*F(?:ahrenheit)?\b(?!\w)(\s*[(/,]\s*(?:about\s*)?\d{2,3}\s*(?:(?:-|–|to)\s*\d{2,3}\s*)?(?:°|º|degrees?)?\s*C\b)?/g, (all, a, _r, b, has, at, whole) => {
+      if (has || +a < 150 || +a > 550 || /C\s*[/(,]\s*$/.test(whole.slice(0, at))) return all;
+      return all + " (" + inC(+a) + (b ? "–" + inC(+b) : "") + " °C)";
+    });
+  }
+  function inMetric(line) {
+    const s = String(line || "");
+    if (/\d\s*(?:g|kg|ml|cl|dl|l|grams?|kilos?|litres?|liters?|millilit(?:re|er)s?)\b/i.test(s)) return s;   // it says so itself
+    const N = "(\\d+\\s*[¼½¾⅓⅔⅛⅜⅝⅞]|[¼½¾⅓⅔⅛⅜⅝⅞]|\\d+\\s+\\d+\\s*/\\s*\\d+|\\d+\\s*/\\s*\\d+|\\d+(?:\\.\\d+)?)";
+    const m = new RegExp("^(\\s*(?:about\\s+)?)" + N + "(?:\\s*(?:-|–|to)\\s*" + N + ")?\\s*[- ]?(cups?|tablespoons?|tbsps?|teaspoons?|tsps?|fl(?:uid)?\\.?\\s*(?:oz|ounces?)|ounces?|oz|pounds?|lbs?|pints?|quarts?|sticks?)\\b\\.?", "i").exec(s);
+    if (!m) return s;
+    const num = (q) => {
+      if (!q) return 0;
+      const mix = /^(\d+)\s+(\d+)\s*\/\s*(\d+)$/.exec(q.trim());
+      if (mix) return +mix[1] + mix[2] / mix[3];
+      return parseQuantity(q.trim() + " x").qty || 0;
+    };
+    const a = num(m[2]), b = num(m[3]), u = m[4].toLowerCase(), rest = s.slice(m[0].length);
+    if (!a) return s;
+    const poured = POURED.test(rest) && !NOT_POURED.test(rest);
+    let f = 0, unit = "g", rough = false;
+    if (/^cup/.test(u)) { if (poured) { f = 240; unit = "ml"; } else { const hit = CUP_G.find(([re]) => re.test(rest)); if (hit) { f = hit[1]; rough = true; } } }
+    else if (/^(tablesp|tbsp)/.test(u)) { if (poured) { f = 15; unit = "ml"; } }
+    else if (/^(teasp|tsp)/.test(u)) { if (poured) { f = 5; unit = "ml"; } }
+    else if (/^fl/.test(u)) { f = 30; unit = "ml"; }
+    else if (/^o/.test(u)) f = 28.35;
+    else if (/^(pound|lb)/.test(u)) f = 453.6;
+    else if (/^pint/.test(u)) { f = 473; unit = "ml"; }
+    else if (/^quart/.test(u)) { f = 946; unit = "ml"; }
+    else if (/^stick/.test(u) && /butter|margarine/i.test(rest)) f = 113;
+    if (!f) return s;
+    const say = (n) => { const x = near(n * f); return x >= 1000 ? { n: String(Math.round(x / 100) / 10), u: unit === "g" ? "kg" : "l" } : { n: String(x), u: unit }; };
+    const x = say(a), y = b > a ? say(b) : null;
+    return m[0].replace(/\s+$/, "") + " (" + (rough ? "about " : "") + (y && y.u === x.u ? x.n + "–" + y.n : x.n + (y ? " " + x.u + "–" + y.n : "")) + " " + (y ? y.u : x.u) + ")" + rest;
+  }
+  /* a whole recipe, ready to be kept; what is not American comes back as it was */
+  function toMetric(r) {
+    if (!isAmerican([].concat(r.ingredients || [], r.steps || []))) return r;
+    return { ...r, ingredients: (r.ingredients || []).map(inMetric), steps: (r.steps || []).map(stepInC) };
+  }
+
   window.RecipeParser = {
     parseRecipe, ingredientKey, looseKey, findDurations, splitByDurations,
     parseQuantity, formatQty, scaleIngredient,
+    fromPage, toMetric, inMetric, stepInC, isAmerican,
   };
 })();

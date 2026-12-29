@@ -898,7 +898,7 @@ const lastCooked = (meal) => {
 };
 function cookedSummary(meal) {
   const log = meal.cookLog || [];
-  if (!log.length) return "Not cooked yet";
+  if (!log.length) return toTry(meal) ? "To try" + (meal.link ? " · from " + siteOf(meal.link) : "") : "Not cooked yet";
   const last = new Date(log[log.length - 1]), now = new Date();
   const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(now) - day(last)) / 86400000);
@@ -935,7 +935,7 @@ function MealCard({ meal, onOpen, onFav, onCook }) {
           <${Star} on=${meal.favorite} onClick=${(e) => { e.stopPropagation(); onFav(meal.id); }} />
         </div>
         <div className="card-meta">
-          ${meal.mealType} · ${meal.device} · ${meal.prepTime} min
+          ${bare(meal) ? "Only a name so far" : html`<${Frag}>${meal.mealType} · ${meal.device} · ${meal.prepTime} min<//>`}
           ${(meal.variants || []).length > 0 &&
             html`<span className="var-tag"> +${meal.variants.length} way${meal.variants.length > 1 ? "s" : ""}</span>`}
         </div>
@@ -950,7 +950,7 @@ function MealRow({ meal, onOpen, onCook }) {
       <div className="mrow-img"><${MealPic} meal=${meal} /></div>
       <div className="mrow-txt">
         <button onClick=${(e) => { e.stopPropagation(); onOpen(meal.id); }}>${meal.name || "A meal with no name"}${meal.favorite && html`<span className="fav-on" title="A favourite"> ★</span>`}</button>
-        <div>${meal.mealType} · ${meal.prepTime} min${meal.rating > 0 ? " · " + meal.rating.toFixed(1) + " of 10" : ""}</div>
+        <div>${bare(meal) ? "Only a name so far" : meal.mealType + " · " + meal.prepTime + " min"}${meal.rating > 0 ? " · " + meal.rating.toFixed(1) + " of 10" : ""}</div>
         <div>${cookedSummary(meal)}</div>
       </div>
       <button className="play" title=${"Cook " + meal.name} aria-label=${"Cook " + meal.name}
@@ -1446,8 +1446,7 @@ function Steps({ instructions, onChange, offerUndo }) {
         <${Frag}>
           ${steps.length === 0 && html`
             <p className="steps-empty">
-              No steps yet. Write the first one below — or use <b>⎘ Paste a recipe</b> up in the toolbar
-              and they'll be filled in for you.
+              No steps yet. Write the first one below, or use <b>⎘ Fill it from a link or a text</b> above.
             </p>`}
           <ol className="steps">
             ${steps.map((s, i) => html`
@@ -1736,6 +1735,7 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
           <input className="name-input" value=${meal.name} onChange=${set("name")} placeholder="Meal name" />
           <${Star} on=${meal.favorite} size=${24} onClick=${() => update((m) => ({ ...m, favorite: !m.favorite }))} />
         </div>
+        ${meal.link && html`<div className="from-line">From <a href=${meal.link} target="_blank" rel="noopener noreferrer">${siteOf(meal.link)} ↗</a></div>`}
         <div className="main-label">Main preparation <span>— used in lists, search & sorting</span></div>
         <div className="f-row">
           <label>Type
@@ -1844,7 +1844,7 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
           onChange=${(e) => { addImages([...e.target.files]); e.target.value = ""; }} />
         <button className="btn" onClick=${addNote}>+ Notepad</button>
         <button className="btn" onClick=${addTable}>+ Table</button>
-        <button className="btn" onClick=${onPasteRecipe}>⎘ Paste a recipe</button>
+        <button className="btn" onClick=${onPasteRecipe}>⎘ Fill it from a link or a text</button>
         <button className="btn" onClick=${() => onAddToShopping(meal.id)}
           disabled=${inShopping || !(meal.ingredients || []).length}
           title=${!(meal.ingredients || []).length ? "Add some ingredients first" : ""}>
@@ -1912,105 +1912,207 @@ function MealDetail({ meal, update, onDelete, have, onPasteRecipe, onCook, onAdd
 }
 
 /* ------------------------------------------------------------------ */
-/*  Paste-a-recipe                                                     */
+/*  A new meal: every road in, on one sheet                            */
+/*  One box takes a link or a name. A link is fetched by My Shelf's    */
+/*  door (Kitchen.page, ?ask=recipe in door-function.ts), read by       */
+/*  Parser.fromPage and shown to be looked over before it is kept; a   */
+/*  page with no tidy recipe in it gives its words to the paste box. A  */
+/*  name alone is enough: a meal nobody has made yet is "To try".       */
 /* ------------------------------------------------------------------ */
-function RecipePaste({ onClose, onCreate, onFill, openMealName }) {
+const Kitchen = (() => { try { return (IN_SHELF && window.parent.addonKitchen) || null; } catch { return null; } })();
+function linkIn(text) {
+  const t = String(text || "").trim();
+  const m = /https?:\/\/[^\s<>"']+/i.exec(t) || (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/\S+$/i.exec(t) && ["https://" + t]);
+  return m ? m[0].replace(/[).,;]+$/, "") : "";
+}
+const siteOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } };
+function nameOfLink(url) {
+  let s = "";
+  try { s = decodeURIComponent(new URL(url).pathname.split("/").filter((x) => /[a-z]{3}/i.test(x)).pop() || "").replace(/\.html?$/i, "").replace(/[-_+]+/g, " ").replace(/\b\d{3,}\b/g, "").replace(/\brecipes?\b/gi, "").replace(/\s+/g, " ").trim(); } catch { /* no name in it */ }
+  return s ? capFirst(s) : "A recipe from " + siteOf(url);
+}
+const toTry = (meal) => !(meal.cookLog || []).length && !meal.rating;
+const bare = (meal) => !(meal.ingredients || []).length && !stepsOf(meal.instructions).length;
+
+function AddRecipe({ start, onClose, onCreate, onFill, fillName, onWrite, onTry, onBuiltIn }) {
+  const [box, setBox] = useState((start && start.url) || "");
+  const [step, setStep] = useState("start");            // start | text | check
   const [text, setText] = useState("");
+  const [link, setLink] = useState("");
+  const [say, setSay] = useState(null);                 // { words, door, tryIt, open }
+  const [busy, setBusy] = useState("");
   const [parsed, setParsed] = useState(null);
-  const taRef = useRef(null);
+  const [metric, setMetric] = useState(true);
+  const swap = useRef(new Map());                       // a line as it came and the same with its ml: either way round
+  const gone = useRef(false);
+  const boxRef = useRef(null);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
+  useEffect(() => { if (boxRef.current && !(start && start.url)) boxRef.current.focus(); }, [step]);
 
-  useEffect(() => { if (taRef.current) taRef.current.focus(); }, []);
+  const url = linkIn(box);
 
-  const run = () => {
+  /* What was read, with its cups in ml and its °F in °C beside them, and a tick to do without. */
+  const show = (p) => {
+    const m = Parser.toMetric ? Parser.toMetric(p) : p;
+    swap.current = new Map();
+    [["ingredients"], ["steps"]].forEach(([k]) => p[k].forEach((l, i) => { if (m[k][i] !== l) { swap.current.set(l, m[k][i]); swap.current.set(m[k][i], l); } }));
+    setMetric(true); setParsed(m); setStep("check"); setSay(null);
+  };
+  const flip = () => {
+    const to = !metric;
+    setMetric(to);
+    const turn = (l) => { const o = swap.current.get(l); return o !== undefined && (o.length > l.length) === to ? o : l; };
+    setParsed((p) => ({ ...p, ingredients: p.ingredients.map(turn), steps: p.steps.map(turn) }));
+  };
+
+  const get = async (address) => {
+    const site = siteOf(address);
+    setLink(address); setSay(null);
+    if (!Kitchen) { setSay({ words: "A link is fetched through My Shelf. Open Cooking inside My Shelf for that, or copy the recipe's text and paste it here.", tryIt: true }); return; }
+    setBusy("Fetching it from " + site + "…");
+    try {
+      const j = await Kitchen.page(address);
+      if (gone.current) return;
+      if (!j.ok) {
+        setSay({ words: j.why === "refused" ? site + (j.status === 404 || j.status === 410 ? " says there is no such page (" + j.status + ")." : " doesn't let a helper read its pages (" + j.status + "). Open it, copy the recipe's text and paste it here.") : "It couldn't be fetched: " + j.why + ".", tryIt: true, open: true });
+        return;
+      }
+      const p = Parser.fromPage(j.html, j.url || address);
+      if (p.found) { show(p); return; }
+      if (!p.text) { setSay({ words: "There was nothing to read on that page.", tryIt: true, open: true }); return; }
+      setText(p.text); setStep("text");
+      setSay({ words: "That page has no tidy recipe in it, so here are its words. Take away what isn't the recipe, then press Sort it out.", open: true });
+    } catch (e) {
+      if (!gone.current) setSay({ words: capFirst(String((e && e.message) || e).replace(/\.$/, "")) + ".", door: !!(e && e.door), tryIt: true });
+    } finally { if (!gone.current) setBusy(""); }
+  };
+  useEffect(() => { if (start && start.url) get(start.url); }, []);
+
+  const sort = () => {
+    const only = linkIn(text);
+    if (only && text.trim().split(/\s+/).length === 1) { setBox(only); setStep("start"); get(only); return; }
     const p = Parser.parseRecipe(text);
-    if (!p) return;
-    setParsed(p);
+    if (p) show({ ...p, url: link, site: siteOf(link) });
   };
   const patch = (k, v) => setParsed((p) => ({ ...p, [k]: v }));
+  const lines = (v) => v.split("\n");
+  const kept = () => ({ ...parsed, ingredients: parsed.ingredients.map((s) => s.trim()).filter(Boolean), steps: parsed.steps.map((s) => s.trim()).filter(Boolean) });
+
+  const word = say && html`
+    <div className="rp-warn">
+      <span>${say.words}</span>
+      ${(say.door || say.open || say.tryIt) && html`
+        <span className="rp-ways">
+          ${say.door && html`<button className="btn" onClick=${() => Kitchen.door()}>Take me there</button>`}
+          ${say.open && html`<a className="btn" href=${link} target="_blank" rel="noopener noreferrer">Open the page ↗</a>`}
+          ${say.tryIt && !fillName && html`<button className="btn" onClick=${() => onTry(nameOfLink(link), link)}>☆ Keep the link to try</button>`}
+        </span>`}
+    </div>`;
 
   return html`
-    <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal">
+    <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget && step === "start" && !busy) onClose(); }}>
+      <div className=${"modal" + (step === "start" ? " modal-sm" : "")} role="dialog" aria-modal="true">
         <div className="modal-head">
-          <h3>Paste a recipe</h3>
-          <button className="mini-x" onClick=${onClose}>✕</button>
+          <h3>${step === "check" ? "Is this right?" : step === "text" ? "The recipe's text" : fillName ? "Fill in “" + fillName + "”" : "A new meal"}</h3>
+          <button className="mini-x" aria-label="Close" onClick=${onClose}>✕</button>
         </div>
 
-        ${!parsed ? html`
+        ${step === "start" ? html`
           <${Frag}>
-            <p className="sub">
-              Copy the recipe text from the page you're reading and paste it here — the whole lot,
-              headings and all. This works offline by spotting patterns, not by understanding the
-              recipe, so check what it worked out before you keep it. Pasting a <b>link</b> won't
-              work; browsers don't let one site read another.
-            </p>
-            <textarea ref=${taRef} className="paste-box" value=${text} placeholder=${"Paste the recipe here…"}
+            <input ref=${boxRef} className="big-box" value=${box} inputMode="url" enterKeyHint="go" aria-label="A link or a name"
+              placeholder=${fillName ? "Paste a recipe's link" : "Paste a link, or type a name"}
+              onChange=${(e) => { setBox(e.target.value); setSay(null); }}
+              onKeyDown=${(e) => { if (e.key !== "Enter" || busy || !box.trim()) return; if (url) get(url); else if (!fillName) onWrite(box.trim()); }} />
+            ${busy ? html`<p className="sub" role="status">${busy}</p>` : word}
+            <div className="modal-btns">
+              ${url || fillName
+                ? html`<button className="btn btn-primary" disabled=${!!busy || !url} onClick=${() => get(url)}>Get the recipe</button>`
+                : html`
+                  <${Frag}>
+                    <button className="btn btn-primary" onClick=${() => onWrite(box.trim())}>✎ Write it down</button>
+                    <button className="btn" disabled=${!box.trim()} onClick=${() => onTry(box.trim(), "")}>☆ Just to try some day</button>
+                  <//>`}
+            </div>
+            <div className="ways">
+              <button onClick=${() => { setLink(url); setSay(null); setStep("text"); }}><i>⎘</i><span><b>Paste its text</b><small>Copied off a page or a message</small></span></button>
+              ${!fillName && html`<button onClick=${onBuiltIn}><i>🧺</i><span><b>A built-in one</b><small>Fourteen everyday recipes</small></span></button>`}
+            </div>
+          <//>`
+        : step === "text" ? html`
+          <${Frag}>
+            ${word || html`<p className="sub">Copy the recipe from the page you're reading, headings and all. It is sorted by its shape, not by understanding it, so you look it over before it is kept.</p>`}
+            <textarea ref=${boxRef} className="paste-box" value=${text} placeholder="Paste the recipe here…" aria-label="The recipe's text"
               onChange=${(e) => setText(e.target.value)} />
             <div className="modal-btns">
-              <button className="btn btn-primary" disabled=${!text.trim()} onClick=${run}>Sort it out →</button>
-              <button className="btn" onClick=${onClose}>Cancel</button>
+              <button className="btn btn-primary" disabled=${!text.trim()} onClick=${sort}>Sort it out ›</button>
+              <button className="btn" onClick=${() => { setSay(null); setStep("start"); }}>‹ Back</button>
             </div>
           <//>`
         : html`
           <${Frag}>
-            <p className="sub">
-              Here's what it made of that${parsed.usedHeadings ? " — it found proper Ingredients/Method headings, so this should be close" : " — no headings found, so it guessed line by line; check it carefully"}.
-              Everything below is editable.
-            </p>
+            <div className="rp-top">
+              ${parsed.image && html`<img src=${parsed.image} alt="" referrerPolicy="no-referrer" onError=${(e) => { e.currentTarget.style.display = "none"; }} />`}
+              <p className="sub">${parsed.found ? "Read from " + parsed.site + "." : parsed.usedHeadings ? "It found headings for what goes in and what to do, so this should be close." : "There were no headings, so it went line by line: look closely."} Change anything here first, one thing on a line.</p>
+            </div>
+            ${swap.current.size > 0 && html`
+              <div style=${{ marginBottom: 8 }}><${Check} on=${metric} onClick=${flip}>Also in ml, g and °C<//></div>`}
             <div className="rp-grid">
-              <label>Name<input value=${parsed.name} onChange=${(e) => patch("name", e.target.value)} /></label>
-              <label>Type
+              <label className="rp-name">Name<input value=${parsed.name} onChange=${(e) => patch("name", e.target.value)} /></label>
+              <label>Meal
                 <select value=${parsed.mealType} onChange=${(e) => patch("mealType", e.target.value)}>
                   ${MEAL_TYPES.map((t) => html`<option key=${t} value=${t}>${t}</option>`)}
                 </select>
               </label>
-              <label>Device
+              <label>Cooked in
                 <select value=${parsed.device} onChange=${(e) => patch("device", e.target.value)}>
                   ${DEVICES.map((t) => html`<option key=${t} value=${t}>${t}</option>`)}
                 </select>
               </label>
-              <label>Prep time
+              <label>Time
                 <span className="unit-wrap">
                   <input type="number" min="1" value=${parsed.prepTime}
                     onChange=${(e) => patch("prepTime", Math.max(1, +e.target.value || 1))} /> min
                 </span>
               </label>
-              <label>Temperature
+              <label>Serves
                 <span className="unit-wrap">
-                  <input type="number" placeholder="—" value=${parsed.temp ?? ""}
-                    onChange=${(e) => patch("temp", e.target.value === "" ? null : +e.target.value)} /> °C
-                  ${parsed.tempFrom === "F" && html`<span className="hint">converted from °F</span>`}
-                  ${parsed.tempFrom === "gas" && html`<span className="hint">from gas mark</span>`}
+                  <input type="number" min="1" max="99" placeholder="–" value=${parsed.servings ?? ""}
+                    onChange=${(e) => patch("servings", e.target.value === "" ? null : Math.max(1, +e.target.value || 1))} />
+                  ${parsed.makes && html`<span className="hint">Makes ${parsed.makes}</span>`}
                 </span>
               </label>
-              ${parsed.servings && html`<label>Serves<input readOnly value=${parsed.servings} /></label>`}
+              <label>Oven
+                <span className="unit-wrap">
+                  <input type="number" placeholder="–" value=${parsed.temp ?? ""}
+                    onChange=${(e) => patch("temp", e.target.value === "" ? null : +e.target.value)} /> °C
+                  ${parsed.tempFrom === "F" && html`<span className="hint">From °F</span>`}
+                  ${parsed.tempFrom === "gas" && html`<span className="hint">From the gas mark</span>`}
+                </span>
+              </label>
             </div>
 
             <div className="rp-cols">
               <div>
-                <div className="fg-label">Ingredients (${parsed.ingredients.length})</div>
-                <textarea className="rp-list" value=${parsed.ingredients.join("\n")}
-                  onChange=${(e) => patch("ingredients", e.target.value.split("\n").map((s) => s.trim()).filter(Boolean))} />
+                <div className="fg-label">Ingredients (${parsed.ingredients.filter((s) => s.trim()).length})</div>
+                <textarea className="rp-list" value=${parsed.ingredients.join("\n")} aria-label="Ingredients"
+                  onChange=${(e) => patch("ingredients", lines(e.target.value))} />
               </div>
               <div>
-                <div className="fg-label">Steps (${parsed.steps.length})</div>
-                <textarea className="rp-list" value=${parsed.steps.join("\n")}
-                  onChange=${(e) => patch("steps", e.target.value.split("\n").map((s) => s.trim()).filter(Boolean))} />
+                <div className="fg-label">Steps (${parsed.steps.filter((s) => s.trim()).length})</div>
+                <textarea className="rp-list" value=${parsed.steps.join("\n")} aria-label="Steps"
+                  onChange=${(e) => patch("steps", lines(e.target.value))} />
               </div>
             </div>
             ${(!parsed.ingredients.length || !parsed.steps.length) && html`
               <div className="rp-warn">
-                ${!parsed.ingredients.length ? "No ingredients were recognised. " : ""}
-                ${!parsed.steps.length ? "No steps were recognised. " : ""}
-                Move lines between the two boxes above, or go back and paste a bit more of the page.
+                ${!parsed.ingredients.length ? "No ingredients were found. " : ""}${!parsed.steps.length ? "No steps were found. " : ""}
+                Move lines between the two boxes, or go back and paste a bit more of the page.
               </div>`}
 
             <div className="modal-btns">
-              <button className="btn btn-primary" onClick=${() => onCreate(parsed)}>Create a new meal</button>
-              ${openMealName && html`
-                <button className="btn" onClick=${() => onFill(parsed)}>Fill “${openMealName}” instead</button>`}
-              <button className="btn" onClick=${() => setParsed(null)}>← Back to the text</button>
-              <button className="btn" onClick=${onClose}>Cancel</button>
+              ${fillName && html`<button className="btn btn-primary" onClick=${() => onFill(kept())}>Fill in “${fillName}”</button>`}
+              <button className=${"btn" + (fillName ? "" : " btn-primary")} onClick=${() => onCreate(kept())}>${fillName ? "A new meal instead" : "Keep it"}</button>
+              <button className="btn" onClick=${() => { setParsed(null); setStep(text ? "text" : "start"); }}>‹ Back</button>
             </div>
           <//>`}
       </div>
@@ -2754,7 +2856,7 @@ function Check({ on, onClick, children, tone }) {
 /*  as it was when you come back from a meal; the order and whether    */
 /*  the fold is open are kept on the device (cookView).                */
 /* ------------------------------------------------------------------ */
-const NO_FILTER = { q: "", types: [], devices: [], ratings: [], times: [], ings: [], fav: false, ingMode: "all", ingQ: "" };
+const NO_FILTER = { q: "", made: "", types: [], devices: [], ratings: [], times: [], ings: [], fav: false, ingMode: "all", ingQ: "" };
 function viewStart() {
   let kept = {};
   try { kept = JSON.parse(localStorage.getItem("cookView") || "{}") || {}; } catch { /* as it comes */ }
@@ -2764,6 +2866,7 @@ const SORTS = [["newest", "Newest first"], ["rating", "Best marks first"], ["tim
   ["stale", "Not cooked for longest"], ["mostcooked", "Cooked most often"], ["type", "By meal"], ["device", "By how it's cooked"], ["favorites", "Favourites first"]];
 
 function mealFits(m, v) {
+  if (v.made && toTry(m) !== (v.made === "try")) return false;
   if (v.types.length && !v.types.includes(m.mealType)) return false;
   if (v.devices.length && !v.devices.includes(m.device)) return false;
   if (v.ratings.length && !v.ratings.some((id) => RATING_BANDS.find((b) => b.id === id).test(m.rating))) return false;
@@ -2839,13 +2942,13 @@ function FilterFold({ meals, view, patch, narrow }) {
     </div>`;
 }
 
-function MealsTab({ meals, view, setView, narrow, onOpen, onFav, onNew, onPasteRecipe, onCook }) {
+function MealsTab({ meals, view, setView, narrow, onOpen, onFav, onNew, onCook }) {
   const patch = (p) => setView((v) => {
     const next = { ...v, ...p };
     try { localStorage.setItem("cookView", JSON.stringify({ sort: next.sort, open: next.open })); } catch { /* private window */ }
     return next;
   });
-  const { sort } = view;
+  const { sort } = view, tries = meals.filter(toTry).length;
   const list = meals.filter((m) => mealFits(m, view));
   const on = view.types.length + view.devices.length + view.ratings.length + view.times.length + view.ings.length + (view.fav ? 1 : 0);
 
@@ -2867,15 +2970,11 @@ function MealsTab({ meals, view, setView, narrow, onOpen, onFav, onNew, onPasteR
   if (!meals.length) return html`
     <div className="welcome">
       <h3>No meals yet</h3>
-      <p>Three ways to start. Any of them works, and you can mix them.</p>
+      <p>A link, a name you want to try, or a built-in one: any of them is a start.</p>
       <div className="welcome-opts">
         <button className="welcome-opt" onClick=${onNew}>
-          <b>✎ Write one down</b>
-          <span>A blank page for a meal. Add photos, steps and a mark as you go.</span>
-        </button>
-        <button className="welcome-opt" onClick=${onPasteRecipe}>
-          <b>⎘ Paste one from the internet</b>
-          <span>Copy a recipe's text and it's sorted into ingredients and steps for you.</span>
+          <b>＋ A new meal</b>
+          <span>Paste a recipe's link and it comes in whole, or type a name and write it down yourself.</span>
         </button>
         <button className="welcome-opt" onClick=${() => onOpen("cookable")}>
           <b>🧺 Take a built-in one</b>
@@ -2888,9 +2987,8 @@ function MealsTab({ meals, view, setView, narrow, onOpen, onFav, onNew, onPasteR
     <div>
       <div className="list-controls">
         <button className="btn btn-primary" onClick=${onNew}>＋ New meal</button>
-        <button className="btn" onClick=${onPasteRecipe}>⎘ Paste a recipe</button>
         <button className="btn" onClick=${() => onOpen("cookable")}>🧺 What can I cook?</button>
-        <button className="btn" aria-expanded=${view.open} onClick=${() => patch({ open: !view.open })}>Filter${on ? " (" + on + ")" : ""} ${view.open ? "▴" : "▾"}</button>
+        <button className="btn f-btn" aria-expanded=${view.open} onClick=${() => patch({ open: !view.open })}>Filter${on ? " (" + on + ")" : ""} ${view.open ? "▴" : "▾"}</button>
         ${!narrow && html`
           <span className="sortsel"><select value=${sort} aria-label="Order" onChange=${(e) => patch({ sort: e.target.value })}>
             ${SORTS.map(([k, l]) => html`<option key=${k} value=${k}>${l}</option>`)}
@@ -2898,6 +2996,11 @@ function MealsTab({ meals, view, setView, narrow, onOpen, onFav, onNew, onPasteR
         <input className="find" type="search" value=${view.q} placeholder="Find a meal, an ingredient, a word…" aria-label="Find a meal"
           onChange=${(e) => patch({ q: e.target.value })} />
       </div>
+      ${tries > 0 && tries < meals.length && html`
+        <div className="mode-seg made-seg" role="group" aria-label="Which meals">
+          ${[["", "All", meals.length], ["made", "Made", meals.length - tries], ["try", "To try", tries]].map(([k, l, n]) => html`
+            <button key=${k} className=${view.made === k ? "seg-on" : ""} aria-pressed=${view.made === k} onClick=${() => patch({ made: k })}>${l} ${n}</button>`)}
+        </div>`}
       ${view.open && html`<${FilterFold} meals=${meals} view=${view} patch=${patch} narrow=${narrow} />`}
       ${(on > 0 || view.q.trim()) && html`
         <div className="shown">${list.length} of ${meals.length} meal${meals.length === 1 ? "" : "s"}
@@ -2929,7 +3032,7 @@ function CookingOrganizer() {
   const [backups, setBackups] = useState([]);
   const [pantry, setPantryState] = useState({ have: {}, custom: [] });
   const [customTemps, setCustomTempsState] = useState([]);
-  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(null);   // { url, fill } while a recipe is on its way in
   const [background, setBackgroundState] = useState({ id: "paper", custom: false });
   const [customBgUrl, setCustomBgUrl] = useState(null);
   const [shopping, setShoppingState] = useState({ mealIds: [], ticked: {}, extra: [] });
@@ -3439,7 +3542,12 @@ function CookingOrganizer() {
     touched();
   };
   const toggleFav = (id) => updateMeal(id)((m) => ({ ...m, favorite: !m.favorite }));
-  const addMeal = () => { const m = newMeal(); resetHistory(); setMeals((ms) => [...ms, m]); touched(); setTab(m.id); };
+  const addMeal = (part) => { const m = { ...newMeal(), ...part }; resetHistory(); setMeals((ms) => [...ms, m]); touched(); return m; };
+  const keepToTry = (name, link) => {
+    const m = addMeal({ name, ...(link ? { link } : {}) });
+    setPasteOpen(null);
+    offerUndo("“" + m.name + "” is on your To try list.", () => { deletions.current = { ...deletions.current, [m.id]: Date.now() }; setMeals((ms) => ms.filter((x) => x.id !== m.id)); touched(); });
+  };
 
   /* Deleting takes a snapshot first, so the 4-digit code in the toast is a real
      way back rather than a consolation. */
@@ -3483,28 +3591,46 @@ function CookingOrganizer() {
     prepTime: p.prepTime, ingredients: p.ingredients, servings: p.servings || null,
     instructions: stepsToText(p.steps),
     notes: p.temp ? "Oven / air fryer: " + p.temp + " °C" : "",
+    ...(p.url ? { link: p.url } : {}), ...(p.makes ? { makes: p.makes } : {}),
   });
+  /* its picture, by the same helper as the page; the meal is there already and does not wait for it */
+  const picFor = async (mealId, address) => {
+    if (!address || !Kitchen) return;
+    let key = null;
+    try {
+      const { blob, w, h } = await processImageFile(await Kitchen.picture(address)), itemId = uid();
+      key = imgKey(mealId, itemId);
+      pendingImages.add(key);
+      await idb.put("images", blob, key);
+      if (!mealsRef.current.some((m) => m.id === mealId)) return;
+      const scale = Math.min(1, 260 / Math.max(w, h));
+      updateMeal(mealId)((m) => ({ ...m, items: [...m.items, { id: itemId, kind: "image", src: urlFor(key, blob), x: 24, y: 340, w: Math.round(w * scale), h: Math.round(h * scale), parent: null }] }));
+    } catch { flash("Its picture didn't come. You can add one on its page."); }
+    finally { if (key) setTimeout(() => pendingImages.delete(key), 5000); }
+  };
   const createFromRecipe = (p) => {
     const m = mealFromRecipe(p);
     resetHistory();
     setMeals((ms) => [...ms, m]);
     touched();
-    setPasteOpen(false);
+    setPasteOpen(null);
     setTab(m.id);
-    flash("Created “" + m.name + "” — check it over.");
+    picFor(m.id, p.image);
   };
   const fillFromRecipe = (p) => {
     const open = mealsRef.current.find((m) => m.id === tab);
     if (!open) return;
     updateMeal(open.id)((m) => ({
       ...m,
-      name: p.name || m.name, mealType: p.mealType, device: p.device, prepTime: p.prepTime,
+      name: m.name && m.name !== "New meal" ? m.name : p.name || m.name, mealType: p.mealType, device: p.device, prepTime: p.prepTime,
       servings: p.servings || m.servings || null,
       ingredients: [...(m.ingredients || []), ...p.ingredients],
       instructions: stepsToText([...stepsOf(m.instructions), ...p.steps]),
       notes: [m.notes, p.temp ? "Oven / air fryer: " + p.temp + " °C" : ""].filter(Boolean).join("\n"),
+      ...(p.url ? { link: p.url } : {}), ...(p.makes ? { makes: p.makes } : {}),
     }));
-    setPasteOpen(false);
+    setPasteOpen(null);
+    if (!open.items.some((i) => i.kind === "image")) picFor(open.id, p.image);
     flash("Filled in “" + p.name + "”.");
   };
   const finishedCooking = (id) => {
@@ -3589,10 +3715,25 @@ function CookingOrganizer() {
       if (document.querySelector(".lightbox")) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return true; }
       if (s.confirmDelete) { setConfirmDelete(null); return true; }
       if (s.cookId) { setCookId(null); return true; }
-      if (s.pasteOpen) { setPasteOpen(false); return true; }
+      if (s.pasteOpen) { setPasteOpen(null); return true; }
       return goBack();
     };
   }, [goBack]);
+
+  /* My Shelf opens this page on one thing: "recipe:<link>", a tab, or a meal's id */
+  const arrive = useRef(null);
+  arrive.current = (at) => {
+    const s = String(at || "");
+    if (!s) return;
+    setCookId(null);
+    if (s.startsWith("recipe:")) { setTab("meals"); setPasteOpen({ url: s.slice(7) }); }
+    else if (MAIN.includes(s) || mealsRef.current.some((m) => m.id === s)) { setPasteOpen(null); setTab(s); }
+  };
+  useEffect(() => {
+    if (!ready || !IN_SHELF) return;
+    window.__addonAt = (at) => arrive.current(at);
+    try { arrive.current(window.parent.addonAt("cook")); } catch { /* an older My Shelf */ }
+  }, [ready]);
 
   /* ---------- cloud sync ---------- */
   const syncNow = useCallback(async () => {
@@ -3750,7 +3891,7 @@ function CookingOrganizer() {
   const cooking = meals.find((m) => m.id === cookId);
   const open = meals.find((m) => m.id === tab);
   const lit = MAIN.includes(tab) ? tab : trail.current.find((x) => MAIN.includes(x)) || "meals";
-  const press = (id) => { setCookId(null); setPasteOpen(false); setTab(id); };
+  const press = (id) => { setCookId(null); setPasteOpen(null); setTab(id); };
   const pressRef = useRef(press);
   pressRef.current = press;
 
@@ -3807,7 +3948,7 @@ function CookingOrganizer() {
           ${!MAIN.includes(tab) && back}
           ${open ? html`
             <${MealDetail} meal=${open} update=${updateMeal(open.id)} onDelete=${() => setConfirmDelete(open)}
-              have=${haveSet} onPasteRecipe=${() => setPasteOpen(true)} onCook=${() => setCookId(open.id)}
+              have=${haveSet} onPasteRecipe=${() => setPasteOpen({ fill: true })} onCook=${() => setCookId(open.id)}
               onAddToShopping=${addToShopping} inShopping=${(shopping.mealIds || []).includes(open.id)}
               offerUndo=${offerUndo} />`
           : tab === "week" ? html`
@@ -3831,7 +3972,7 @@ function CookingOrganizer() {
                 <div className="signline"><span>This device isn't signed in to Cooking: what you add here stays here.</span>
                   <button className="btn" onClick=${() => setTab("more")}>Sign in</button></div>`}
               <${MealsTab} meals=${meals} view=${view} setView=${setView} narrow=${narrow} onOpen=${setTab} onFav=${toggleFav}
-                onNew=${addMeal} onPasteRecipe=${() => setPasteOpen(true)} onCook=${setCookId} />
+                onNew=${() => setPasteOpen({})} onCook=${setCookId} />
             <//>`}
         </main>`}
       <${Garland} theme=${theme} foot=${true} />
@@ -3843,9 +3984,10 @@ function CookingOrganizer() {
         </nav>`}
 
       ${pasteOpen && html`
-        <${RecipePaste} onClose=${() => setPasteOpen(false)}
-          onCreate=${createFromRecipe} onFill=${fillFromRecipe}
-          openMealName=${open ? open.name : null} />`}
+        <${AddRecipe} key=${pasteOpen.url || "new"} start=${pasteOpen} onClose=${() => setPasteOpen(null)}
+          onCreate=${createFromRecipe} onFill=${fillFromRecipe} fillName=${pasteOpen.fill && open ? open.name : null}
+          onWrite=${(name) => { const m = addMeal(name ? { name } : {}); setPasteOpen(null); setTab(m.id); }} onTry=${keepToTry}
+          onBuiltIn=${() => { setPasteOpen(null); setTab("cookable"); }} />`}
 
       ${confirmDelete && html`
         <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget) setConfirmDelete(null); }}>
