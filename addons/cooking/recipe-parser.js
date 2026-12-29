@@ -606,10 +606,40 @@
       (all, n, gap, u) => scaleIngredient(n + " " + u, k).replace(" ", gap || "") );
   }
 
+  /* ---------- what to buy, added up ----------
+     addUp(lines): "250 g potatoes" and "500 g potatoes" are 750 g, "1 lemon" and "2 lemons" are 3, with the parts beside
+     the sum. Only what is measured the same way: a tin and 200 g stay two amounts, "1 tin + 200 g". */
+  const MEASURE = { g: ["g", 1], gram: ["g", 1], grams: ["g", 1], kg: ["g", 1000], ml: ["ml", 1], l: ["ml", 1000], litre: ["ml", 1000], litres: ["ml", 1000] };
+  const SAME_UNIT = { can: "tin", teaspoon: "tsp", tablespoon: "tbsp", lbs: "lb" };
+  function addUp(lines) {
+    const sums = new Map();
+    for (const line of lines) {
+      const p = parseQuantity(line);
+      if (p.qty === null) continue;
+      const u = p.unit.toLowerCase(), m = MEASURE[u], single = u ? one(u) : "", key = m ? m[0] : SAME_UNIT[u] || SAME_UNIT[single] || single;
+      const s = sums.get(key) || { n: 0, parts: [], measured: !!m };
+      s.n += p.qty * (m ? m[1] : 1);
+      s.parts.push(formatQty(p.qty) + (u ? " " + p.unit : ""));
+      sums.set(key, s);
+    }
+    const say = [...sums].map(([key, s]) => {
+      if (s.measured) { const t = tidyUnit(s.n, key); return formatQty(t.qty >= 20 ? Math.round(t.qty) : t.qty) + " " + t.unit; }
+      return formatQty(s.n) + (key ? " " + (COUNTED.test(key) && s.n > 1 ? many(key) : key) : "");
+    }).join(" + ");
+    const only = sums.size === 1 ? [...sums.values()][0] : null;
+    return { say, parts: only && only.parts.length > 1 ? only.parts.join(" + ") : "" };
+  }
+  /* the thing itself, as one would write it on a list: "2 cups (about 250 g) flour, sifted" is Flour */
+  function thingOf(line) {
+    const s = String(line || "").replace(/\([^)]*\)/g, " ").split(/,| - | – |;/)[0];
+    const p = parseQuantity(s), t = (p.qty === null ? s : p.rest).replace(/^\s*(?:of|about)\s+/i, "").replace(/\s+/g, " ").trim();
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+
   window.RecipeParser = {
     parseRecipe, ingredientKey, looseKey, findDurations, splitByDurations,
     parseQuantity, formatQty, scaleIngredient,
     fromPage, toMetric, inMetric, stepInC, isAmerican,
-    needsOf, stepName, scaleInText,
+    needsOf, stepName, scaleInText, addUp, thingOf,
   };
 })();

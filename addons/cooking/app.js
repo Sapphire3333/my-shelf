@@ -592,11 +592,12 @@ const SMALL_KEEP = 120 * 86400000;
 function smallFlat(s, was) {
   const v = {};
   const p = s.pantry || {}, sh = s.shopping || {};
-  for (const k of Object.keys(p.have || {})) v["have:" + k] = !!p.have[k];
+  for (const k of Object.keys(p.have || {})) v["have:" + k] = typeof p.have[k] === "number" ? p.have[k] : !!p.have[k];
   for (const k of p.custom || []) v["own:" + k] = 1;
   for (const k of Object.keys(s.plan || {})) if ((s.plan[k] || []).length) v["day:" + k] = s.plan[k];
   for (const k of sh.mealIds || []) v["buy:" + k] = 1;
   for (const k of sh.extra || []) v["more:" + k] = 1;
+  for (const k of sh.usual || []) v["usual:" + k] = 1;
   for (const k of Object.keys(sh.ticked || {})) if (sh.ticked[k]) v["got:" + k] = 1;
   for (const r of s.customTemps || []) if (r && r.id) v["temp:" + r.id] = r;
   for (const k of Object.keys(s.cookProgress || {})) v["cook:" + k] = s.cookProgress[k];
@@ -607,7 +608,7 @@ function smallFlat(s, was) {
   return v;
 }
 function smallBuild(small) {
-  const o = { pantry: { have: {}, custom: [] }, plan: {}, shopping: { mealIds: [], ticked: {}, extra: [] }, customTemps: [], cookProgress: {}, theme: "none", back: "paper" };
+  const o = { pantry: { have: {}, custom: [] }, plan: {}, shopping: { mealIds: [], ticked: {}, extra: [], usual: [] }, customTemps: [], cookProgress: {}, theme: "none", back: "paper" };
   const keys = Object.keys(small.vals).filter((k) => small.vals[k] !== null)
     .sort((a, b) => (small.at[a] || 0) - (small.at[b] || 0) || (a < b ? -1 : 1));
   for (const key of keys) {
@@ -617,6 +618,7 @@ function smallBuild(small) {
     else if (kind === "day") o.plan[k] = v;
     else if (kind === "buy") o.shopping.mealIds.push(k);
     else if (kind === "more") o.shopping.extra.push(k);
+    else if (kind === "usual") o.shopping.usual.push(k);
     else if (kind === "got") o.shopping.ticked[k] = true;
     else if (kind === "temp") o.customTemps.push(v);
     else if (kind === "cook") o.cookProgress[k] = v;
@@ -626,13 +628,15 @@ function smallBuild(small) {
   return o;
 }
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
-/* the facts that differ from what was last known, stamped; null when none does */
+/* the facts that differ from what was last known, stamped; null when none does. A fact of a kind this build has no word
+   for was written by a newer one on another device: it is passed over, or this one would take it away again. */
+const SMALL_KINDS = new Set(["have", "own", "day", "buy", "more", "usual", "got", "temp", "cook", "look"]);
 function smallStamp(small, vals, now) {
   const out = { vals: { ...small.vals }, at: { ...small.at } };
   let n = 0;
   for (const k of new Set([...Object.keys(small.vals), ...Object.keys(vals)])) {
     const was = small.vals[k] === undefined ? null : small.vals[k], is = vals[k] === undefined ? null : vals[k];
-    if (same(was, is)) continue;
+    if (same(was, is) || !SMALL_KINDS.has(k.slice(0, k.indexOf(":")))) continue;
     out.vals[k] = is; out.at[k] = now; n++;
   }
   return n ? out : null;
@@ -2582,143 +2586,202 @@ function oneOf(key) {
     : /s$/.test(w) ? w.slice(0, -1) : w);
 }
 const mealIngKeys = (m) => (m.ingredients || []).map((raw) => oneOf(normalize(Parser.ingredientKey(raw) || raw))).filter(Boolean);
-function ShoppingList({ meals, pantry, shopping, setShopping, onPantry }) {
+const haveOf = (pantry) => {
+  const s = new Set();
+  for (const k of Object.keys(pantry.have || {})) if (pantry.have[k]) matchKeys(k).forEach((x) => s.add(x));
+  return s;
+};
+
+/* The pantry's own word for a line of a recipe: "750 g baby potatoes" is its "potato". A word of your own when it has
+   none, so that what is bought can be ticked there all the same. */
+function pantryWord(raw, pantry) {
+  const words = [...(pantry.custom || []), ...PANTRY_GROUPS.flatMap((g) => g.items)];
+  for (const key of [normalize(Parser.ingredientKey(raw) || raw), looseOf(raw)]) {
+    const keys = new Set(matchKeys(key));
+    const hit = words.find((w) => keys.has(normalize(w)) || keys.has(oneOf(normalize(w))));
+    if (hit) return hit;
+  }
+  const loose = looseOf(raw), k = matchKeys(loose);
+  const best = words.filter((w) => k.some((x) => containsWords(x, oneOf(normalize(w))) || containsWords(x, normalize(w)))).sort((a, b) => b.length - a.length)[0];
+  return best || oneOf(normalize(Parser.ingredientKey(raw) || raw));
+}
+const listed = (pantry, word) => PANTRY_GROUPS.some((g) => g.items.includes(word)) || (pantry.custom || []).includes(word);
+/* ticks or unticks one word; bought carries the moment, for what goes off (see usedUp) */
+function pantrySet(pantry, word, on, bought) {
+  const have = { ...pantry.have };
+  if (on) have[word] = bought ? Date.now() : true;
+  else for (const k of Object.keys(have)) if (k === word || oneOf(normalize(k)) === oneOf(normalize(word))) have[k] = false;
+  return { ...pantry, have, custom: on && !listed(pantry, word) ? [...(pantry.custom || []), word] : pantry.custom || [] };
+}
+/* What was bought fresh for a meal is taken as used up once the meal is made. Without it last week's chicken would
+   stand in the pantry for ever, and the next list would leave it off. Only what a tick in the shop put there. */
+const FRESH = new Set(["Vegetables", "Fruit", "Meat & fish"]);
+function usedUp(meal, pantry) {
+  const out = [];
+  for (const raw of meal.ingredients || []) {
+    if (isHead(raw)) continue;
+    const w = pantryWord(raw, pantry);
+    if (typeof pantry.have[w] === "number" && FRESH.has(aisleOf(raw)) && !out.includes(w)) out.push(w);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/*  The shopping list                                                  */
+/*  buyList makes it: one line for each thing, from the meals chosen    */
+/*  and what was added by hand, less what the pantry has, its amounts   */
+/*  added up (Parser.addUp). A tick means it is in the basket: the line */
+/*  sinks under "Got it" and the pantry has it from then on.            */
+/* ------------------------------------------------------------------ */
+function buyList(meals, pantry, shopping) {
+  const have = haveOf(pantry), ticked = shopping.ticked || {}, byKey = new Map();
+  const add = (raw, meal) => {
+    const said = normalize(Parser.ingredientKey(raw) || raw), key = oneOf(said);
+    if (!key) return;
+    if (meal && !ticked[key] && (pantryHas(have, raw) || isStaple(said) || isStaple(looseOf(raw)))) return;
+    const hit = byKey.get(key) || { key, lines: [], forMeals: [], aisle: aisleOf(raw), word: pantryWord(raw, pantry), hand: [] };
+    hit.lines.push(raw);
+    if (meal) { if (!hit.forMeals.includes(meal.name)) hit.forMeals.push(meal.name); } else hit.hand.push(raw);
+    byKey.set(key, hit);
+  };
+  for (const id of shopping.mealIds || []) {
+    const meal = meals.find((m) => m.id === id);
+    if (meal) for (const raw of meal.ingredients || []) if (raw.trim() && !isHead(raw)) add(raw, meal);
+  }
+  for (const x of shopping.extra || []) add(x, null);
+  const order = PANTRY_GROUPS.map((g) => g.group).concat("Other");
+  return [...byKey.values()].map((i) => {
+    const names = i.lines.map(Parser.thingOf || capFirst).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+    const sum = Parser.addUp ? Parser.addUp(i.lines) : { say: "", parts: "" };
+    /* of several ways to say it the shortest, and the plural where there is more than one of it */
+    return { ...i, name: (i.lines.length > 1 && names.find((n) => /s$/.test(n))) || names[0],
+      amount: sum.say, parts: sum.parts, got: !!ticked[i.key] };
+  }).sort((a, b) => order.indexOf(a.aisle) - order.indexOf(b.aisle) || a.name.localeCompare(b.name));
+}
+
+function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds, onPantry, onOpen, offerUndo }) {
   const [extra, setExtra] = useState("");
-  const chosen = shopping.mealIds || [];
-  const ticked = shopping.ticked || {};
+  const [usualOpen, setUsualOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const list = useMemo(() => buyList(meals, pantry, shopping), [meals, pantry, shopping]);
+  const left = list.filter((i) => !i.got), got = list.filter((i) => i.got);
+  const usual = shopping.usual || [];
+  const chosen = (shopping.mealIds || []).map((id) => meals.find((m) => m.id === id)).filter(Boolean);
+  const more = meals.filter((m) => (m.ingredients || []).length && !(shopping.mealIds || []).includes(m.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const weekMore = weekIds.filter((id) => !(shopping.mealIds || []).includes(id));
 
-  const have = useMemo(() => {
-    const s = new Set();
-    for (const k of Object.keys(pantry.have || {})) if (pantry.have[k]) matchKeys(k).forEach((x) => s.add(x));
-    return s;
-  }, [pantry]);
-
-  const toggleMeal = (id) => setShopping((s) => ({
-    ...s,
-    mealIds: (s.mealIds || []).includes(id)
-      ? (s.mealIds || []).filter((x) => x !== id)
-      : [...(s.mealIds || []), id],
-  }));
-
-  /* One line per thing to buy, remembering which meals wanted it — seeing
-     "onion — carbonara, chilli" is the difference between buying one and
-     buying enough. */
-  const list = useMemo(() => {
-    const byKey = new Map();
-    for (const id of chosen) {
-      const meal = meals.find((m) => m.id === id);
-      if (!meal) continue;
-      for (const raw of meal.ingredients || []) {
-        const said = normalize(Parser.ingredientKey(raw) || raw), key = oneOf(said);
-        if (!key) continue;
-        if (pantryHas(have, raw) || isStaple(said) || isStaple(looseOf(raw))) continue;
-        const hit = byKey.get(key) || { key, name: raw, amounts: [], forMeals: [], aisle: aisleOf(raw) };
-        if (!hit.many || said.length > hit.many.length) hit.many = said;
-        if (!hit.forMeals.includes(meal.name)) hit.forMeals.push(meal.name);
-        hit.amounts.push(raw);
-        byKey.set(key, hit);
-      }
-    }
-    for (const x of shopping.extra || []) {
-      const key = oneOf(normalize(x));
-      if (!byKey.has(key)) byKey.set(key, { key, name: capFirst(x), forMeals: [], aisle: aisleOf(x), manual: true });
-    }
-    /* Two meals wanting "250 g potatoes" and "500 g potatoes" can't be added up
-       from free text, and showing just one of them would be a lie about how much
-       to buy. One source keeps its amount; several fall back to the bare name
-       with the amounts listed after it. */
-    const groups = new Map();
-    for (const item of byKey.values()) {
-      const distinct = [...new Set(item.amounts || [])];
-      if (distinct.length > 1) {
-        item.name = capFirst(item.many || item.key);
-        item.note = distinct.join(" + ");
-      }
-      if (!groups.has(item.aisle)) groups.set(item.aisle, []);
-      groups.get(item.aisle).push(item);
-    }
-    const order = PANTRY_GROUPS.map((g) => g.group).concat("Other");
-    return [...groups.entries()]
-      .sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
-      .map(([aisle, items]) => [aisle, items.sort((a, b) => a.name.localeCompare(b.name))]);
-  }, [chosen, meals, have, shopping.extra]);
-
-  const total = list.reduce((n, [, items]) => n + items.length, 0);
-  const left = list.reduce((n, [, items]) => n + items.filter((i) => !ticked[i.key]).length, 0);
-
+  const toggle = (i) => {
+    const on = !i.got;
+    setShopping((s) => { const t = { ...(s.ticked || {}) }; if (on) t[i.key] = true; else delete t[i.key]; return { ...s, ticked: t }; });
+    /* into the pantry, when it is something to eat: from a meal, or a word the pantry knows */
+    if (i.forMeals.length || listed(pantry, i.word)) setPantry((p) => pantrySet(p, i.word, on, true));
+  };
+  const addAll = (words) => setShopping((s) => {
+    const now = new Set((s.extra || []).map((x) => oneOf(normalize(Parser.ingredientKey(x) || x))));
+    const t = { ...(s.ticked || {}) };
+    const fresh = words.filter((w) => { const k = oneOf(normalize(Parser.ingredientKey(w) || w)); if (t[k]) { delete t[k]; return !now.has(k); } return !now.has(k); });
+    return { ...s, ticked: t, extra: [...(s.extra || []), ...fresh] };
+  });
   const addExtra = () => {
-    const parts = extra.split(",").map((s) => s.trim()).filter(Boolean);
-    if (!parts.length) return;
-    setShopping((s) => ({ ...s, extra: [...new Set([...(s.extra || []), ...parts])] }));
+    const parts = extra.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
+    if (parts.length) addAll(parts);
     setExtra("");
   };
-  const asText = () => list.map(([aisle, items]) =>
-    aisle + "\n" + items.map((i) => (ticked[i.key] ? "[x] " : "[ ] ") + i.name).join("\n")).join("\n\n");
+  const dropHand = (i) => {
+    const kept = i.hand;
+    setShopping((s) => ({ ...s, extra: (s.extra || []).filter((x) => !kept.includes(x)) }));
+    offerUndo("“" + i.name + "” taken off.", () => setShopping((s) => ({ ...s, extra: [...(s.extra || []), ...kept] })));
+  };
+  /* home again: what was got leaves the list, and so does a meal with nothing left to buy for it */
+  const done = () => {
+    const was = shopping, keys = new Set(got.map((i) => i.key));
+    const open = new Set(left.flatMap((i) => i.forMeals));
+    setShopping((s) => ({ ...s, ticked: {}, extra: (s.extra || []).filter((x) => !keys.has(oneOf(normalize(Parser.ingredientKey(x) || x)))), mealIds: (s.mealIds || []).filter((id) => { const m = meals.find((y) => y.id === id); return m && open.has(m.name); }) }));
+    offerUndo(left.length ? "What you got is off the list." : "The list is empty.", () => setShopping(was));
+  };
+  const asText = () => {
+    const by = new Map();
+    left.forEach((i) => by.set(i.aisle, [...(by.get(i.aisle) || []), i.name + (i.amount ? " " + i.amount : "")]));
+    return [...by].map(([a, L]) => a + "\n" + L.map((x) => "- " + x).join("\n")).join("\n\n");
+  };
+  const [copied, setCopied] = useState(false);
+  const copy = async () => { try { await navigator.clipboard.writeText(asText()); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch { /* not allowed here */ } };
+
+  const row = (i) => html`
+    <div key=${i.key} className=${"buy" + (i.got ? " buy-got" : "")}>
+      <button className="buy-tick" role="checkbox" aria-checked=${i.got} onClick=${() => toggle(i)}>
+        <span className="buy-box">${i.got ? "✓" : ""}</span>
+        <span className="buy-txt"><b>${i.name}</b>${i.amount && html` <span className="buy-amt">${i.amount}${i.parts && html` <small>(${i.parts})</small>`}</span>`}
+          ${i.forMeals.length > 0 && html`<small className="buy-for">${i.forMeals.join(", ")}</small>`}</span>
+      </button>
+      ${i.hand.length > 0 && !i.got && html`<button className="btn-x" aria-label=${"Take off " + i.name} onClick=${() => dropHand(i)}>✕</button>`}
+    </div>`;
+  const aisles = [];
+  left.forEach((i) => { const a = aisles.find((x) => x[0] === i.aisle); if (a) a[1].push(i); else aisles.push([i.aisle, [i]]); });
 
   return html`
-    <${Frag}>
-      <h3 className="sec-h">Pick the meals you're cooking</h3>
-      <p className="sub">
-        Anything already ticked in <button className="btn-link" onClick=${onPantry}>your pantry</button> is left off the list, as are staples like salt and oil.
-      </p>
-      ${meals.length === 0
-        ? html`<p className="sub">No meals yet — add some first.</p>`
-        : html`
-          <div className="shop-picker">
-            ${meals.map((m) => html`
-              <${Check} key=${m.id} on=${chosen.includes(m.id)} onClick=${() => toggleMeal(m.id)}>${m.name}<//>`)}
-          </div>`}
-
-      <div className="shop-head">
-        <h3 className="sec-h" style=${{ margin: 0 }}>
-          Shopping list ${total > 0 ? html`<span className="count">(${left} of ${total} left)</span>` : ""}
-        </h3>
-        ${total > 0 && html`
-          <div className="store-btns" style=${{ marginLeft: "auto" }}>
-            <button className="btn" onClick=${() => { navigator.clipboard?.writeText(asText()); }}>Copy as text</button>
-            <button className="btn" onClick=${() => setShopping((s) => ({ ...s, ticked: {} }))}>Untick all</button>
-            <button className="btn" onClick=${() => setShopping({ mealIds: [], ticked: {}, extra: [] })}>Start over</button>
-          </div>`}
+    <div>
+      <div className="shop-top">
+        <h3 className="sec-h">${left.length ? left.length + " to buy" : list.length ? "You have it all" : "Nothing to buy"}</h3>
+        <button className="btn" onClick=${() => { if (usual.length) addAll(usual); else setUsualOpen(true); }}>＋ The usual${usual.length ? " (" + usual.length + ")" : ""}</button>
+        ${left.length > 0 && html`<button className="btn" onClick=${copy}>${copied ? "✓ Copied" : "Copy as text"}</button>`}
       </div>
-
       <div className="shop-add">
-        <input value=${extra} placeholder="add something else — comma-separated is fine"
+        <input value=${extra} placeholder="Add something…" aria-label="Add something to buy" enterKeyHint="done"
           onChange=${(e) => setExtra(e.target.value)}
           onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); addExtra(); } }} />
-        <button className="btn" onClick=${addExtra}>Add</button>
+        <button className="btn btn-primary" disabled=${!extra.trim()} onClick=${addExtra}>Add</button>
       </div>
 
-      ${total === 0
-        ? html`<p className="sub">
-            ${chosen.length
-              ? "Nothing to buy — you already have everything for those meals."
-              : "Tick a meal above, or add something by hand, and the list builds itself."}
-          </p>`
-        : html`
-          <div className="shop-list">
-            ${list.map(([aisle, items]) => html`
-              <div key=${aisle} className="shop-aisle">
-                <h4>${aisle}</h4>
-                ${items.map((i) => html`
-                  <button key=${i.key} className=${"shop-item" + (ticked[i.key] ? " shop-got" : "")}
-                    onClick=${() => setShopping((s) => ({ ...s, ticked: { ...s.ticked, [i.key]: !(s.ticked || {})[i.key] } }))}>
-                    <span className="chk-box">${ticked[i.key] ? "✓" : ""}</span>
-                    <span className="shop-name">
-                      ${i.name}
-                      ${i.note && html`<span className="shop-amt"> (${i.note})</span>`}
-                    </span>
-                    ${i.forMeals.length > 0
-                      ? html`<span className="shop-for">${i.forMeals.join(", ")}</span>`
-                      : html`<span className="shop-for">Added by hand</span>`}
-                    ${i.manual && html`
-                      <span className="shop-x" onClick=${(e) => {
-                        e.stopPropagation();
-                        setShopping((s) => ({ ...s, extra: (s.extra || []).filter((x) => oneOf(normalize(x)) !== i.key) }));
-                      }}>✕</span>`}
-                  </button>`)}
-              </div>`)}
-          </div>`}
-    <//>`;
+      ${!list.length && html`<p className="sub">Put a meal on it below, a week from <b>Week</b>, or type what you need. What your pantry has is left off by itself.</p>`}
+      <div className="buy-list">
+        ${aisles.map(([a, L]) => html`<section key=${a} className="panel buy-aisle"><h4>${a}</h4>${L.map(row)}</section>`)}
+      </div>
+
+      ${got.length > 0 && html`
+        <section className="buy-done">
+          <div className="shop-top"><h4>Got it (${got.length})</h4><button className="btn" onClick=${done}>Done shopping</button></div>
+          <div className="panel buy-aisle">${got.map(row)}</div>
+        </section>`}
+
+      <${Fold} id="shopMeals" className="panel" title=${chosen.length ? "For " + chosen.length + (chosen.length === 1 ? " meal" : " meals") : "Meals to shop for"} small=${chosen.map((m) => m.name).join(" · ")}>
+        ${chosen.map((m) => html`
+          <div key=${m.id} className="bkrow"><span className="buy-meal"><button className="btn-link" onClick=${() => onOpen(m.id)}>${m.name}</button></span>
+            <button className="btn-x" aria-label=${"Take " + m.name + " off the list"} onClick=${() => setShopping((s) => ({ ...s, mealIds: (s.mealIds || []).filter((x) => x !== m.id) }))}>✕</button></div>`)}
+        <div className="put-line" style=${{ marginTop: 10 }}>
+          ${weekMore.length > 0 && html`<button className="btn" onClick=${() => setShopping((s) => ({ ...s, mealIds: [...new Set([...(s.mealIds || []), ...weekMore])] }))}>🗓 This week's meals (${weekMore.length})</button>`}
+          ${more.length > 0 && html`<select value="" aria-label="Another meal" onChange=${(e) => { const id = e.target.value; if (id) setShopping((s) => ({ ...s, mealIds: [...(s.mealIds || []), id] })); }}>
+            <option value="">＋ Another meal…</option>${more.map((m) => html`<option key=${m.id} value=${m.id}>${m.name}</option>`)}</select>`}
+        </div>
+      <//>
+      <div className="doors" style=${{ marginTop: 12 }}>
+        <button className="door" onClick=${onPantry}><i>🧺</i><span><b>My pantry</b><small>What you have in, and what has run out</small></span>›</button>
+        <button className="door" onClick=${() => setUsualOpen(true)}><i>🥛</i><span><b>The usual</b><small>${usual.length ? usual.join(", ") : "What you buy every week, on the list in one press"}</small></span>›</button>
+      </div>
+
+      ${usualOpen && html`
+        <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget) setUsualOpen(false); }}>
+          <div className="modal modal-sm" role="dialog" aria-modal="true">
+            <div className="modal-head"><h3>The usual</h3><button className="mini-x" aria-label="Close" onClick=${() => setUsualOpen(false)}>✕</button></div>
+            <p className="sub">What you buy every week, whatever you cook. <b>＋ The usual</b> puts all of it on the list.</p>
+            <div className="shop-add">
+              <input value=${draft} placeholder="Milk, bread, eggs…" aria-label="Something usual" autoFocus onChange=${(e) => setDraft(e.target.value)}
+                onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.nextSibling.click(); } }} />
+              <button className="btn btn-primary" disabled=${!draft.trim()} onClick=${() => { const W = draft.split(/[,\n]/).map((x) => capFirst(x.trim())).filter(Boolean); setDraft(""); setShopping((s) => ({ ...s, usual: [...new Set([...(s.usual || []), ...W])] })); }}>Add</button>
+            </div>
+            <div className="ing-chips">
+              ${usual.map((u) => html`<span key=${u} className="ing-chip">${u}<button aria-label=${"Take off " + u} onClick=${() => setShopping((s) => ({ ...s, usual: (s.usual || []).filter((x) => x !== u) }))}>✕</button></span>`)}
+            </div>
+            ${(() => { const W = [...new Set((shopping.extra || []).map(capFirst))].filter((x) => !usual.includes(x)).slice(0, 12); return W.length > 0 && html`
+              <p className="sub" style=${{ marginBottom: 6 }}>On your list now:</p>
+              <div className="fgroup">${W.map((w) => html`<${Chip} key=${w} onClick=${() => setShopping((s) => ({ ...s, usual: [...(s.usual || []), w] }))}>＋ ${w}<//>`)}</div>`; })()}
+            <div className="modal-btns">
+              ${usual.length > 0 && html`<button className="btn btn-primary" onClick=${() => { addAll(usual); setUsualOpen(false); }}>Put it on the list</button>`}
+              <button className="btn" onClick=${() => setUsualOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>`}
+    </div>`;
 }
 
 function Cookable({ meals, have, haveCount, onOpen, onAddStarter, onPantry }) {
@@ -2797,20 +2860,21 @@ function Cookable({ meals, have, haveCount, onOpen, onAddStarter, onPantry }) {
     </div>`;
 }
 
-function Pantry({ pantry, setPantry, haveCount }) {
+/* ------------------------------------------------------------------ */
+/*  The pantry                                                         */
+/*  First what your own meals ask for, thirty things at most, the ones  */
+/*  asked for most often first, each with the one press that matters:   */
+/*  Out takes it off and puts it on the shopping list. Shopping ticks   */
+/*  things back in. The whole list of 139 waits behind a fold.          */
+/* ------------------------------------------------------------------ */
+function Pantry({ meals, pantry, setPantry, shopping, setShopping, haveCount, offerUndo }) {
   const [draft, setDraft] = useState("");
-
-  /* Functional updates throughout: ticking several things quickly must not have
-     each click overwrite the one before it from a stale copy of the pantry. */
-  const toggle = (name) => setPantry((p) => ({ ...p, have: { ...p.have, [name]: !p.have[name] } }));
+  const have = useMemo(() => haveOf(pantry), [pantry]);
+  const toggle = (name) => setPantry((p) => pantrySet(p, name, !p.have[name]));
   const addCustom = () => {
     const parts = draft.split(",").map((s) => s.trim()).filter(Boolean);
     if (!parts.length) return;
-    setPantry((p) => {
-      const haveNext = { ...p.have };
-      parts.forEach((x) => { haveNext[x] = true; });
-      return { ...p, custom: [...new Set([...(p.custom || []), ...parts])], have: haveNext };
-    });
+    setPantry((p) => parts.reduce((q, x) => pantrySet(q, x, true), p));
     setDraft("");
   };
   const removeCustom = (name) => setPantry((p) => {
@@ -2818,33 +2882,66 @@ function Pantry({ pantry, setPantry, haveCount }) {
     return { ...p, custom: (p.custom || []).filter((c) => c !== name), have: haveNext };
   });
 
+  /* kept in the order it had when the page was opened, so a press moves nothing away from under the finger */
+  const mine = useMemo(() => {
+    const n = new Map();
+    for (const m of meals) for (const w of new Set((m.ingredients || []).filter((x) => x.trim() && !isHead(x)).flatMap((x) => (/^salt and pepper$/i.test(x.trim()) ? ["salt", "black pepper"] : [pantryWord(x, pantry)])))) if (w) n.set(w, (n.get(w) || 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 30).map(([w]) => w);
+  }, [meals]);
+  const onList = (w) => (shopping.extra || []).some((x) => oneOf(normalize(x)) === oneOf(normalize(w)));
+  const wantIt = (w) => setShopping((s) => {
+    const t = { ...(s.ticked || {}) }; delete t[oneOf(normalize(w))];
+    return { ...s, ticked: t, extra: onList(w) ? s.extra : [...(s.extra || []), capFirst(w)] };
+  });
+  const out = (w) => {
+    const was = { pantry, shopping };
+    setPantry((p) => pantrySet(p, w, false)); wantIt(w);
+    offerUndo(capFirst(w) + " is on the shopping list.", () => { setPantry(was.pantry); setShopping(was.shopping); });
+  };
+
   return html`
     <div>
-      <h3 className="sec-h">What have you got in?</h3>
-      <p className="sub">Tick everything you have. Salt, pepper, oil, flour, sugar, onion and garlic are assumed: no need to tick those unless you like.</p>
+      <h3 className="sec-h">My pantry</h3>
       <div className="pantry-add">
-        <input value=${draft} placeholder="Add your own, commas between them"
+        <input value=${draft} placeholder="Something else you have…" aria-label="Something else you have"
           onChange=${(e) => setDraft(e.target.value)}
           onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); addCustom(); } }} />
-        <button className="btn btn-primary" onClick=${addCustom}>Add</button>
-        ${haveCount > 0 && html`
-          <button className="btn" onClick=${() => setPantry((p) => ({ ...p, have: {} }))}>Untick everything</button>`}
+        <button className="btn btn-primary" disabled=${!draft.trim()} onClick=${addCustom}>Add</button>
       </div>
-      ${(pantry.custom || []).length > 0 && html`
-        <div className="fgroup">
-          <span className="fg-label">Mine</span>
-          ${(pantry.custom || []).map((c) => html`
-            <span key=${c} className=${"ing-chip" + (pantry.have[c] ? " ing-have" : "")}>
-              <button className="ing-tog" onClick=${() => toggle(c)}>${pantry.have[c] ? "✓ " : ""}${capFirst(c)}</button>
-              <button aria-label=${"Take off " + c} onClick=${() => removeCustom(c)}>✕</button>
-            </span>`)}
-        </div>`}
-      ${PANTRY_GROUPS.map((g) => html`
-        <div key=${g.group} className="fgroup pantry-group">
-          <span className="fg-label">${g.group}</span>
-          ${g.items.map((i) => html`
-            <${Chip} key=${i} active=${!!pantry.have[i]} onClick=${() => toggle(i)}>${capFirst(i)}<//>`)}
-        </div>`)}
+      ${mine.length > 0 && html`
+        <section className="panel">
+          <h4 className="pan-h">What your meals ask for</h4>
+          <p className="sub">Press <b>Out</b> when something has run out: it goes on the shopping list. What you tick off in the shop comes back here by itself.</p>
+          <div className="pan-grid">
+            ${mine.map((w) => { const is = !!pantry.have[w] || pantryHas(have, w); return html`
+              <div key=${w} className=${"pan" + (is ? " pan-in" : "")}>
+                <button className="buy-tick" role="checkbox" aria-checked=${is} onClick=${() => (is ? setPantry((p) => pantrySet(p, w, false)) : setPantry((p) => pantrySet(p, w, true)))}>
+                  <span className="buy-box">${is ? "✓" : ""}</span><span className="buy-txt">${capFirst(w)}</span></button>
+                ${is ? html`<button className="btn" onClick=${() => out(w)}>Out</button>`
+                  : onList(w) ? html`<span className="hint">On the list</span>`
+                  : html`<button className="btn btn-ghost" onClick=${() => wantIt(w)}>＋ List</button>`}
+              </div>`; })}
+          </div>
+        </section>`}
+      <${Fold} id="pantryAll" className="panel" title="Everything else" small=${haveCount + " ticked"}>
+        <p className="sub">Salt, pepper, oil, flour, sugar, onion and garlic are taken to be there anyway.
+          ${haveCount > 0 && html`${" "}<button className="btn-link" onClick=${() => { const was = pantry; setPantry((p) => ({ ...p, have: {} })); offerUndo("Everything unticked.", () => setPantry(was)); }}>Untick everything</button>`}</p>
+        ${(pantry.custom || []).length > 0 && html`
+          <div className="fgroup pantry-group">
+            <span className="fg-label">Mine</span>
+            ${(pantry.custom || []).map((c) => html`
+              <span key=${c} className=${"ing-chip" + (pantry.have[c] ? " ing-have" : "")}>
+                <button className="ing-tog" onClick=${() => toggle(c)}>${pantry.have[c] ? "✓ " : ""}${capFirst(c)}</button>
+                <button aria-label=${"Take off " + c} onClick=${() => removeCustom(c)}>✕</button>
+              </span>`)}
+          </div>`}
+        ${PANTRY_GROUPS.map((g) => html`
+          <div key=${g.group} className="fgroup pantry-group">
+            <span className="fg-label">${g.group}</span>
+            ${g.items.map((i) => html`
+              <${Chip} key=${i} active=${!!pantry.have[i]} onClick=${() => toggle(i)}>${capFirst(i)}<//>`)}
+          </div>`)}
+      <//>
     </div>`;
 }
 
@@ -3229,7 +3326,7 @@ function CookingOrganizer() {
   const [pasteOpen, setPasteOpen] = useState(null);   // { url, fill } while a recipe is on its way in
   const [background, setBackgroundState] = useState({ id: "paper", custom: false });
   const [customBgUrl, setCustomBgUrl] = useState(null);
-  const [shopping, setShoppingState] = useState({ mealIds: [], ticked: {}, extra: [] });
+  const [shopping, setShoppingState] = useState({ mealIds: [], ticked: {}, extra: [], usual: [] });
   const [cookId, setCookId] = useState(null);
   const [editId, setEditId] = useState(null);          // the meal whose boxes are open for writing
   const [portions, setPortions] = useState({});        // how many times over a recipe is read, until the page is closed
@@ -3360,7 +3457,7 @@ function CookingOrganizer() {
       } catch { /* no background chosen yet */ }
       try {
         const s = await idb.get("meta", "shopping");
-        if (s && Array.isArray(s.mealIds)) { now.shopping = { mealIds: s.mealIds, ticked: s.ticked || {}, extra: s.extra || [] }; setShoppingState(now.shopping); }
+        if (s && Array.isArray(s.mealIds)) { now.shopping = { mealIds: s.mealIds, ticked: s.ticked || {}, extra: s.extra || [], usual: s.usual || [] }; setShoppingState(now.shopping); }
       } catch { /* no list yet */ }
       try { now.cookProgress = (await idb.get("meta", "cookProgress")) || {}; setCookProgress(now.cookProgress); } catch { /* none */ }
       try { now.plan = (await idb.get("meta", "plan")) || {}; setPlanState(now.plan); } catch { /* nothing planned */ }
@@ -3420,6 +3517,13 @@ function CookingOrganizer() {
     if (!ready) return;
     idb.put("meta", cookProgress, "cookProgress").catch(() => { });
   }, [cookProgress, ready]);
+
+  useEffect(() => {
+    const T = Object.keys(shopping.ticked || {});
+    if (!ready || !T.length || (shopping.mealIds || []).some((id) => !meals.some((m) => m.id === id))) return;
+    const there = new Set(buyList(meals, pantry, shopping).map((i) => i.key));
+    if (T.some((x) => !there.has(x))) setShopping((s) => ({ ...s, ticked: Object.fromEntries(Object.entries(s.ticked || {}).filter(([x]) => there.has(x))) }));
+  }, [shopping, meals, ready]);
 
   const setPlan = setPlanState;
   useEffect(() => {
@@ -3823,10 +3927,15 @@ function CookingOrganizer() {
     setCookProgress((p) => (p[id] ? { ...p, [id]: { done: {}, got: {}, at: Date.now() } } : p));
     setCookId(null);
     const m = mealsRef.current.find((x) => x.id === id), n = ((m && m.cookLog) || []).length + 1;
-    offerUndo(n === 1 ? "Written down: the first time you made it." : "Written down: that is " + n + " times now.", () => updateMeal(id)((x) => {
-      const said = { ...(x.madeNotes || {}) }; delete said[t];
-      return { ...x, cookLog: (x.cookLog || []).filter((y) => y !== t), madeNotes: said, ...(mark ? { rating: (m && m.rating) || 0 } : {}) };
-    }));
+    const gone = m ? usedUp(m, pantry).filter((w) => pantry.have[w] <= t + 86400000) : [], had = pantry;
+    if (gone.length) setPantry((p) => gone.reduce((q, w) => pantrySet(q, w, false), p));
+    offerUndo((n === 1 ? "Written down: the first time you made it." : "Written down: that is " + n + " times now.") + (gone.length ? " Out of the pantry, as used up: " + gone.join(", ") + "." : ""), () => {
+      if (gone.length) setPantry((p) => ({ ...p, have: { ...p.have, ...Object.fromEntries(gone.map((w) => [w, had.have[w]])) } }));
+      updateMeal(id)((x) => {
+        const said = { ...(x.madeNotes || {}) }; delete said[t];
+        return { ...x, cookLog: (x.cookLog || []).filter((y) => y !== t), madeNotes: said, ...(mark ? { rating: (m && m.rating) || 0 } : {}) };
+      });
+    });
   };
 
   const addToShopping = (id) => {
@@ -4104,6 +4213,7 @@ function CookingOrganizer() {
   const back = html`
     <button className="btn btn-ghost back" onClick=${() => { if (!goBack()) setTab("meals"); }}>‹ ${
       from === "meals" ? "All meals" : TAB_NAMES[from] || (fromMeal && fromMeal.name) || "Back"}</button>`;
+  const weekIds = [...new Set(Array.from({ length: 7 }, (_, i) => { const d = weekStart(0); d.setDate(d.getDate() + i); return plan[dayKey(d)] || []; }).flat())].filter((id) => meals.some((m) => m.id === id));
   const haveCount = Object.values(pantry.have || {}).filter(Boolean).length;
 
   return html`
@@ -4151,11 +4261,12 @@ function CookingOrganizer() {
             <${WeekPlan} meals=${meals} plan=${plan} setPlan=${setPlan} onOpen=${setTab} onCook=${setCookId}
               onSendToShopping=${(ids) => { setShopping((s) => ({ ...s, mealIds: [...new Set([...(s.mealIds || []), ...ids])] })); setTab("shop"); }} />`
           : tab === "shop" ? html`
-            <${ShoppingList} meals=${meals} pantry=${pantry} shopping=${shopping} setShopping=${setShopping} onPantry=${() => setTab("pantry")} />`
+            <${ShoppingList} meals=${meals} pantry=${pantry} setPantry=${setPantry} shopping=${shopping} setShopping=${setShopping}
+              weekIds=${weekIds} onPantry=${() => setTab("pantry")} onOpen=${setTab} offerUndo=${offerUndo} />`
           : tab === "cookable" ? html`
             <${Cookable} meals=${meals} have=${haveSet} haveCount=${haveCount} onOpen=${setTab} onAddStarter=${addStarter} onPantry=${() => setTab("pantry")} />`
           : tab === "pantry" ? html`
-            <${Pantry} pantry=${pantry} setPantry=${setPantry} haveCount=${haveCount} />`
+            <${Pantry} meals=${meals} pantry=${pantry} setPantry=${setPantry} shopping=${shopping} setShopping=${setShopping} haveCount=${haveCount} offerUndo=${offerUndo} />`
           : tab === "temps" ? html`
             <${TempsTab} meals=${meals} narrow=${narrow} offerUndo=${offerUndo} onInsert=${insertTable} customTemps=${customTemps} setCustomTemps=${setCustomTemps} />`
           : tab === "more" ? html`
