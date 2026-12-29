@@ -4221,7 +4221,7 @@ SHOTS["ch-stack"] = { async at(dev) {
   S.i = S.n = 7; S.top = y; cancelAnimationFrame(spRaf); S.cam = Math.max(-0.8, y + SP_GAP + 1.4 - cv.height / (cv.width / SP_W)); spDraw(S, cv); spLoop = () => {};
   const row = need(".spsky"); await place(cv, 20); spDraw(S, cv);
   const r = cv.getBoundingClientRect();
-  return { clip: gameBox([cv, row], dev, { top: 3 }), spots: { drop: { left: r.left + r.width * 0.36, top: r.top + r.height * 0.2, width: r.width * 0.28, height: r.height * 0.2 }, sky: need("[data-spsky=lib]") } };
+  return { clip: gameBox([cv, row], dev, { top: 3 }), spots: { drop: { left: r.left + r.width * 0.36, top: r.top + r.height * 0.2, width: r.width * 0.28, height: r.height * 0.2 }, next: (B => ({ left: r.left + B.x / cv.width * r.width, top: r.top + B.y / cv.width * r.width, width: B.w / cv.width * r.width, height: B.h / cv.width * r.width }))(spNextBox(cv.width, cv.width / SP_W)), sky: need("[data-spsky=lib]") } };
 } };
 /* ---- end of Challenges' new pages ---- */
 
