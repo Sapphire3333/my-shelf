@@ -3396,9 +3396,19 @@ SHOTS["book-player"] = { async at(dev) {
 SHOTS["set-gvoice"] = { async at(dev) {
   const b = Object.assign(blankBook("guide-gv"), { title: "The Lantern Keeper", author: "Maren Holloway", status: "reading" }); books.push(b); b.chapters = ["The Ferry at Dusk", "Salt on the Sill"].map((t, i) => ({ id: "gv" + i, title: t, text: "She set the lamp on the sill and waited for the ferry to answer. ".repeat(210 + i * 40) }));
   settings.gvUse = { [gvMonth() + "|best|guide"]: 212400 }; GV = { say: "", busy: null, got: null, q: "", key: "guide-gv", ch: 0 }; gvKeySet("guide_" + "x".repeat(30)); window.gvAsk = async () => ({ ok: false, code: 0, why: "" });
-  settings.gvLeftMore = false; await goTo("lib:voices"); await wait(900); const box_ = need("#gvRoom"), pg = need(".abpages"); await place(pg, 14);
+  settings.gvLeftMore = false; settings.gvFitShut = true; await goTo("lib:voices"); await wait(900); const box_ = need("#gvRoom"), pg = need(".abpages"); await place(pg, 14);
   const r = dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box([pg, need("#abShelf")], 12), go = need("#gvGo"); gvKeySet("");
   return { clip: r, spots: { pages: need('[data-abpage="google"]'), left: need(".gvleft", box_), voice: need(".gvvs", box_), studio: need("#gvStu", box_), pick: need(".gvpick"), go } };
+} };
+/* 🗣 What fits this month: both lists, on invented books with their words on the shelf */
+SHOTS["set-gvfits"] = { async at(dev) {
+  fabOff(); const W = n => "lamp ".repeat(n).trim(), add = (id, title, author, o, n, w) => { const b = Object.assign(blankBook("guide-gf" + id), { title, author }, o); b.chapters = Array.from({ length: n }, (x, i) => ({ id: "gf" + id + i, title: "Part " + (i + 1), text: W(w) })); books.push(b); };
+  books.splice(0, books.length); add(1, "The Lantern Keeper", "Maren Holloway", { status: "reading", pages: "200", progress: "100" }, 12, 2500); add(2, "Salt on the Sill", "Maren Holloway", { status: "want", upnext: 1 }, 9, 3000); add(3, "The Long Tide", "Ivo Marsh", { status: "want", prio: true }, 60, 3400);
+  add(4, "Six Bells", "Ivo Marsh", { status: "want", upnext: 2 }, 14, 4000); add(5, "A Letter Home", "tide_lamp", { kind: "fanfic", status: "reading" }, 6, 2200); add(6, "The Clockwork Heron", "", { kind: "ai", status: "reading" }, 5, 2600);
+  settings.gvUse = { [gvMonth() + "|best|guide"]: GV_STOP - 300000, [gvMonth() + "|studio|guide"]: GV_STOP - 640000 }; settings.gvFor = {}; settings.gvNot = {}; settings.gvFitKind = ""; settings.gvFitAlt = false; settings.gvFitShut = false; GV = { say: "", busy: null, got: null, q: "" }; gvKeySet("guide_" + "x".repeat(30)); window.gvAsk = async () => ({ ok: false, code: 0, why: "" });
+  await goTo("lib:gvfits"); await wait(900); const fits = need("#gvFits"); await place(fits, 14); const heads = [...fits.querySelectorAll(".gvh2")].filter(e => e.textContent === "By chapters");
+  const r = dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box(fits, 12), ch = heads[0] && heads[0].nextElementSibling.nextElementSibling; gvKeySet("");
+  return { clip: r, spots: { kind: need(".pills", fits), whole: need(".gvfc > .hint", fits), open: need(".gvfo", fits), not: need("[data-gvnot]", fits), chap: ch } };
 } };
 /* 🎧 Make this an audiobook, opened: both ways */
 SHOTS["book-ways"] = { async at(dev) {
