@@ -1678,6 +1678,22 @@ function PlanSheet({ meal, meals, plan, setPlan, onClose }) {
     </div>`;
 }
 
+/* The book a meal is from: a cookbook and its page, or the story that made you hungry. My Shelf finds it, has its cover,
+   and says on the book's own page what was cooked from it. */
+function MealBook({ book, small }) {
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    let on = true;
+    setSrc("");
+    if (Kitchen && Kitchen.cover) Kitchen.cover(book.id, book.en || "").then((u) => { if (on && u) setSrc(u); }).catch(() => { });
+    return () => { on = false; };
+  }, [book.id, book.en]);
+  const words = html`<span><small>From the book</small><b>${book.title}</b>${book.page ? html`<small>Page ${book.page}</small>` : ""}</span>`;
+  return Kitchen && Kitchen.openBook && !small
+    ? html`<button className="from-book" onClick=${() => Kitchen.openBook(book.id, book.en || "")}>${src && html`<img src=${src} alt="" onError=${() => setSrc("")} />`}${words}</button>`
+    : html`<span className="from-book">${src && html`<img src=${src} alt="" onError=${() => setSrc("")} />`}${words}</span>`;
+}
+
 function Details({ meal, update, set }) {
   return html`
     <div className="fields">
@@ -1714,6 +1730,15 @@ function Details({ meal, update, set }) {
         </label>
       </div>
       <label className="f-name-l">Where it is from<input className="link-in" type="url" value=${meal.link || ""} placeholder="A link, if there is one" onChange=${set("link")} /></label>
+      <div className="book-pick">
+        ${meal.book ? html`
+          <${Frag}>
+            <${MealBook} book=${meal.book} small=${true} />
+            <input value=${meal.book.page || ""} inputMode="numeric" placeholder="Page" aria-label="The page it is on" onChange=${(e) => { const v = e.target.value; update((m) => ({ ...m, book: { ...m.book, page: v } })); }} />
+            <button className="btn btn-ghost" onClick=${() => update((m) => ({ ...m, book: null }))}>Not from a book</button>
+          <//>`
+        : Kitchen && Kitchen.pickBook && html`<button className="btn btn-ghost" onClick=${() => Kitchen.pickBook((b) => update((m) => ({ ...m, book: b })))}>📖 It is from a book on my shelf</button>`}
+      </div>
       <div className="ways-to">
         ${(meal.variants || []).map((v) => html`
           <div key=${v.id} className="var-row">
@@ -1872,6 +1897,7 @@ function MealDetail({ meal, meals, update, onDelete, have, onFillIn, onCook, pla
                 ...m, device: v.device ?? m.device, prepTime: v.prepTime ?? m.prepTime, rating: v.rating ?? m.rating,
                 variants: m.variants.map((x) => (x.id === v.id ? { id: uid(), device: m.device, prepTime: m.prepTime, rating: m.rating } : x)),
               }))}>Make it the main way</button></p>`)}
+          ${meal.book && html`<div><${MealBook} book=${meal.book} /></div>`}
           ${wish && html`<p className="wish">Last time: “${wish.say}”</p>`}
           <div className="acts">
             <button className="btn btn-cook" onClick=${onCook}>▶ Cook</button>
@@ -3503,6 +3529,7 @@ function CookingOrganizer() {
   }, [tab]);
   const [view, setView] = useState(viewStart);
 
+  const buying = useMemo(() => buyList(meals, pantry, shopping).filter((i) => !i.got).length, [meals, pantry, shopping]);
   const timers = useTimers();
   const unsynced = useRef(false);          // real edits made here since the last sync
   const small = useRef({ vals: {}, at: {} });   // see THE SMALL THINGS, ON EVERY DEVICE
@@ -4149,13 +4176,50 @@ function CookingOrganizer() {
     };
   }, [goBack]);
 
-  /* My Shelf opens this page on one thing: "recipe:<link>", a tab, or a meal's id */
+  /* ---------- what My Shelf says of the kitchen ----------
+     A note in localStorage (cookDoor), read by kitchenDoor in My Shelf's index.html: the coming days' meals by name, how
+     much there is to buy, a small picture for tonight and tomorrow, and which meals come from a book. No sign-in and no
+     opening of this page is needed for the door on Today to be right in the morning. */
+  const thumbs = useRef(new Map());
+  useEffect(() => {
+    if (!ready) return undefined;
+    const t = setTimeout(async () => {
+      const byId = new Map(meals.map((m) => [m.id, m])), days = {}, pics = {}, by = {}, small = async (m) => {
+        const c = coverOf(m);
+        if (!c || !c.src) return "";
+        const key = m.id + c.id + c.w + "x" + c.h;
+        if (!thumbs.current.has(key)) {
+          try {
+            const i = await loadImgEl(c.src), s = 132, k = document.createElement("canvas");
+            k.width = k.height = s;
+            const f = Math.max(s / i.naturalWidth, s / i.naturalHeight), w = i.naturalWidth * f, h = i.naturalHeight * f;
+            k.getContext("2d").drawImage(i, (s - w) / 2, (s - h) / 2, w, h);
+            thumbs.current.set(key, k.toDataURL("image/jpeg", 0.74));
+          } catch { return ""; }
+        }
+        return thumbs.current.get(key);
+      };
+      for (let i = 0; i < 8; i++) {
+        const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i);
+        const k = dayKey(d), L = planned(plan, k, byId);
+        if (!L.length) continue;
+        days[k] = L.map((x) => (x.words ? { w: x.words } : { id: x.id, n: x.meal.name, min: bare(x.meal) ? 0 : x.meal.prepTime, i: kindPic(x.meal), made: (x.meal.cookLog || []).some((t) => dayKey(new Date(t)) === k) ? 1 : 0 }));
+        if (i < 2) for (const x of L) if (x.meal) { const p = await small(x.meal); if (p) pics[x.id] = p; }
+      }
+      for (const m of meals) if (m.book && m.book.id) (by[m.book.id] = by[m.book.id] || []).push({ id: m.id, n: m.name, ...(m.book.page ? { p: m.book.page } : {}), ...(m.book.en ? { en: m.book.title } : {}) });
+      try { localStorage.setItem("cookDoor", JSON.stringify({ v: 1, n: meals.length, buy: buying, days, pics, by })); } catch { /* no room: the door says only its name */ }
+    }, 500);
+    return () => clearTimeout(t);
+  }, [meals, plan, buying, ready]);
+
+  /* My Shelf opens this page on one thing: "recipe:<link>", "cook:<id>" to cook a meal at once, a tab, or a meal's id */
   const arrive = useRef(null);
   arrive.current = (at) => {
     const s = String(at || "");
     if (!s) return;
     setCookId(null);
     if (s.startsWith("recipe:")) { setTab("meals"); setPasteOpen({ url: s.slice(7) }); }
+    else if (s.startsWith("cook:")) { const m = mealsRef.current.find((x) => x.id === s.slice(5)); if (m) { setPasteOpen(null); setTab(m.id); setCookId(m.id); } }
     else if (MAIN.includes(s) || mealsRef.current.some((m) => m.id === s)) { setPasteOpen(null); setTab(s); }
   };
   useEffect(() => {
@@ -4320,7 +4384,6 @@ function CookingOrganizer() {
   const cooking = meals.find((m) => m.id === cookId);
   const open = meals.find((m) => m.id === tab);
   const lit = MAIN.includes(tab) ? tab : trail.current.find((x) => MAIN.includes(x)) || "meals";
-  const buying = useMemo(() => buyList(meals, pantry, shopping).filter((i) => !i.got).length, [meals, pantry, shopping]);
   const press = (id) => { setCookId(null); setPasteOpen(null); setTab(id); };
   const pressRef = useRef(press);
   pressRef.current = press;
