@@ -2272,7 +2272,7 @@ SHOTS["in-sky"] = { async at(dev) {
   return r;
 } };
 /* 📅 Month by month */
-SHOTS["in-month"] = { async at(dev) { return insCard(dev, "year", "[data-recappic]", { recappic: "[data-recappic]" }); } };
+SHOTS["in-month"] = { async at(dev) { return insCard(dev, "year", "[data-recappic]", { recappic: ".rcm:last-child" }); } };
 /* the year wrapped, open */
 SHOTS["in-wrap"] = { async at(dev) {
   await insAt("year"); insLarge("[data-wrapy]"); await wait(300);
@@ -2294,17 +2294,18 @@ SHOTS["in-genres"] = { async at(dev) { return insCard(dev, "reader", "[data-gord
    Signed in, so ↻ Read my shelf again stands there; the card's foot is what the lines point at, so it is cut from its end up */
 SHOTS["in-taste"] = { async at(dev) {
   signedIn(); insSeed(); settings.tastePrev = settings.taste;
+  settings.taste = Object.assign({}, settings.taste, { sheet: { cls: "Harbour Watcher", drawn: [{ n: "A Sense Of Place", k: 9, why: "Small towns and weather, as in The Hollow Tide." }, { n: "Quiet Mysteries", k: 8, why: "Told slowly, with an answer." }, { n: "Letters", k: 7, why: "" }, { n: "Found Family", k: 6, why: "" }], patience: [{ n: "Long Serials", k: 3, why: "" }, { n: "Open Endings", k: 2, why: "" }], weak: [{ n: "Dreams At The Start", k: 8, why: "" }, { n: "No Ending", k: 7, why: "" }] } });
   settings.insTab = "reader";
   await goTab("insights"); await wait(900); fabOff();
-  const card = need("#secTaste"), mm = need("#main").getBoundingClientRect();
+  insLarge("#secTaste"); await wait(300); const card = need("#secTaste"), mm = need("#main").getBoundingClientRect();
   await place(card, 20);
   let r = card.getBoundingClientRect();
   if (r.bottom > stuckFoot()) { window.scrollBy(0, r.bottom - stuckFoot() + 8); await wait(300); r = card.getBoundingClientRect(); }
   return { clip: box({ x: mm.left, y: r.top, w: mm.width, h: r.height }, dev === "ph" ? 6 : 14),
-    spots: { tsread: $("#tsRead"), tsedit: $("#tsEdit"), tsback: $("#tsBack"), mefold: $("#meFold summary") } };
+    spots: { sheet: $$("#secTaste .shmain h3").slice(dev === "ph" ? -2 : 0)[0], tsread: $("#tsRead"), tsedit: $("#tsEdit"), tsback: $("#tsBack"), mefold: $("#meFold summary") } };
 } };
 /* 🔢 The numbers: the big number and the tiles */
-SHOTS["in-numbers"] = { async at(dev) { return insCard(dev, "numbers", ".bignum", { bignum: ".bignum", stat: ".numgrid .stat" }); } };
+SHOTS["in-numbers"] = { async at(dev) { return insCard(dev, "numbers", ".bignum", { bignum: ".bignum", stat: ".nmr" }); } };
 /* Pages a day: the calendars */
 SHOTS["in-days"] = { async at(dev) { return insCard(dev, "numbers", ".dcal", { dcal: ".dcal" }); } };
 /* 🗓 When you finish */
@@ -2318,7 +2319,10 @@ SHOTS["in-finish"] = { async at(dev) {
 /* 📈 Your reading, drawn */
 SHOTS["in-drawn"] = { async at(dev) { tlMoreOpen = true; return insCard(dev, "time", "#secTimeline", { tlmove: "#secTimeline [data-tlmove]", tlzoom: "#secTimeline [data-tlzoom]", tlview: "#secTimeline [data-tlview]", tlbig: "#secTimeline [data-tlbig]" }); } };
 /* 🗓 What you read, and when */
-SHOTS["in-period"] = { async at(dev) { return insCard(dev, "time", "[data-insby]", { insby: "[data-insby]", insWhen: "#insWhen" }); } };
+SHOTS["in-period"] = { async at(dev) {
+  /* three ridges on a phone, so the year box under them is in the picture */
+  if (dev === "ph") books.forEach(b => { b.genres = (b.genres || []).filter(g => ["Literary fiction", "Science fiction", "Mystery"].includes(g)); });
+  return insCard(dev, "time", "[data-insby]", { insby: "[data-insby]", insWhen: "#insWhen" }); } };
 /* 🕰 Your shelf on a day: sixty days back */
 SHOTS["in-onaday"] = { async at(dev) { insSeed(); const T = todayStr(), ago = n => tmAdd(T, -n), ms = d => new Date(d + "T12:00").getTime();
   books.filter(b => !isColl(b)).slice(0, 14).forEach((b, i) => { b.created = ms(ago(400 - i * 22)); if (i < 5) { b.status = "finished"; b.dateFinished = ago(190 - i * 28); b.readings = [{ id: "g" + i, start: ago(205 - i * 28), end: ago(190 - i * 28) }]; b.rating = [8, 9, 7, 8.5, 6][i]; }
