@@ -2327,12 +2327,14 @@ SHOTS["in-period"] = { async at(dev) {
 SHOTS["in-onaday"] = { async at(dev) { insSeed(); const T = todayStr(), ago = n => tmAdd(T, -n), ms = d => new Date(d + "T12:00").getTime();
   books.filter(b => !isColl(b)).slice(0, 14).forEach((b, i) => { b.created = ms(ago(400 - i * 22)); if (i < 5) { b.status = "finished"; b.dateFinished = ago(190 - i * 28); b.readings = [{ id: "g" + i, start: ago(205 - i * 28), end: ago(190 - i * 28) }]; b.rating = [8, 9, 7, 8.5, 6][i]; }
     else if (i < 7) { b.status = "reading"; b.pages = "360"; b.readings = [{ id: "g" + i, start: ago(75 - i), end: "", open: true }]; b.progLog = [{ d: ago(72), p: 40 + i * 9 }, { d: ago(63), p: 118 + i * 20 }, { d: ago(20), p: 300 }]; } else { b.status = "want"; b.readings = []; } });
-  drawMemoDrop(); TM_DAY = ago(60); TM_ANY = true; return insCard(dev, "time", "#secTm", { slide: "#tmSlide", tiles: "#secTm .tmtiles", rows: "#secTm .tmrow" }); } };
-/* 📖 Scripture in your words: three references, one open, the concordance at "mercy" (the verses are set by hand: no text is fetched for a picture) */
+  /* the shared seed writes over the first ones' dates, so two others were finished in the thirty days before and three came */
+  const L = books.filter(b => !isColl(b)); [[7, 66, 9], [8, 80, 8]].forEach(([i, e, m]) => { L[i].status = "finished"; L[i].rating = m; L[i].dateFinished = ago(e); L[i].readings = [{ id: "gt" + i, start: ago(e + 12), end: ago(e) }]; }); [[9, 64], [10, 72], [11, 85]].forEach(([i, c]) => { L[i].created = ms(ago(c)); });
+  drawMemoDrop(); TM_DAY = ago(60); settings.tmList = false; return insCard(dev, "time", "#secTm", { slide: "#tmSlide", tiles: "#secTm .tmtiles", rows: "#secTm .tmlists summary" }); } };
+/* 📖 Scripture in your words: the shelf of sixty-six, three references, John pulled out and one of its open, the concordance at "mercy" (the verses are set by hand: no text is fetched for a picture) */
 SHOTS["in-scripture"] = { async at(dev) { insSeed(); const bs = books.filter(b => !isColl(b));
   bs[0].canvasText = "<p>The keeper's patience reads like grace: unearned, as in John 3:16. Mercy comes late in it; see Rom. 8:1.</p>"; bs[1].quotes = ["<p>No guilt is too old for mercy.</p>"]; bs[1].canvasText = "<p>Psalm 23 is under the whole book.</p>"; drawMemoDrop();
   SCR.kjv = { "John 3:16": "# For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life." }; settings.scrTr = "kjv"; SCR.scan = null; SCR.open.clear(); SCR.open.add(scrKey(scrFind("John 3:16")[0])); SCR.ref = "John"; SCR.theme = "mercy";
-  return insCard(dev, "words", "#secScr", { refs: "#secScr details[data-scrg]", verse: "#secScr .scrv", tr: "#secScr .scrtr", words: "#secScr .scrlbl" }); } };
+  return insCard(dev, "words", "#secScr", { refs: "#secScr .scrshelf", verse: "#secScr .scrv", tr: "#secScr .scrtr", words: "#secScr .scrlbl" }); } };
 /* 🏛 The library as a room, a spine pulled out. The 3D engine is fetched for this one from the same address the app uses */
 SHOTS["in-room3d"] = { async at(dev) { insSeed(); window.MEND_THREE = MEND_SRC[0];
   const gs = ["Fantasy", "Mystery", "Adventure"]; for (let i = 0; i < 450; i++) books.push(Object.assign(blankBook("guide-rm" + i), { title: ["The Tin Lighthouse", "A Ledger of Rain", "Nine Quiet Doors", "The Paper Orchard", "Salt and Meridian"][i % 5] + " " + (i + 1), author: ["Nell Ashgrove", "Mira Vantwell", "Oskar Dellamere", "Ines Kowalczyk"][i % 4], status: "finished", pages: 140 + (i * 53) % 640, genres: [gs[i % 3]], rating: 6 + i % 5 }));
@@ -2509,9 +2511,9 @@ const musicSeed = () => {
   CFG.googleClientId = CFG.googleClientId || "guide.apps.googleusercontent.com";
 };
 const musicAt = async () => { musicSeed(); setKindTab("music"); await wait(700); window.scrollTo(0, 0); await wait(200); return need("#musicShelf"); };
-/* the 🎵 tab's head: the tab, ↻ Look again, 💾 🏷 🎭, 🎧 To Spotify, what stays on this device. On a phone they stand behind ⋯, pressed here */
+/* the 🎵 tab's head: the tab, ↻ Look again, 💾 🏷 🎭, 🎧 To Spotify, the genres, the mood doors, and the notes under them with ⓘ More open. On a phone they stand behind ⋯, pressed here */
 SHOTS["mu-head"] = { async at(dev) {
-  let sh = await musicAt(); fabOff();
+  settings.musicStat = true; let sh = await musicAt(); fabOff();
   if (dev === "ph" && !musicMoreOpen) { need('.musichead [data-music="more"]', sh).click(); await wait(400); }
   sh = need("#musicShelf");
   const tab = need('.kindtabs [data-kt="music"]'), look = need('[data-music="look"]', sh), keep = vis($("#musicKeep", sh)), free = vis($('[data-music="dropall"]', sh));
@@ -2542,8 +2544,9 @@ SHOTS["mu-rows"] = { async at(dev) {
 } };
 /* ▸ 📲 Songs already in a folder on this device?, open, with 📲 Choose the folder */
 SHOTS["mu-folder"] = { async at(dev) {
-  const sh = await musicAt();
-  const fold = need('[data-music="dirfold"]', sh);
+  settings.musicStat = true; let sh = await musicAt();
+  if (dev === "ph" && !musicMoreOpen) { need('.musichead [data-music="more"]', sh).click(); await wait(400); sh = need("#musicShelf"); }
+  fabOff(); const fold = need('[data-music="dirfold"]', sh);
   if (!musicDirOpen) { fold.click(); await wait(400); }
   const box_ = need("#musicDevice");
   await place(box_, 30);
@@ -3416,7 +3419,7 @@ SHOTS["set-gvfits"] = { async at(dev) {
   books.splice(0, books.length); add(1, "The Lantern Keeper", "Maren Holloway", { status: "reading", pages: "200", progress: "100" }, 12, 2500); add(2, "Salt on the Sill", "Maren Holloway", { status: "want", upnext: 1 }, 9, 3000); add(3, "The Long Tide", "Ivo Marsh", { status: "want", prio: true }, 60, 3400);
   add(4, "Six Bells", "Ivo Marsh", { status: "want", upnext: 2 }, 14, 4000); add(5, "A Letter Home", "tide_lamp", { kind: "fanfic", status: "reading" }, 6, 2200); add(6, "The Clockwork Heron", "", { kind: "ai", status: "reading" }, 5, 2600);
   settings.gvUse = { [gvMonth() + "|best|guide"]: GV_STOP - 300000, [gvMonth() + "|studio|guide"]: GV_STOP - 640000 }; settings.gvFor = {}; settings.gvNot = {}; settings.gvFitKind = ""; settings.gvFitAlt = false; settings.gvFitShut = false; GV = { say: "", busy: null, got: null, q: "" }; gvKeySet("guide_" + "x".repeat(30)); window.gvAsk = async () => ({ ok: false, code: 0, why: "" });
-  await goTo("lib:gvfits"); await wait(900); const fits = need("#gvFits"); await place(fits, 14); const heads = [...fits.querySelectorAll(".gvh2")].filter(e => e.textContent === "By chapters");
+  await goTo("lib:gvfits"); await wait(900); const fits = need("#gvFits"); await place(fits, 14); const heads = [...fits.querySelectorAll(".gvh2")].filter(e => e.textContent === "In Parts");
   const r = dev === "ph" ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : box(fits, 12), ch = heads[0] && heads[0].nextElementSibling.nextElementSibling; gvKeySet("");
   return { clip: r, spots: { kind: need(".pills", fits), whole: need(".gvfc > .hint", fits), open: need(".gvfo", fits), not: need("[data-gvnot]", fits), chap: ch } };
 } };
@@ -4305,7 +4308,7 @@ SHOTS["cook-shop"] = { async at(dev) {
 } };
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-onaday": {"ph": 1400}, "in-scripture": {"ph": 1500}, "ch-gtop": {"ph": 1100}, "mu-head": {"pc": 1400, "ph": 1900}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
