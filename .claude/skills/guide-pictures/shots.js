@@ -1082,7 +1082,7 @@ SHOTS["ch-game"] = { async at(dev) {
   chGameOpen(chTiles()[0].k); await wait(900);
   if (!$(".gphead")) { need(".gtile[data-chgame]").click(); await wait(900); }
   const head = need(".gphead"); await place(head, 20);
-  return { clip: box(need(".gphead"), dev === "ph" ? 6 : 14), spots: { hide: dev === "ph" ? need("#gMore") : need("[data-gamehide]"), snd: dev === "ph" ? need("#gXp") : $("#gSnd"), back: need("#gBack") } };
+  return { clip: box(need(".gphead"), dev === "ph" ? 6 : 14), spots: { hide: need("#gMore"), snd: dev === "ph" ? need("#gXp") : $("#gSnd"), back: need("#gBack") } };
 } };
 
 /* 🗺 The floor plan, one per row and column: a case dealt off a fixed seed, two people placed and a third in hand;
@@ -3881,9 +3881,12 @@ SHOTS["ch-ws"] = { async at(dev) {
 
 /* 📚 Sort the shelves, a book lifted; 🥊 the knockout's first match */
 SHOTS["ch-shv"] = { async at(dev) {
-  books.forEach(b => { b.series = ""; b.seriesNum = ""; }); books.splice(books.findIndex(b => b.id === "guide-c1"), 1); settings.shvSize = 3; diced(() => shvDeal()); const s = arcSlot("shv"); s.sel = dev === "ph" ? s.sh.length - 2 : s.sh.findIndex(a => a.length);
-  await gameAt("shv"); const b = need(".shvboard"), top = dev === "ph" ? $$("[data-shvs]").slice(-2)[0] : b; await place(top, 14); const x = b.getBoundingClientRect(), t = top.getBoundingClientRect();
-  return { clip: gameBox([{ x: x.left, y: t.top, w: x.width, h: 10 }, need(".shvkeys"), need(".shvfoot")], dev), spots: { lift: need(".shvb.up"), room: $$("[data-shvs]").find(e => !e.classList.contains("sel") && $$(".shvb", e).length < s.cap), keys: need(".shvkey"), back: need("[data-shvundo]") } };
+  books.forEach(b => { b.series = ""; b.seriesNum = ""; }); books.splice(books.findIndex(b => b.id === "guide-c1"), 1); settings.shvSize = 3; diced(() => shvDeal()); const s = arcSlot("shv"); s.sel = s.sh.findIndex(a => a.length);
+  await gameAt("shv");
+  /* a phone's picture leaves the middle shelves out, so the plates and the buttons are both in it */
+  if (dev === "ph") { $$("[data-shvs]").slice(2, 4).forEach(e => { e.style.display = "none"; }); await wait(100); }
+  const b = need(".shvboard"), top = need(".shvplates"); await place(top, 14); const x = b.getBoundingClientRect(), t = top.getBoundingClientRect();
+  return { clip: gameBox([{ x: x.left, y: t.top, w: x.width, h: 10 }, need(".shvplates"), need(".shvfoot")], dev), spots: { lift: need(".shvb.up"), room: $$("[data-shvs]").find(e => !e.classList.contains("sel") && $$(".shvb", e).length < s.cap), keys: need(".shvpl"), back: need("[data-shvundo]") } };
 } };
 SHOTS["ch-wnx"] = { async at(dev) {
   gcSeed(); const B = ["A keeper counts the boats in each night, until one night there is a boat too many.", "Two map makers are paid to draw a coast that moves.", "A quiet year on a small island, told in letters that never arrive.", "A ledger of debts owed to the sea, and the clerk who has to collect them."];
