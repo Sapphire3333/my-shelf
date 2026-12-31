@@ -4002,6 +4002,13 @@ SHOTS["ch-dominoes"] = { async at(dev) {
   const t = need(".dn"); await place(t, 14); await wait(300);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { ends: need(".dn-open"), fit: $(".dn-rack .dn-t.on"), pile: need(".dn-pile"), rest: $(".dn-short") || $(".dn-box"), owl: need(".dn-seat") } };
 } };
+/* the yard in the middle of an order: one machine ready, one to be set going, a moth */
+SHOTS["ch-works"] = { async at(dev) {
+  manySeed(); settings.printShop = { in: { g: 300 }, out: { g: 100 }, b: {}, lv: 6, best: { d1: 3, d2: 3, d3: 2, d4: 1, d5: 3 }, t: 1 }; diced(() => prwDeal(6));
+  await gameAt("prw"); need(".prw-shut [data-prwhold]").click(); const s = arcSlot("prw"); s.t = 41; s.done = 3; s.coins = 34; s.jar = 2; s.m[0].n = 2; s.m[1].t = 3; s.m[2].out = 1; s.m[3].n = 2; s.m[4].n = 1; s.m[2].n = 3; s.rag = 99; s.next = 99; s.moths = [{ id: 1, i: 1, t: 99, x: .7 }]; if (PRWG.raf) cancelAnimationFrame(PRWG.raf); PRWG.on = true; prwPaint(); await wait(200);
+  const t = need("#prwBox"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { go: need(".prw-m.go .prw-b"), out: need(".prw-m.out .prw-b"), moth: need(".prw-moth") } };
+} };
 /* the desk with three readers, one book lent and one brought back, one in your hand */
 const deskSeed = () => { manySeed(); books.forEach((b, i) => { if (!isColl(b) && i % 5 === 0) { b.series = "The Harbour Books"; b.seriesNum = String(1 + (i / 5) % 6); } }); };
 SHOTS["ch-desk"] = { async at(dev) {
