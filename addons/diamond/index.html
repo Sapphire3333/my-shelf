@@ -1364,6 +1364,9 @@
      quiet mystery. Newest first; when the app changes in a way the user can
      see, add a {when, items} block at the TOP of this list. */
   var APP_NEWS=[
+    {when:'2026-12-31 · a clip',items:[
+      '▶ The photos <b>from blank to done</b> can play as a short clip, to keep or to send: <b>As a clip</b>, beside Share the strip.'
+    ]},
     {when:'2026-12-29 · small good things',items:[
       '📍 A finished painting can say <b>where it is now</b>: on the wall, in the folder, given away (and to whom), or a place of your own. The wall on the Overview can show one place alone.',
       '📅 <b>Finished before I kept track</b> stands in place of a date that was only the day you put a kit in. Settings offers it for kits that share one.',
@@ -2848,7 +2851,7 @@
   }
   function b2dHtml(p){
     var L=b2dList(p), cov=coverLabels(p); if(!L.length)return '';
-    return '<div class="section-lbl">From blank to done<button class="chipbtn" id="b2dShare" type="button">'+ico('share')+' Share the strip</button></div><div class="b2d">'+L.map(function(x){
+    return '<div class="section-lbl">From blank to done<button class="chipbtn" id="b2dShare" type="button">'+ico('share')+' Share the strip</button> <button class="chipbtn" id="b2dClip" type="button">▶ As a clip</button></div><div class="b2d">'+L.map(function(x){
       return '<button type="button" data-b2d="'+x.i+'"><img src="'+thumbSrc(x.ph)+'" alt="">'+esc(cov[x.i]==='Result'?'Done':(x.ph.c||'Under way'))+'</button>';}).join('')+'</div>';
   }
   function drawStrip(p,cb){
@@ -2864,6 +2867,96 @@
         cb(cv);
       }catch(e){cb(null);}
     }
+  }
+  /* THE ROW AS A SHORT CLIP: the same photos one after the other, each fading into the next, the last one held with the
+     painting's name and its days under it. The browser records it off a canvas while it plays (MediaRecorder), so making
+     it takes as long as watching it; nothing leaves the device until Share. clipPlan is the timing, clipFrame one
+     moment of it drawn, clipMake the recording. mp4 where the browser can, webm otherwise (Firefox) */
+  var CLIP_S=720, CLIP_MAX=24, CLIP_HOLD=1, CLIP_FADE=.5, CLIP_END=3;
+  function clipPlan(n){return n<1?0:(n-1)*(CLIP_HOLD+CLIP_FADE)+CLIP_END;}
+  function clipPick(L){
+    if(L.length<=CLIP_MAX)return L; var out=[]; for(var i=0;i<CLIP_MAX;i++)out.push(L[Math.round(i*(L.length-1)/(CLIP_MAX-1))]); return out;
+  }
+  function clipFrame(x,S,im,t,name,say){
+    var one=CLIP_HOLD+CLIP_FADE, n=im.length, i=Math.max(0,Math.min(n-1,Math.floor(t/one))), into=t-i*one;
+    function put(o,a){
+      var m=o&&o.m; if(!m)return; var w=m.naturalWidth||m.width,h=m.naturalHeight||m.height,k=Math.min(w,h);
+      x.save(); x.globalAlpha=a; if(o.flip){x.translate(S,0);x.scale(-1,1);} x.drawImage(m,(w-k)/2,(h-k)/2,k,k,0,0,S,S); x.restore();
+    }
+    x.fillStyle='#faf7f2'; x.fillRect(0,0,S,S); put(im[i],1);
+    if(i<n-1){if(into>CLIP_HOLD)put(im[i+1],Math.min(1,(into-CLIP_HOLD)/CLIP_FADE)); return;}
+    var a=Math.max(0,Math.min(1,(into-.4)/.5)); if(!a)return;
+    var H=Math.round(S*.13), nm=String(name||''), c=nm;
+    x.save(); x.globalAlpha=a; x.fillStyle='rgba(250,247,242,.93)'; x.fillRect(0,S-H,S,H); x.textBaseline='middle'; x.fillStyle='#292524'; x.font='700 '+Math.round(S*.044)+'px Georgia,serif';
+    while(c.length>4&&x.measureText(c+(c===nm?'':'…')).width>S*.92)c=c.slice(0,-2);
+    x.fillText(c===nm?c:c+'…',S*.04,S-H*(say?.64:.5)); if(say){x.fillStyle='#6a635d'; x.font='600 '+Math.round(S*.031)+'px "Segoe UI",sans-serif'; x.fillText(say,S*.04,S-H*.25);}
+    x.restore();
+  }
+  function clipType(){
+    if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)return '';
+    var T=['video/mp4;codecs=avc1.42E01F','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+    for(var i=0;i<T.length;i++)try{if(MediaRecorder.isTypeSupported(T[i]))return T[i];}catch(e){}
+    return '';
+  }
+  /* draw(t) is called for every moment up to all seconds; cb(blob or null). It waits while the page is put away, since a
+     hidden page draws nothing. The answer is what stops it early */
+  function clipMake(cv,draw,all,tick,cb){
+    var type=clipType(), over=false, C=[], t=0, last=0, tm=null, rec=null, st=null;
+    function tidy(){clearInterval(tm); document.removeEventListener('visibilitychange',away); try{st.getTracks().forEach(function(k){k.stop();});}catch(e){}}
+    function end(b){if(over)return; over=true; tidy(); cb(b);}
+    function away(){try{if(document.hidden)rec.pause(); else{last=performance.now(); rec.resume();}}catch(e){}}
+    if(!type){cb(null); return function(){};}
+    try{
+      draw(0); st=cv.captureStream(30); rec=new MediaRecorder(st,{mimeType:type,videoBitsPerSecond:4000000});
+      rec.ondataavailable=function(e){if(e.data&&e.data.size)C.push(e.data);};
+      rec.onerror=function(){end(null);};
+      rec.onstop=function(){end(C.length?new Blob(C,{type:type.split(';')[0]}):null);};
+      /* the clip's time runs from the moment the recorder says it has begun: what is drawn before that is lost */
+      var on=false; rec.onstart=function(){on=true; last=performance.now();};
+      rec.start(500); document.addEventListener('visibilitychange',away);
+      tm=setInterval(function(){
+        if(document.hidden)return; if(!on){draw(0); return;} var now=performance.now(); t+=Math.min(.2,(now-last)/1000); last=now; draw(Math.min(all,t)); if(tick)tick(Math.min(1,t/all));
+        if(t>=all+.15){clearInterval(tm); try{rec.stop();}catch(e){end(null);}}   /* a breath more, so the last frame is in it */
+      },33);
+    }catch(e){end(null);}
+    return function(){if(over)return; over=true; try{if(rec&&rec.state!=='inactive')rec.stop();}catch(e){} tidy();};
+  }
+  function openClip(p){
+    if(!clipType()){toast('This browser cannot record a clip. Share the strip works here',2800);return;}
+    var L=clipPick(b2dList(p)), left=L.length, im=[], stop=null, gone=false, url='';
+    if(!left)return;
+    var all=clipPlan(L.length), say=daysSay(p)||'From blank to done';
+    var ov=document.createElement('div'); ov.className='lightbox'; ov.id='clipSheet'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true');
+    ov.setAttribute('aria-label','From blank to done, as a clip'); ov.tabIndex=-1; ov.style.cursor='default';
+    var was=document.activeElement, panel=document.createElement('div'), cv=document.createElement('canvas'), note=document.createElement('div'), bar=document.createElement('div');
+    panel.style.cssText='background:var(--panel);color:var(--ink);border-radius:14px;padding:14px;max-width:460px;width:100%;max-height:92vh;overflow:auto;';
+    cv.width=cv.height=CLIP_S; cv.style.cssText='width:100%;max-height:62vh;object-fit:contain;border-radius:10px;border:1px solid var(--line);display:block;';
+    note.className='bk-note'; note.style.marginTop='8px'; note.setAttribute('role','status'); bar.className='bk-btns'; bar.style.marginTop='10px';
+    function btn(label,first,f){
+      var b=document.createElement('button'); b.className='chipbtn'; b.type='button'; b.textContent=label; if(first)b.style.cssText='background:var(--accent);border-color:var(--accent);color:var(--on-ac);';
+      b.addEventListener('click',f); bar.appendChild(b); return b;
+    }
+    function destroy(){
+      gone=true; if(stop)stop(); ov.remove(); document.removeEventListener('keydown',onKey); document.body.style.overflow=''; if(url)setTimeout(function(){URL.revokeObjectURL(url);},4000);
+      try{if(was&&was.focus)was.focus();}catch(e){}
+    }
+    function onKey(e){if(e.key==='Escape')destroy();}
+    ov._destroy=destroy; ov.addEventListener('click',function(e){if(e.target===ov)destroy();}); document.addEventListener('keydown',onKey);
+    note.textContent='Getting the photos…'; btn('Close',false,destroy);
+    panel.appendChild(cv); panel.appendChild(note); panel.appendChild(bar); ov.appendChild(panel); document.body.style.overflow='hidden'; document.body.appendChild(ov); try{ov.focus();}catch(e){}
+    function done(blob){
+      if(gone)return; if(!blob){note.textContent='It could not be recorded on this device. Share the strip makes one picture of the same photos.';return;}
+      url=URL.createObjectURL(blob); var name=shareFileName(p).replace(/\.jpg$/,blob.type.indexOf('mp4')>=0?'.mp4':'.webm'), file=null, can=false;
+      try{file=new File([blob],name,{type:blob.type}); can=!!(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}));}catch(e){can=false;}
+      var v=document.createElement('video'); v.src=url; v.controls=true; v.loop=true; v.muted=true; v.setAttribute('playsinline',''); v.style.cssText=cv.style.cssText; cv.replaceWith(v); try{v.play().catch(function(){});}catch(e){}
+      note.textContent=Math.round(all)+' seconds, '+(blob.size/1048576).toFixed(1)+' MB, no sound.'; bar.innerHTML='';
+      if(can)btn('Share',true,function(){navigator.share({files:[file],title:p.name||'My project'}).catch(function(){});});
+      btn('Save the clip',!can,function(){var a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); toast('Clip saved. Check your Downloads ✓',1800);});
+      btn('Close',false,destroy);
+    }
+    L.forEach(function(o,i){loadImg(shown(o.ph),function(m){im[i]={m:m,flip:!!o.ph.flip}; if(--left||gone)return;
+      im=im.filter(function(q){return q.m;}); if(!im.length){done(null);return;} all=clipPlan(im.length);
+      var x=cv.getContext('2d'); stop=clipMake(cv,function(t){clipFrame(x,CLIP_S,im,t,p.name,say);},all,function(k){if(!gone)note.textContent='Making the clip, '+Math.round(k*100)+'%. It takes as long as it plays.';},done);});});
   }
   /* what next: shown when nothing is on the table, or for three days after a kit was finished */
   function whatNextHtml(){
@@ -6920,6 +7013,7 @@
     if($('whereAsk'))$('whereAsk').addEventListener('click',function(e){e.stopPropagation();wherePick=true;detailsOpen=true;renderPainting();if($('whereRow'))$('whereRow').scrollIntoView({block:'center'});});
     pg.querySelectorAll('[data-b2d]').forEach(function(b){b.addEventListener('click',function(){var o=viewerOpts(); o.index=parseInt(b.getAttribute('data-b2d'),10); openLightbox(shown(p.photos[o.index]),'',o);});});
     if($('b2dShare'))$('b2dShare').addEventListener('click',function(){openShareCard(p,drawStrip);});
+    if($('b2dClip'))$('b2dClip').addEventListener('click',function(){openClip(p);});
     if($('toTable'))$('toTable').addEventListener('click',function(e){e.stopPropagation();setStatus(p,'progress');renderPainting();saveEdit();try{window.scrollTo(0,0);}catch(x){}});
     /* the card: tap anywhere on it to edit, ✓ Done to read it again */
     if($('detailsEdit'))$('detailsEdit').addEventListener('click',function(e){e.stopPropagation();detailsOpen=true;renderPainting();});
