@@ -4056,10 +4056,13 @@ SHOTS["ch-dominoes"] = { async at(dev) {
 } };
 /* the yard in the middle of an order: one machine ready, one to be set going, a moth */
 SHOTS["ch-works"] = { async at(dev) {
-  manySeed(); settings.printShop = { in: { g: 300 }, out: { g: 100 }, b: {}, lv: 6, best: { d1: 3, d2: 3, d3: 2, d4: 1, d5: 3 }, t: 1 }; diced(() => prwDeal(6));
-  await gameAt("prw"); need(".prw-shut [data-prwhold]").click(); const s = arcSlot("prw"); s.t = 41; s.done = 3; s.coins = 34; s.jar = 2; s.m[0].n = 2; s.m[1].t = 3; s.m[2].out = 1; s.m[3].n = 2; s.m[4].n = 1; s.m[2].n = 3; s.rag = 99; s.next = 99; s.moths = [{ id: 1, i: 1, t: 99, x: .7 }]; if (PRWG.raf) cancelAnimationFrame(PRWG.raf); PRWG.on = true; prwPaint(); await wait(200);
+  manySeed(); settings.printShop = { in: { g: 300 }, out: { g: 100 }, b: {}, lv: 7, best: { d1: 3, d2: 3, d3: 2, d4: 1, d5: 3, d6: 2 }, t: 1 }; diced(() => prwDeal(7));
+  await gameAt("prw"); need(".prw-shut [data-prwhold]").click(); const s = arcSlot("prw"); s.t = 41; s.done = 3; s.coins = 34; s.jar = 2; s.m[0].n = 2; s.m[1].t = 3; s.m[2].out = 1; s.m[3].n = 2; s.m[4].n = 1; s.m[2].n = 3; s.rag = 99; s.next = 99; s.moths = [{ id: 1, i: 1, t: 99, x: .7 }]; if (PRWG.raf) cancelAnimationFrame(PRWG.raf); PRWG.on = true;
+  const y = s.y, gr = prwGrow(s), land = need("#prwLand"); y.beds = [gr * .3, gr * .75, 0, gr + 2, gr + 3, gr * .55]; y.well = 2; y.got = { q: 2, w: 1 }; Object.assign(y.geese[0], { x: 23, y: 37, d: 1, eat: 1, bed: 3, go: 0 }); Object.assign(y.geese[1], { x: 74, y: 44, d: -1, q: 1, go: 1 }); y.lie = [{ id: 1, k: "q", x: 52, y: 45, t: 2 }, { id: 2, k: "q", x: 85, y: 45, t: 2 }, { id: 3, k: "w", x: 80, y: 23, t: 2 }];
+  prwPaint(); prwDraw(s, PRWG, 700); await wait(200);
+  const at = (u, v, w, h) => ({ getBoundingClientRect: () => { const r = land.getBoundingClientRect(), k = r.width / 100; return { left: r.left + (u - w / 2) * k, top: r.top + (v - h / 2) * k, right: r.left + (u + w / 2) * k, bottom: r.top + (v + h / 2) * k, width: w * k, height: h * k, x: r.left + (u - w / 2) * k, y: r.top + (v - h / 2) * k }; } });
   const t = need("#prwBox"); await place(t, 14);
-  return { clip: gameBox([t], dev, { top: 3 }), spots: { go: need(".prw-m.go .prw-b"), out: need(".prw-m.out .prw-b"), moth: need(".prw-moth") } };
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { go: need(".prw-m.go .prw-b"), out: need(".prw-m.out .prw-b"), moth: need(".prw-moth"), bed: at(...PRW_BED[2], 13, 9), well: at(PRW_WELL[0], PRW_WELL[1], 13, 18), goose: at(74, 40, 13, 13) } };
 } };
 /* the desk with three readers, one book lent and one brought back, one in your hand */
 const deskSeed = () => { manySeed(); books.forEach((b, i) => { if (!isColl(b) && i % 5 === 0) { b.series = "The Harbour Books"; b.seriesNum = String(1 + (i / 5) % 6); } }); };
