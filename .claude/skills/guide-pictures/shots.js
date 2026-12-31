@@ -878,6 +878,15 @@ SHOTS["book-more"] = { async at(dev) {
     spots: { more, lent: loans[0], borrowed: loans[1], screen, map, setup: gr("Set it up"), claude: gr("With Claude"), kept: gr("Kept with it") } };
 } };
 
+/* 🎨 Pictures of a story: the list, a group copied, the link sent */
+SHOTS["book-pics"] = { async at(dev) {
+  fabOff(); signedIn(); const L = [["who", "Mira, the keeper"], ["who", "Old Tam"], ["place", "The lamp room"], ["scene", "The light goes out"], ["scene", "A boat with no name"], ["scene", "Tam on the stairs"], ["scene", "Morning on the rocks"]];
+  Object.assign(at_("guide-b0"), { status: "reading", pics: { m: 1, sty: "Soft watercolour with ink lines.", ln: "https://share.gemini.google/An1nventedOne", la: 2, l: L.map(([k, t], i) => ({ n: i + 1, k, t, c: i, ct: "Chapter " + (i + 1), p: "Words." })) } });
+  stpS("guide-b0").c0 = 1; await bookAt("guide-b0"); stpOpen("guide-b0"); await wait(400);
+  const w = need("#stpPanel"), h = $$(".stpl details", w); h.forEach((d, i) => { d.open = i === 0 && dev !== "ph"; }); w.scrollTop = dev === "ph" ? 1e5 : 0; await wait(200);
+  return { clip: box(w, dev === "ph" ? 4 : 10), spots: { copy: need(".stpcopy", w), link: need(".stplink", w), wait: need(".stpwait", w) } };
+} };
+
 /* ▸ 1 reading, open: its dates, + Add a reading */
 SHOTS["book-reads"] = { async at(dev) {
   const pg = await bookAt("guide-b0"); vTabFor(need("#vReads"));
