@@ -3946,6 +3946,11 @@ SHOTS["ch-digdeep"] = { async at(dev) {
   if (G.crabs) { spots.crab = at(1.5, digY(G, { f: .34 }), .7, .55); spots.lava = at(0, (digLavaY(G) + G.deep) / 2 + .1, 5, Math.max(.6, G.deep - digLavaY(G))); } if (G.bet) spots.bet = { left: r.left + u * .08, top: r.top + u * 1.6, width: u * 1.2, height: u * .3 };
   return { clip: gameBox([cv, need("[data-diglet]")], dev, { top: 3 }), spots };
 } };
+/* 👑 the Mole King, two hooks to go, and a stone on its way up */
+SHOTS["ch-digking"] = { async at(dev) {
+  digSeed(); const { cv, G, at } = await digStill(10, {}, G => { G.left = G.total * .6; G.boss.hp = 2; G.boss.x = .8; G.boss.v = -1; G.a = .22; G.L = 1.5; G.st = "out"; G.peb = [{ x: .55, y: 2.1, vx: -.6, vy: -2.4, t: 3 }]; });
+  return { clip: gameBox([cv], dev, { top: 3 }), spots: { king: at(.8, digY(G, G.boss) - .25, 1.5, 1.7) } };
+} };
 /* 🏔 the mine, partly built */
 SHOTS["ch-digmine"] = { async at(dev) {
   const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9.5, 8, 6.5, 5][i % 4]; });
