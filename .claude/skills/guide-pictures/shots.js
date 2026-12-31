@@ -3933,6 +3933,19 @@ SHOTS["ch-dig"] = { async at(dev) {
   return { clip: gameBox([cv, need(".digbigb")], dev, { top: 3 }), spots: { hook: { left: X(Math.sin(G.a) * G.L) - .3 * u, top: Y(Math.cos(G.a) * G.L) - .3 * u, width: .6 * u, height: .6 * u },
     thing: { left: X(o.x - o.r), top: Y(digY(G, o) - o.r), width: o.r * 2 * u, height: o.r * 2.7 * u }, order: { left: r.left + u * .08, top: r.top + u * 1.24, width: u * 1.35, height: u * .3 }, clock: { left: r.left + u * .1, top: r.top + u * .08, width: u * 1.3, height: u * .55 }, sum: { left: r.right - u * 1.8, top: r.top + u * .08, width: u * 1.7, height: u * .75 }, big: need(".digbigb") } };
 } };
+/* deeper in the dig: a crack, a prop, a stone on its way down, a worn rope with something heavy on it; and what else that build has down there */
+const digSeed = () => { const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9.5, 8, 6.5, 5, 10, 7.5, 8.5, 4][i % 8]; b.pages = 120 + (i * 137) % 700; }); return ids; };
+const digStill = async (d, o, f) => { diced(() => digDeal()); const s = arcSlot("dig"); s.at = 1798000000123; Object.assign(s, { dig: d, phase: "dig", purse: 410 }, o || {}); DIGG = diced(() => digMake(s)); await gameAt("dig"); await bskFetch(s.bk); await wait(300);
+  const cv = need("#digCv"), G = DIGG; CVG.now = null; cancelAnimationFrame(CVG.raf); G.on = true; G.got = 640; f(G); G.said = ""; digPaint(G); await place(cv, 20); digDraw(G, cv);
+  const r = cv.getBoundingClientRect(), u = Math.min(r.width / CVG_W, r.height / (1.2 + DIG_DEEP)), at = (x, y, w, h) => ({ left: r.left + r.width / 2 + (x - w / 2) * u, top: r.top + 1.2 * u + (y - h / 2) * u, width: w * u, height: h * u }); return { cv, G, r, u, at }; };
+SHOTS["ch-digdeep"] = { async at(dev) {
+  digSeed(); const { cv, G, r, u, at } = await digStill(17, typeof DIG_BETS === "object" ? { bet: { d: 17, k: "clean", n: 610 } } : {}, G => {
+    G.left = G.total * .45; G.roof[0].prop = true; G.wear = .62; G.a = -.42; G.L = 3.1; G.st = "in"; G.has = G.things.filter(o => o.kind === "book" && o.tier).sort((a, b) => b.w - a.w)[0]; const c = G.roof[G.roof.length - 2]; G.fall = [{ x: c.x, f: .5, r: .42, y: 1.15, v: 3, wait: 0, seed: .3, turn: .4 }];
+    if (G.crabs) { G.crabs = [{ f: .34, x: 1.5, v: -.7, rest: 0, seed: .4 }]; digBurn(G); G.pops = []; G.bits = []; } });
+  const c = G.roof[G.roof.length - 2], b = G.roof[0], spots = { crack: at(c.x, .3, .5, .7), prop: at(b.x, .3, 1, .7), rope: { left: r.right - u * 1.52, top: r.top + u * 1.24, width: u * 1.46, height: u * .3 }, let: need("[data-diglet]") };
+  if (G.crabs) { spots.crab = at(1.5, digY(G, { f: .34 }), .7, .55); spots.lava = at(0, (digLavaY(G) + G.deep) / 2 + .1, 5, Math.max(.6, G.deep - digLavaY(G))); } if (G.bet) spots.bet = { left: r.left + u * .08, top: r.top + u * 1.6, width: u * 1.2, height: u * .3 };
+  return { clip: gameBox([cv, need("[data-diglet]")], dev, { top: 3 }), spots };
+} };
 /* 🏔 the mine, partly built */
 SHOTS["ch-digmine"] = { async at(dev) {
   const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9.5, 8, 6.5, 5][i % 4]; });
