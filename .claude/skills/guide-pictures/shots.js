@@ -585,6 +585,23 @@ SHOTS["today-globe"] = { async at(dev) {
   return { clip: box({ x: r.left, y: a.top, w: r.width, h: b.bottom - a.top }, 10), spots: { globe: row, shake } };
 } };
 
+/* 🌅 Your day → 🎨 A scene to draw, three found and the middle one's card open, its plan unfolded */
+SHOTS["today-scene"] = { async at(dev) {
+  SYNC.supa = SYNC.supa || {}; SYNC.user = SYNC.user || { id: "guide" }; CFG.url = CFG.url || "http://guide.test"; const b = books.find(z => z.title === "Ember Road") || books.find(z => !isColl(z)); settings.scnMap = true;
+  const sc = (k, name, o) => Object.assign({ k, name, line: "", who: "", light: "", det: "", hard: "Easy", time: "", at: "about page 204", cols: [], map: [] }, o || {});
+  scnSet({ b: b.id, e: "", t: b.title, by: b.author, today: 1, had: [], l: [sc("quick", "The heron and the lunch tin"),
+    sc("middle", "Wren at the last lamp", { line: "Wren stands on the top rung of her ladder and lights the twelfth lamp on the bridge, while the fog climbs up from the river.", who: "Wren, small, in her father's long coat, one arm stretched up. The ladder leans on the post.", light: "One warm flame at the top right. Everything else is blue dusk.", det: "Her left glove has no fingertips.", hard: "Middling", time: "About an hour", cols: [["#e0a030", "Lamp amber"], ["#6f8aa3", "Fog blue"], ["#2f3a46", "Wet slate"]], map: [["The lamp", "e", 200, 18, 44, 44], ["Wren", "e", 160, 58, 32, 68], ["The ladder", "r", 206, 72, 14, 88], ["The bridge", "r", 0, 160, 300, 12], ["The fog", "r", 0, 176, 300, 24]] }),
+    sc("long", "The whole bridge at dusk")] }); scnState().open = 1;
+  await goTab("overview"); await wait(800); need("[data-dayopen]").click(); await wait(1200);
+  const p = await until(() => { const x = $("#ydPanel"); return x && x.getClientRects().length && x; }); if (!p) throw new Error("Your day did not open");
+  let t = need('[data-ydtog="scene"]', p); if (t.getAttribute("aria-expanded") !== "true") { t.click(); await wait(600); }
+  const pick = need(".scnpick", p); pick.scrollIntoView({ block: "start" }); await wait(300);
+  const r = need("#scnBox", p).getBoundingClientRect(), last = need(".scnacts,.scnfrom", p), a = pick.getBoundingClientRect(), z = last.getBoundingClientRect(), spots = { pick: $$(".scnp.on", p)[0], card: need(".scnline", p), plan: need("[data-scnmap]", p) };
+  if ($("[data-scngo]", p)) spots.start = need("[data-scngo]", p); if ($("[data-scnlook]", p)) { spots.look = need("[data-scnlook]", p); spots.with = need(".scnwith", p); }
+  const end = $(".scnwith", p) ? need(".scnwith", p).getBoundingClientRect() : z;
+  return { clip: box({ x: r.left, y: a.top, w: r.width, h: end.bottom - a.top }, 10), spots };
+} };
+
 /* the pet's own card, as a press opens it: past grand, its corner full and the next thing named */
 SHOTS["today-pet"] = { async at(dev) {
   quests.pet = { kind: "owl", born: "2026-03-02", at: 1 };
@@ -4371,7 +4388,7 @@ SHOTS["cook-shop"] = { async at(dev) {
 } };
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"book-more": {"ph": 1500}, "ch-desk": {"ph": 1300}, "ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-onaday": {"ph": 1400}, "in-scripture": {"ph": 1500}, "ch-gtop": {"ph": 1100}, "mu-head": {"pc": 1400, "ph": 1900}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"book-more": {"ph": 1500}, "today-scene": {"ph": 2300, "pc": 1500}, "ch-desk": {"ph": 1300}, "ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-onaday": {"ph": 1400}, "in-scripture": {"ph": 1500}, "ch-gtop": {"ph": 1100}, "mu-head": {"pc": 1400, "ph": 1900}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
