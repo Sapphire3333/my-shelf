@@ -4002,6 +4002,21 @@ SHOTS["ch-dominoes"] = { async at(dev) {
   const t = need(".dn"); await place(t, 14); await wait(300);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { ends: need(".dn-open"), fit: $(".dn-rack .dn-t.on"), pile: need(".dn-pile"), rest: $(".dn-short") || $(".dn-box"), owl: need(".dn-seat") } };
 } };
+/* the desk with three readers, one book lent and one brought back, one in your hand */
+const deskSeed = () => { manySeed(); books.forEach((b, i) => { if (!isColl(b) && i % 5 === 0) { b.series = "The Harbour Books"; b.seriesNum = String(1 + (i / 5) % 6); } }); };
+SHOTS["ch-desk"] = { async at(dev) {
+  deskSeed(); settings.deskShop = { in: { g: 240 }, out: { g: 40 }, b: { plant: 1 }, day: 3, best: { d1: 3, d2: 2 }, t: 1 }; diced(() => dskDeal());
+  await gameAt("dsk"); need(".dsk-shut [data-dskhold]").click(); const s = arcSlot("dsk"); DSKG.on = true;
+  for (let k = 0; k < 400 && s.q.length < 3; k++) { dskStep(s, .1); s.q.forEach(r => { r.b = Math.max(.35, r.b); }); } s.next = 99;
+  const lent = s.shelf[7]; lent.out = 1; s.box = [lent.id]; dskPull(s, (s.shelf.find(b => !b.out && dskFits(s.q[0].w, b)) || s.shelf[0]).id); DSKG.on = false; if (DSKG.raf) cancelAnimationFrame(DSKG.raf); DSKG.on = true; dskPaint(); await wait(200);
+  const t = need("#dskBox"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { who: need(".dsk-r"), shelf: need(".dsk-sp.held"), ink: need("[data-dskink]"), box: need(".dsk-ret .btn") } };
+} };
+SHOTS["ch-deskroom"] = { async at(dev) {
+  deskSeed(); settings.deskShop = { in: { g: 640 }, out: { g: 500 }, b: { plant: 1, clock: 1, lamp: 1, bench: 1, rug: 1, cat: 1 }, day: 6, best: { d1: 3, d2: 2, d3: 3, d4: 1, d5: 3 }, t: 1 }; slotClose("arc", "dsk");
+  await gameAt("dsk"); const t = need(".dsk-room"), r = need("[data-dskroom]"); await place(t, 14);
+  return { clip: gameBox([t, r], dev, { top: 3 }), spots: { room: r } };
+} };
 /* two towers, a few turns in, a book from the pile in your hand */
 SHOTS["ch-tower"] = { async at(dev) {
   manySeed(); books.forEach((b, i) => { if (!isColl(b)) b.pages = 96 + i * 17; }); settings.twrLv = 1; settings.twrRec = {}; diced(() => { twrDeal(); const s = arcSlot("twr"); s.turn = 0; for (let k = 0; k < 14 && !s.over; k++) twrTurn(s, s.turn, twrThink(s, s.turn, 2)); s.turn = 0; });
@@ -4323,7 +4338,7 @@ SHOTS["cook-shop"] = { async at(dev) {
 } };
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"book-more": {"ph": 1500}, "ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-onaday": {"ph": 1400}, "in-scripture": {"ph": 1500}, "ch-gtop": {"ph": 1100}, "mu-head": {"pc": 1400, "ph": 1900}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"book-more": {"ph": 1500}, "ch-desk": {"ph": 1300}, "ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-onaday": {"ph": 1400}, "in-scripture": {"ph": 1500}, "ch-gtop": {"ph": 1100}, "mu-head": {"pc": 1400, "ph": 1900}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
