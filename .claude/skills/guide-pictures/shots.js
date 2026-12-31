@@ -4064,6 +4064,18 @@ SHOTS["ch-works"] = { async at(dev) {
   const t = need("#prwBox"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { go: need(".prw-m.go .prw-b"), out: need(".prw-m.out .prw-b"), moth: need(".prw-moth"), bed: at(...PRW_BED[2], 13, 9), well: at(PRW_WELL[0], PRW_WELL[1], 13, 18), goose: at(74, 40, 13, 13) } };
 } };
+/* a run over the spines, a jump at a lamp, stopped where it is */
+SHOTS["ch-spines"] = { async at(dev) {
+  manySeed(); diced(() => spnDeal(1)); const s = arcSlot("run"); await gameAt("run"); SPN_ON = false; const G = spnSim(s); G.t = 1.9; spnMove(G.W, G.t); Object.assign(G, { x: 15.4, y: 4.7, vy: 3, vx: 6, ground: false, face: 1, cp: 1, cx: 15.4, cy: 3.9 }); G.got = new Set([0, 1, 2]);
+  const c = need("#spnCv"); if (CVG.raf) cancelAnimationFrame(CVG.raf); CVG.now = null; spnDraw(G, c, { bk: s.bk, on: true, scarf: 0 }); await place(c, 14); await wait(300); spnDraw(G, c, { bk: s.bk, on: true, scarf: 0 });
+  return { clip: gameBox([c], dev, { top: 3 }), spots: {} };
+} };
+/* the shelves to choose from, and what the bookmarks buy */
+SHOTS["ch-spinehall"] = { async at(dev) {
+  manySeed(); slotClose("arc", "run"); settings.spnShelf = { in: { g: 52 }, out: {}, b: { two: 1 }, best: { a0: 1, b0: 1, t0: 9938 }, t: 1 }; await gameAt("run"); await wait(500);
+  const a = need(".run-lvs"), b = need(".run-shop"); await place(dev === "ph" ? b : a, 14); await wait(300);
+  return { clip: gameBox(dev === "ph" ? [b] : [a, b], dev, { top: 3 }), spots: { buy: need('[data-runbuy="glide"]') } };
+} };
 /* the study a few locks in: the candle lit, the clock open, the lens in the pocket; and its shelf seen close */
 const studySeed = async () => { manySeed(); diced(() => stdDeal()); const s = arcSlot("std"); s.f = { coat: 1, paper: 1, candle: 1, read: 1, clock: 1, drawer: 1 }; s.bag = ["letter", "lens"]; s.got = [0, 1]; s.set = s.time.slice(); s.said = "The lock turns. In the drawer lie a lens and two weights. The weights go beside the scales."; return s; };
 SHOTS["ch-study"] = { async at(dev) {
