@@ -28992,6 +28992,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2026-12-31.39",go:["el:book:#vMore"],noguide:"the same button, one that gets to its end",lines:["<b>🎨 Finding the scenes to paint gets to its end.</b> For a long list Claude's one long answer could run on until it was cut off, and was lost. It now writes them a few at a time. If a try does break off, <b>Try again</b> goes on from there, and you pay only for what is still missing."]},
   {v:"2026-12-31.38",go:["el:book:#vMore"],guide:["book|pics"],lines:["<b>🎨 A story's pictures on its page.</b> A row to slide along, in the story's order. The ones you haven't reached are covered, and <b>👁 Show them all</b> uncovers them. A press opens one large, and <b>›</b> never runs ahead of your place.","<b>🎨 Pictures lying in your Drive come in by themselves.</b> And when Google won't paint one, the reason stands right where you pressed."]},
   {v:"2026-12-31.37",go:["set:keys:#setPaint","el:book:#vMore"],guide:["book|pics"],lines:["<b>🎨 The app paints a story's pictures itself.</b> Put in a key from Google AI Studio, and <b>🎨 Paint all</b> in a story's Pictures makes them one by one, about 3½¢ each, with the same faces from picture to picture. It stops by itself at $9 in a month. The free way through your own Gemini chat stays."]},
   {v:"2026-12-31.36",go:["el:book:#vMore"],guide:["book|pics","today|scene"],lines:["<b>🎨 A story's pictures stand in its text.</b> Open a story that has some and each comes right after its own paragraph, in Scroll and in Pages, in a book, a fic or a story of yours. A press shows one over the whole window, with the others beside it. ☰ → Aa leaves them out.","<b>⛶ Draw from it in your own text size.</b> The view to draw from had small letters on a phone set to large ones."]},
@@ -53246,7 +53247,7 @@ document.addEventListener("click",e=>{const t=e.target.closest&&e.target.closest
    │ A picture is fetched from Drive once and kept on the device (the cache   │
    │ my-shelf-pics, which sw.js spares), and only with Google's hour alive.  │
    └──────────────────────────────────────────────────────────────────────────┘ */
-const STP_PART=90000,STP_EACH=2500,STP_MIN=4,STP_MAX=30,STP_DIR="Story pictures",STP_ASKED="Asked",STP_NOTE="my-shelf-pictures.json",STP_CACHE="my-shelf-pics";
+const STP_WRITE=7,STP_PART=90000,STP_EACH=2500,STP_MIN=4,STP_MAX=30,STP_DIR="Story pictures",STP_ASKED="Asked",STP_NOTE="my-shelf-pictures.json",STP_CACHE="my-shelf-pics";
 const STP_LINK=/^https:\/\/(?:share\.gemini\.google\/|gemini\.google\.com\/share\/|g\.co\/gemini\/share\/)[\w-]+(?:[/?][\w\-/?=&.%]*)?$/i;
 const STP_K={who:"The people",place:"The places",scene:"The moments"};
 const STP={st:{},mem:new Map(),key:"",pick:0,big:0,w:null,looked:0};
@@ -53260,6 +53261,9 @@ const stpTitle=h=>String((h.en||h.b).title||"Untitled");
 /* what a whole one costs: the reading by Haiku, the writing by Sonnet */
 const stpCost=ch=>{const n=ch.reduce((a,c)=>a+c.text.length,0),k=Math.max(1,Math.ceil(n/STP_PART)),m=stpMany(ch);
   return claudePriceOf({input:n/4+k*900,output:k*3500},CLAUDE_HAIKU)+claudePriceOf({input:k*3000+1500,output:m*330+600},CLAUDE_SONNET);};
+/* after a try that broke off: only what is still missing */
+const stpAgain=(st,ch)=>{if(!st.sig||!(st.got||[]).some(Boolean))return stpCost(ch);const P=stpParts(ch),m=stpMany(ch),n=P.reduce((a,p,i)=>a+(st.got[i]?0:p.n),0),k=P.filter((p,i)=>!st.got[i]).length;
+  return claudePriceOf({input:n/4+k*900,output:k*3500},CLAUDE_HAIKU)+claudePriceOf({input:P.length*3000+1500,output:Math.max(1,m-(st.plan?m*.4:0)-(st.said?st.said.size:0))*330},CLAUDE_SONNET);};
 const stpCents=u=>u<.01?"under a cent":"about "+Math.round(u*100)+"¢";
 /* the chapters in parts, a long one cut between paragraphs: [{n letters, c [[chapter's place, its name, its words]]}] */
 function stpParts(ch){
@@ -53282,16 +53286,18 @@ async function stpFind(key,say){
     const many=stpMany(ch),P=stpParts(ch),flat=ch.map(c=>stpFlat(c.text)),t=stpTitle(h),by=String((h.en?entAuthorOf(h.b,h.en):h.b.author)||"");
     const S={type:"string"},I={type:"integer"},ob=p=>({type:"object",properties:p,required:Object.keys(p),additionalProperties:false}),li=p=>({type:"array",items:ob(p)});
     const who=new Map(),places=new Map(),moments=[],per=Math.min(14,Math.ceil(many*1.6/P.length)+2);
+    /* what was read is kept while the app is open, a part at a time: a second try goes on from there and pays for no page twice */
+    const sig=t+"|"+ch.reduce((a,c)=>a+c.text.length,0)+"|"+P.length+"|"+many;if(st.sig!==sig){st.sig=sig;st.got=[];st.plan=null;st.said=new Map();}
     for(let i=0;i<P.length;i++){
-      tell(P.length>1?`Reading it: part ${i+1} of ${P.length}…`:"Reading it…");
-      const j=await claudeAsk({what:"🎨 Pictures: reading",kind:"ask",effort:"low",max_tokens:4000,model:CLAUDE_HAIKU,
+      if(!st.got[i])tell(P.length>1?`Reading it: part ${i+1} of ${P.length}…`:"Reading it…");
+      const j=st.got[i]||await claudeAsk({what:"🎨 Pictures: reading",kind:"ask",effort:"low",max_tokens:4000,model:CLAUDE_HAIKU,
         schema:ob({people:li({name:S,looks:S,near:S,weight:I}),places:li({name:S,looks:S,near:S}),moments:li({what:S,who:{type:"array",items:S},where:S,light:S,detail:S,near:S,weight:I})}),
         text:`These are pages of “${t}”${by?` by ${by}`:""}, part ${i+1} of ${P.length}:\n\n«${P[i].c.map(c=>"["+(c[1]||"Chapter "+(c[0]+1))+"]\n"+c[2]).join("\n\n")}»\n\nSomeone will paint pictures for this story and has not read it. Take notes for them, from these pages only, nothing made up.\n\n`
           +`people: everyone who matters in these pages, eight at most. name: the name the story uses most${who.size?`, and for these the same as here: ${[...who.values()].map(w=>w.name).join(", ").slice(0,900)}`:""}. looks: all these pages say of how they look: age, build, hair, eyes, skin, clothes, things they carry. Leave out what isn't said. near: where the pages describe or first name them. weight: 1 (passes by) to 5 (a main person).\n`
           +`places: the places that matter, four at most. looks: what is seen there, in plain things and colours.\n`
           +`moments: the ${per} that would make the best pictures, spread over these pages, in their order. what: who does what, seen from outside, in one or two sentences. who: the names of the people in it. where, light: the place, the hour, where the light comes from. detail: one small true thing from the page. weight: 1 to 5, how much the story would miss it.\n`
           +`near, everywhere: eight to twelve words copied from the page exactly, letter for letter, from the very spot.`});
-      const r=(j&&j.json)||{},a=P[i].c[0][0],z=P[i].c[P[i].c.length-1][0],spot=n=>stpAt(flat,n,a,z)||[a,0,1];
+      if(j&&j.json)st.got[i]=j;const r=(j&&j.json)||{},a=P[i].c[0][0],z=P[i].c[P[i].c.length-1][0],spot=n=>stpAt(flat,n,a,z)||[a,0,1];
       (r.people||[]).forEach(p=>{const name=stpCut(p.name,60),k=titleKey(name);if(!k)return;const w=who.get(k)||{name,looks:[],near:p.near,at:null,weight:0};if(p.looks)w.looks.push(stpCut(p.looks,500));w.weight+=+p.weight||1;
         if(!w.at){const f=stpAt(flat,p.near,a,z);if(f){w.at=f;w.near=p.near;}else{const nm=stpFlat(name).split(" ")[0],ci=flat.findIndex(x=>x.indexOf(nm)>=0);w.at=ci<0?[a,0,1]:[ci,flat[ci].indexOf(nm),1];w.near="";}}who.set(k,w);});
       (r.places||[]).forEach(p=>{const name=stpCut(p.name,60),k=titleKey(name);if(!k)return;const w=places.get(k)||{name,looks:[],near:p.near,at:spot(p.near)};if(p.looks)w.looks.push(stpCut(p.looks,400));places.set(k,w);});
@@ -53301,22 +53307,36 @@ async function stpFind(key,say){
     tell("Choosing, and writing what to paint…");
     const W=[...who.values()].sort((a,b)=>b.weight-a.weight).slice(0,16),L=[...places.values()].slice(0,16),nw=Math.min(W.length,Math.max(1,Math.round(many*.27))),np=Math.min(L.length,Math.round(many*.18)),ns=Math.max(1,many-nw-np);
     moments.sort((a,b)=>a.at[0]-b.at[0]||a.at[1]-b.at[1]);
-    const j=await claudeAsk({what:"🎨 Pictures: what to paint",kind:"ask",effort:"low",max_tokens:many*330+900,waitMs:200000,model:CLAUDE_SONNET,
-      schema:ob({style:S,people:li({from:I,name:S,words:S}),places:li({from:I,name:S,words:S}),moments:li({from:I,name:S,words:S})}),
-      text:`Notes from “${t}”${by?` by ${by}`:""}, taken by someone who read it.\n\nPEOPLE\n${W.map((w,i)=>`${i+1}. ${w.name}: ${w.looks.join(" / ").slice(0,900)||"nothing said"}`).join("\n")}\n\nPLACES\n${L.map((w,i)=>`${i+1}. ${w.name}: ${w.looks.join(" / ").slice(0,600)}`).join("\n")||"none"}\n\nMOMENTS, in the story's order\n${moments.map((m,i)=>`${i+1}. (weight ${m.weight}) ${stpCut(m.what,420)} Who: ${(m.who||[]).join(", ")}. Where: ${stpCut(m.where,140)}. Light: ${stpCut(m.light,140)}. Detail: ${stpCut(m.detail,160)}`).join("\n")}\n\n`
-        +`A picture maker that has never heard of this story will paint from your words alone, one picture for each. Write ${nw} of the people (the ones the story turns on; two who are always together can share one; two notes can be one person under two names, and then it is one picture from both), ${np} of the places, and ${ns} of the moments: the strongest, spread from the beginning to the end, no two alike. from: the number in the notes.\n\n`
-        +`style: one sentence for every picture: how it is painted, its line, its colours and its light, chosen for this story's mood. No living artist's name.\n`
-        +`name: three to six plain words.\nwords: 60 to 110 words in plain sentences, only what is seen.\n`
-        +`A person: full length, facing us, how they stand, face, hair, clothes, one thing they hold, a plain background. Decide what the notes leave open (hair, clothes) and keep to it.\nA place: empty or nearly, its shape, things, colours and light.\nA moment: where we stand, who is where, what each does, the light, the small detail.\n`
-        +`The painter forgets between pictures. So every time a person comes back, say again in the same words who they are: age, build, hair, eyes, clothes. In a moment where they look different, say how.\n`
-        +`Nothing cruel, bloody or bare: show the breath before or after it instead. No writing, letters or signs in any picture. Don't put the style into words.`});
+    /* in parts of STP_WRITE: one answer with all of them ran on till its limit cut it off, paid for and lost */
+    const R0=`A picture maker that has never heard of this story will paint from your words alone, one picture for each.`,
+      R1=`name: three to six plain words.\nwords: 60 to 110 words in plain sentences, only what is seen.\n`,
+      R2=`The painter forgets between pictures. So every time a person comes back, say again in the same words who they are: age, build, hair, eyes, clothes. In a moment where they look different, say how.\nNothing cruel, bloody or bare: show the breath before or after it instead. No writing, letters or signs in any picture. Don't put the style into words.`,
+      noteOf=(m,i)=>`${i+1}. (weight ${m.weight}) ${stpCut(m.what,420)} Who: ${(m.who||[]).join(", ")}. Where: ${stpCut(m.where,140)}. Light: ${stpCut(m.light,140)}. Detail: ${stpCut(m.detail,160)}`,head=`Notes from “${t}”${by?` by ${by}`:""}, taken by someone who read it.\n\n`;
+    if(!st.plan){const j=await claudeAsk({what:"🎨 Pictures: what to paint",kind:"ask",effort:"low",max_tokens:(nw+np)*220+400,waitMs:200000,model:CLAUDE_SONNET,
+      schema:ob({style:S,people:li({from:I,name:S,words:S}),places:li({from:I,name:S,words:S}),moments:{type:"array",items:I}}),
+      text:head+`PEOPLE\n${W.map((w,i)=>`${i+1}. ${w.name}: ${w.looks.join(" / ").slice(0,900)||"nothing said"}`).join("\n")}\n\nPLACES\n${L.map((w,i)=>`${i+1}. ${w.name}: ${w.looks.join(" / ").slice(0,600)}`).join("\n")||"none"}\n\nMOMENTS, in the story's order\n${moments.map(noteOf).join("\n")}\n\n`
+        +`${R0} Write ${nw} of the people (the ones the story turns on; two who are always together can share one; two notes can be one person under two names, and then it is one picture from both) and ${np} of the places. from: the number in the notes. Of the moments only choose, and give their numbers: the ${ns} strongest, spread from the beginning to the end, no two alike.\n\n`
+        +`style: one sentence for every picture: how it is painted, its line, its colours and its light, chosen for this story's mood. No living artist's name.\n${R1}`
+        +`A person: full length, facing us, alone on a plain ground, how they stand, face, hair, clothes, one thing they hold. Decide what the notes leave open (hair, clothes) and keep to it.\nA place: empty or nearly, its shape, things, colours and light.\n${R2}`});
+      if(!j||!j.json||!j.json.style)throw new Error("nothing came back");st.plan=j.json;}
+    const plan=st.plan,pick=[...new Set((plan.moments||[]).map(n=>+n).filter(n=>moments[n-1]))].slice(0,ns).sort((a,b)=>a-b);if(!pick.length)pick.push(...moments.map((m,i)=>i+1).slice(0,ns));
+    const looks=(plan.people||[]).map(p=>`${p.name}: ${stpCut(p.words,700)}`).join("\n");
+    const write=async nums=>{let j=null,bad=null;tell(`Writing what to paint: ${st.said.size} of ${pick.length} moments…`);
+      try{j=await claudeSend({what:"🎨 Pictures: what to paint",kind:"ask",effort:"low",max_tokens:nums.length*550+1200,waitMs:200000,model:CLAUDE_SONNET,schema:ob({moments:li({from:I,name:S,words:S})}),
+        text:head+`PEOPLE, as they have been painted\n${looks||"none"}\n\nMOMENTS\n${nums.map(n=>noteOf(moments[n-1],n-1)).join("\n")}\n\n${R0} Write each of these ${nums.length} moments. from: its number in the notes.\n\n${R1}A moment: where we stand, who is where, what each does, the light, the small detail.\n${R2}`});}catch(e){bad=e;}
+      ((j&&j.json&&j.json.moments)||[]).forEach(o=>{const n=+o.from;if(o.words&&nums.includes(n))st.said.set(n,o);});if(!bad)return;
+      if(!claudeCutOff(null,bad,0))throw bad;if(nums.length<2)return;   /* one that ran on: its halves; one that runs on alone is left out */
+      const k=Math.ceil(nums.length/2);await write(nums.slice(0,k));await write(nums.slice(k));};
+    const need=pick.filter(n=>!st.said.has(n));for(let i=0;i<need.length;i+=STP_WRITE)await write(need.slice(i,i+STP_WRITE));
+    if(!pick.some(n=>st.said.has(n)))throw new Error("nothing came back");
     const lens=ch.map(c=>c.text.length),tot=lens.reduce((a,n)=>a+n,0)||1,upTo=i=>lens.slice(0,i).reduce((a,n)=>a+n,0);
-    const r=(j&&j.json)||{},l=[],put=(k,from,src)=>(r[from]||[]).forEach(o=>{const s=src[(+o.from||0)-1];if(!s||!o.words)return;const quote=s.at[2]?"":stpCut(s.near,160);
+    const r={style:plan.style,people:plan.people,places:plan.places,moments:pick.map(n=>st.said.get(n)).filter(Boolean)},l=[],put=(k,from,src)=>(r[from]||[]).forEach(o=>{const s=src[(+o.from||0)-1];if(!s||!o.words)return;const quote=s.at[2]?"":stpCut(s.near,160);
       l.push({k,t:stpCut(o.name,60)||stpCut(s.name,60)||"A picture",c:s.at[0],ct:stpCut(ch[s.at[0]].t,60),at:+Math.min(1,(upTo(s.at[0])+(s.at[2]?0:s.at[1]))/tot).toFixed(4),...(quote?{near:quote}:{}),p:stpCut(o.words,1100),_:s.at[1]});});
     put("who","people",W);put("place","places",L);put("scene","moments",moments);
     if(!l.length)throw new Error("nothing came back");
     const ord={who:0,place:1,scene:2};l.sort((a,b)=>ord[a.k]-ord[b.k]||a.c-b.c||a._-b._);l.forEach((s,i)=>{s.n=i+1;delete s._;});
     tell("");if(!(await stpPut(key,x=>{x.pics={m:Date.now(),sty:stpCut(r.style,300),l};return true;})))throw new Error("the list couldn't be kept");
+    st.sig="";st.got=[];st.plan=null;
   }catch(e){st.err=String((e&&e.message)||"no answer").replace(/\.$/,"");}
   st.busy=false;st.say="";if(say)say();return !st.err;
 }
@@ -53389,7 +53409,7 @@ function stpHtml(key){
   if(!p){const ch=gvTextOf(h),n=stpWant();
     return top+`<p>The app reads the story, finds the people, the places and the moments worth a picture, and writes them down for Gemini to paint. You paste Gemini's link back here, and the pictures come to their places.</p>
       <label class="stpmany"><span>For a whole book, about <b id="stpN">${n}</b> pictures. A short story gets fewer.</span><input type="range" id="stpMany" min="${STP_MIN}" max="${STP_MAX}" value="${n}"${st.busy?" disabled":""}></label>
-      ${err}${busy}<div class="hrow2 scnacts"><button type="button" class="btn pri" data-stp="find"${st.busy?" disabled":""}>${st.err?"Try again":"🎨 Find the scenes to paint"}</button><span class="hint" id="stpPay" style="margin:0">${ch.length?stpCents(stpCost(ch)):"about 10¢ for a whole book"}</span></div>
+      ${err}${busy}<div class="hrow2 scnacts"><button type="button" class="btn pri" data-stp="find"${st.busy?" disabled":""}>${st.err?"Try again":"🎨 Find the scenes to paint"}</button><span class="hint" id="stpPay" style="margin:0">${ch.length?stpCents(st.err?stpAgain(st,ch):stpCost(ch))+(st.err&&st.sig&&(st.got||[]).some(Boolean)?", for what is still missing":""):"about 10¢ for a whole book"}</span></div>
       ${driveReady()?`<div class="stpcopy"><button type="button" class="btn" data-stp="mine"${st.busy?" disabled":""}>☁ Take them from my Drive</button><span class="hint">If they are painted already.</span></div>`:""}`;}
   const left=stpLeft(p),got=stpIn(p),wait=stpWaits(p),L=p.l;
   const big=STP.big&&L.find(s=>s.n===STP.big);
@@ -53456,7 +53476,7 @@ function stpOpen(key){
   });
 }
 /* over a list that is there, a second press: finding costs money */
-async function stpGo(key,t){if(t&&!t.dataset.sure){const c=gvTextOf(abkHold(key));t.dataset.sure=1;t.textContent="Press again: "+(c.length?stpCents(stpCost(c)):"about 10¢");return;}STP.st[key]={};await stpFind(key,stpPaint);}
+async function stpGo(key,t){if(t&&!t.dataset.sure){const c=gvTextOf(abkHold(key));t.dataset.sure=1;t.textContent="Press again: "+(c.length?stpCents(stpCost(c)):"about 10¢");return;}{const s=stpS(key);STP.st[key]=t?{}:{sig:s.sig,got:s.got,plan:s.plan,said:s.said};}await stpFind(key,stpPaint);}
 const stpCan=(b,en)=>claudeReady()&&!b._story&&gvCan({b,en:en||null,x:en||b});
 /* on a book's page, and in a story's own box */
 function stpRow(b,en){
