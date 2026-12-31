@@ -3951,6 +3951,14 @@ SHOTS["ch-digking"] = { async at(dev) {
   digSeed(); const { cv, G, at } = await digStill(10, {}, G => { G.left = G.total * .6; G.boss.hp = 2; G.boss.x = .8; G.boss.v = -1; G.a = .22; G.L = 1.5; G.st = "out"; G.peb = [{ x: .55, y: 2.1, vx: -.6, vy: -2.4, t: 3 }]; });
   return { clip: gameBox([cv], dev, { top: 3 }), spots: { king: at(.8, digY(G, G.boss) - .25, 1.5, 1.7) } };
 } };
+/* 🗺 the map: two shafts, two camps, seven runs */
+SHOTS["ch-digmap"] = { async at(dev) {
+  digSeed(); settings.digMine = { was: 7340, day: 2, cart: 1, ice: 1, at: "", runs: 7, camp: { "": 20 }, deep: { "": 23, ice: 12 } };
+  settings.digRuns = [[23, "", 52000], [14, "", 30100], [12, "ice", 27000], [19, "", 41000], [7, "ice", 9000], [21, "", 47700]].map((r, i) => ({ at: 1797000000000 + i * 9e7, s: r[1], m: "", n: r[0], g: r[2] }));
+  settings.digView = "map"; slotClose("arc", "dig"); await gameAt("dig"); await wait(400);
+  const pic = need(".digmap"), runs = $$(".digrun"), all = [...pic.querySelectorAll("path,text")], last = runs[dev === "ph" ? 1 : 2]; await place(pic, 60); const box0 = pic.getBoundingClientRect();
+  return { clip: gameBox([pic, last], dev, { top: 3 }), spots: { shaft: all.find(e => e.getAttribute("stroke") === "#ffe2a0"), camp: pic.querySelector("g[transform]"), flag: all.find(e => /🚩/.test(e.textContent)), runs: runs[0] } };
+} };
 /* 🏔 the mine, partly built */
 SHOTS["ch-digmine"] = { async at(dev) {
   const ids = gcSeed(); ids.forEach((id, i) => { const b = books.find(z => z.id === id); b.status = "finished"; b.rating = [9.5, 8, 6.5, 5][i % 4]; });
