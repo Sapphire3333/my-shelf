@@ -3387,7 +3387,7 @@ SHOTS["book-abk"] = { async at(dev) {
   await bookAt("guide-b0"); await whereAt(dev); need('#abkLine [data-abk="files"]').click(); await wait(500);
   const c = await whereAt(dev), ch = need("#lvChapters");
   if (dev === "ph") need('#abkLine [data-abk="files"]').style.marginLeft = "28px";
-  return { clip: box(c, dev === "ph" ? 6 : 12), spots: { row: need("#abkLine .whlab"), go: need('#abkLine [data-abk="play"]'), files: need('#abkLine [data-abk="files"]'), off: need('#abkLine [data-abk="off"]'), alt: need('#abkLine [data-abk="swap"]'), one: $$('[data-lv="ch"]', ch)[0] } };
+  return { clip: box(c, dev === "ph" ? 6 : 12), spots: { row: need("#abkLine .abkh"), go: need('#abkLine [data-abk="play"]'), files: need('#abkLine [data-abk="files"]'), off: need('#abkLine [data-abk="off"]'), alt: need('#abkLine [data-abk="swap"]'), one: $$('[data-lv="ch"]', ch)[0] } };
 } };
 /* the 🎧 window holding a reading, paused (nothing is ever played): the player, with its chapters beside it on the computer */
 const playerAt = async v => {
