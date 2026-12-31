@@ -849,14 +849,16 @@ SHOTS["book-done"] = { async at(dev) {
 
 /* ▸ More for this book, open: 📤 Lent to…, 📥 Borrowed from…, 🎬 On screen, 🗺 A map of your own… */
 SHOTS["book-more"] = { async at(dev) {
+  fabOff(); signedIn(); Object.assign(at_("guide-b0"), { status: "want", readings: [], progress: "", driveFile: { id: "gdfl", name: "The Lantern Keeper.epub" } });   /* one not begun has all three groups */
   const pg = await bookAt("guide-b0");
   if (!/▾/.test(need("#vMore").textContent)) { need("#vMore").click(); await wait(500); }
+  const G = $$(".vtg"), gr = w => G.find(g => g.querySelector(".lbl").textContent === w);
   const more = need("#vMore"), loans = $$("[data-loan]"), screen = vis($("#screenOpen")), map = vis($("#ownMapAdd"));
   await place(more, 30);
-  const els = [more, ...loans, screen, map].filter(e => e && e.getClientRects().length);
+  const els = [more, ...G, ...loans, screen, map].filter(e => e && e.getClientRects().length);
   const m = pg.getBoundingClientRect(), r = box(els, 0);
   return { clip: box({ x: r.x, y: r.y, w: Math.max(r.w, Math.min(m.width, 640)), h: r.h }, dev === "ph" ? 6 : 14),
-    spots: { more, lent: loans[0], borrowed: loans[1], screen, map } };
+    spots: { more, lent: loans[0], borrowed: loans[1], screen, map, setup: gr("Set it up"), claude: gr("With Claude"), kept: gr("Kept with it") } };
 } };
 
 /* ▸ 1 reading, open: its dates, + Add a reading */
@@ -4308,7 +4310,7 @@ SHOTS["cook-shop"] = { async at(dev) {
 } };
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-onaday": {"ph": 1400}, "in-scripture": {"ph": 1500}, "ch-gtop": {"ph": 1100}, "mu-head": {"pc": 1400, "ph": 1900}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"book-more": {"ph": 1500}, "ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-onaday": {"ph": 1400}, "in-scripture": {"ph": 1500}, "ch-gtop": {"ph": 1100}, "mu-head": {"pc": 1400, "ph": 1900}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
