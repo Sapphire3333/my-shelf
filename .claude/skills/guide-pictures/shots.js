@@ -4387,7 +4387,7 @@ const cookOpen = async (tab) => {
   if (tab) { f.contentWindow.__addonTab(tab); } await wait(700);
   const z = f.getBoundingClientRect().width / f.contentWindow.innerWidth, o = f.getBoundingClientRect();
   const at = e => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: o.left + r.left * z, y: o.top + r.top * z, w: r.width * z, h: r.height * z }; };
-  return { D, at, o, tabs: dev => (dev === "ph" ? at(D.querySelector(".botbar")) : $("#addonPage .adtabs").getBoundingClientRect()) };
+  return { D, at, o, tabs: dev => (dev === "ph" ? at(D.querySelector(".botbar")) : $("#addonPage .plugtabs").getBoundingClientRect()) };
 };
 const cookClip = (dev, C, last) => { const b = $("#addonPage").getBoundingClientRect(), e = last && C.at(last); return { x: 0, y: Math.round(b.top), w: innerWidth, h: Math.round(Math.min(innerHeight, dev === "ph" ? innerHeight : e ? e.y + e.h + 26 : innerHeight) - b.top) }; };
 SHOTS["cook-tonight"] = { async at(dev) {
