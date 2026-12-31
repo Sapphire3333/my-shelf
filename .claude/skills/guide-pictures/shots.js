@@ -4002,6 +4002,12 @@ SHOTS["ch-dominoes"] = { async at(dev) {
   const t = need(".dn"); await place(t, 14); await wait(300);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { ends: need(".dn-open"), fit: $(".dn-rack .dn-t.on"), pile: need(".dn-pile"), rest: $(".dn-short") || $(".dn-box"), owl: need(".dn-seat") } };
 } };
+/* two towers, a few turns in, a book from the pile in your hand */
+SHOTS["ch-tower"] = { async at(dev) {
+  manySeed(); books.forEach((b, i) => { if (!isColl(b)) b.pages = 96 + i * 17; }); settings.twrLv = 1; settings.twrRec = {}; diced(() => { twrDeal(); const s = arcSlot("twr"); s.turn = 0; for (let k = 0; k < 14 && !s.over; k++) twrTurn(s, s.turn, twrThink(s, s.turn, 2)); s.turn = 0; });
+  await gameAt("twr"); const t = need(".twr"); await place(t, 14);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { pile: need('[data-twrtake="pile"]'), thrown: need('[data-twrtake="thrown"]'), mine: need(".twr-t:not(.owl)"), owl: need(".twr-t.owl") } };
+} };
 /* the duel, your turn to ask */
 SHOTS["ch-twenty"] = { async at(dev) {
   manySeed(); settings.tqLv = 0; diced(() => tqDeal()); await gameAt("tq");
