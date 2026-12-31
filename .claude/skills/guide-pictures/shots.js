@@ -4064,6 +4064,16 @@ SHOTS["ch-works"] = { async at(dev) {
   const t = need("#prwBox"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { go: need(".prw-m.go .prw-b"), out: need(".prw-m.out .prw-b"), moth: need(".prw-moth"), bed: at(...PRW_BED[2], 13, 9), well: at(PRW_WELL[0], PRW_WELL[1], 13, 18), goose: at(74, 40, 13, 13) } };
 } };
+/* the study a few locks in: the candle lit, the clock open, the lens in the pocket; and its shelf seen close */
+const studySeed = async () => { manySeed(); diced(() => stdDeal()); const s = arcSlot("std"); s.f = { coat: 1, paper: 1, candle: 1, read: 1, clock: 1, drawer: 1 }; s.bag = ["letter", "lens"]; s.got = [0, 1]; s.set = s.time.slice(); s.said = "The lock turns. In the drawer lie a lens and two weights. The weights go beside the scales."; return s; };
+SHOTS["ch-study"] = { async at(dev) {
+  await studySeed(); await gameAt("std"); const t = need("#stdBox"); await place(t, 14); await wait(400);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { coat: need('[data-stdgo="coat"]'), shelf: need('[data-stdgo="shelf"]'), bag: need(".std-bag"), hint: need("[data-stdhelp]") } };
+} };
+SHOTS["ch-studynear"] = { async at(dev) {
+  const s = await studySeed(); s.see = "clock"; s.said = "It has stopped. The hands can be moved."; s.f.clock = 0; await gameAt("std"); const t = need("#stdBox"); await place(t, 14); await wait(300);
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { turn: need("[data-stdturn]") } };
+} };
 /* the desk with three readers, one book lent and one brought back, one in your hand */
 const deskSeed = () => { manySeed(); books.forEach((b, i) => { if (!isColl(b) && i % 5 === 0) { b.series = "The Harbour Books"; b.seriesNum = String(1 + (i / 5) % 6); } }); };
 SHOTS["ch-desk"] = { async at(dev) {
