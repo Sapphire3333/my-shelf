@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Shelf: bring a Claude chat in
 // @namespace    my-shelf
-// @version      2026.12.30.1
+// @version      2026.12.31.1
 // @description  A 📚 button at claude.ai, AO3, fanfiction.net and YouTube: on a chat it keeps the chat's new chapters, and any words selected as a quote, for My Shelf; on your list of chats it brings many at once; on a community at fanfiction.net it brings the list of its stories; on a video at YouTube it brings the story told there, with its length and its words, and it notices the long ones you listen to; with the button's key from My Shelf it sends them through your cloud. For Firefox on a phone or a computer, with Tampermonkey or Violentmonkey.
 // @match        https://claude.ai/*
 // @match        https://*.github.io/*
@@ -515,6 +515,30 @@ function chatMany(o){
   /* on My Shelf itself: remember where it is, let it see the button is here, and hand over what waits */
   /* where the button stands: a chat at claude.ai, a fic's page at AO3 or fanfiction.net, a video's at YouTube, or My Shelf itself */
   var SITE=/(^|\.)archiveofourown\.org$/.test(location.hostname)?"ao3":/(^|\.)fanfiction\.net$/.test(location.hostname)?"ffnet":/^(?:www|m)\.youtube\.com$/.test(location.hostname)?"yt":location.hostname==="claude.ai"?"claude":"";
+  var cloudSend=function(item){return new Promise(function(ok,no){var g=gv(GIVE,""),i=g.lastIndexOf("|");
+    if(!g||i<0||typeof GM_xmlhttpRequest!=="function")return no(new Error("no cloud"));
+    GM_xmlhttpRequest({method:"POST",url:g.slice(0,i)+"?ask=give",headers:{"Content-Type":"application/json","x-door-give-key":g.slice(i+1)},data:JSON.stringify(item),timeout:40000,
+      onload:function(x){if(x.status>=200&&x.status<300)ok(true);else{var m="";try{m=JSON.parse(x.responseText).error||"";}catch(e){}no(new Error(m||("your cloud answered "+x.status)));}},
+      onerror:function(){no(new Error("your cloud couldn't be reached"));},ontimeout:function(){no(new Error("your cloud didn't answer"));}});});};
+  /* ---- A SMALL PAGE OF ITS OWN ----
+     The button needs My Shelf open in its browser once, for its key; after that a whole copy of the shelf stood there for
+     nothing but the link that updates it. button.html is that link and what the button can say of itself (<html
+     data-my-shelf-btn>: its version, whether it has its key, how many things wait in it), a test through the cloud, and a
+     way to send what waits. It carries my-shelf-button, never my-shelf-app: nothing is laid on it and nothing forgotten
+     but what the cloud has taken. */
+  if(!SITE&&document.querySelector('meta[name="my-shelf-button"]')){
+    var bp=document.documentElement;if(!gv(KEY,""))sv(KEY,location.origin+location.pathname.replace(/[^\/]*$/,""));
+    var tell=function(){var v="";try{v=GM_info.script.version;}catch(e){}bp.setAttribute("data-my-shelf-btn",JSON.stringify({v:v,key:gv(GIVE,"").indexOf("|")>0,wait:list().length}));};
+    var saidIt=function(t){bp.setAttribute("data-my-shelf-said",t);tell();};
+    new MutationObserver(function(){var a=String(bp.getAttribute("data-my-shelf-ask")||"").split(":")[0];
+      if(a==="test")cloudSend({id:"test"+Date.now().toString(36),here:"my-shelf-button-test",at:Date.now(),chat:"test",name:"test",quotes:[]}).then(function(){saidIt("\u2713 Your cloud took the test. The next My Shelf that syncs says that it came.");},function(e){saidIt("!The test didn't get through: "+((e&&e.message)||e)+".");});
+      if(a==="send"){var q=list(),n=0,next=function(){var it=q.shift();if(!it){saidIt("\u2713 Sent: "+n+". They go in on whichever My Shelf next syncs.");return;}
+          var x=Object.assign({},it);if(x.key){x.chat=gv(x.key,"");delete x.key;}
+          if(!x.chat){next();return;}
+          cloudSend(x).then(function(){if(it.key)dv(it.key);sv(Q,list().filter(function(y){return y.id!==it.id;}));n++;tell();next();},function(e){saidIt("!"+(n?n+" sent, then it stopped: ":"")+((e&&e.message)||e)+". The rest still waits here.");});};next();}
+    }).observe(bp,{attributes:true,attributeFilter:["data-my-shelf-ask"]});
+    tell();return;
+  }
   if(!SITE){
     if(!document.querySelector('meta[name="my-shelf-app"]'))return;
     sv(KEY,location.origin+location.pathname.replace(/[^\/]*$/,""));
@@ -600,11 +624,6 @@ function chatMany(o){
       if(/\/door\?k=/.test(v)){alert("\ud83d\udcda That is the door's address"+ver+", the line Claude reads your shelf with: it has no |, and it cannot hand anything in. The button has a key of its own. On the same card (\u2699 Settings \u2192 \ud83d\udd11 Keys and services \u2192 \ud83d\udeaa A door for Claude), open \ud83d\udcda The button, through your cloud at the foot, press \ud83d\udd11 Make the button's key, then \ud83d\udccb Copy the button's key, and paste that here.");return;}
       alert("📚 That isn't the button's key"+ver+". It got "+v.length+" characters"+(bar<0?", with no | in them":", "+(v.length-bar-1)+" after the |")+", starting \u201c"+v.slice(0,24)+"\u2026\u201d. The key is the whole line that \ud83d\udccb Copy the button's key copied, in \u2699 Settings \u2192 \ud83d\udd11 Keys and services \u2192 \ud83d\udeaa A door for Claude: https://\u2026/functions/v1/door, a |, then 43 letters.");return;}
     sv(GIVE,v);say("☁ On: what the button keeps goes through your cloud, into its story on whichever copy of My Shelf next syncs.");};
-  var cloudSend=function(item){return new Promise(function(ok,no){var g=gv(GIVE,""),i=g.lastIndexOf("|");
-    if(!g||i<0||typeof GM_xmlhttpRequest!=="function")return no(new Error("no cloud"));
-    GM_xmlhttpRequest({method:"POST",url:g.slice(0,i)+"?ask=give",headers:{"Content-Type":"application/json","x-door-give-key":g.slice(i+1)},data:JSON.stringify(item),timeout:40000,
-      onload:function(x){if(x.status>=200&&x.status<300)ok(true);else{var m="";try{m=JSON.parse(x.responseText).error||"";}catch(e){}no(new Error(m||("your cloud answered "+x.status)));}},
-      onerror:function(){no(new Error("your cloud couldn't be reached"));},ontimeout:function(){no(new Error("your cloud didn't answer"));}});});};
   var keepHere=function(item,sel){var q=list(),old=null;
     for(var i=0;i<q.length;i++)if(q[i].here===item.here)old=q[i];
     if(old){old.id=item.id;old.at=item.at;old.chat=item.chat;if(sel)old.quotes=[].concat(old.quotes||[],[sel]);}
