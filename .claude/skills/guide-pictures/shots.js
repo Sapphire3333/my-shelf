@@ -4064,6 +4064,21 @@ SHOTS["ch-works"] = { async at(dev) {
   const t = need("#prwBox"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { go: need(".prw-m.go .prw-b"), out: need(".prw-m.out .prw-b"), moth: need(".prw-moth"), bed: at(...PRW_BED[2], 13, 9), well: at(PRW_WELL[0], PRW_WELL[1], 13, 18), goose: at(74, 40, 13, 13) } };
 } };
+/* the village: a big wolf held by two, others at work */
+SHOTS["ch-village"] = { async at(dev) {
+  window.MEND_THREE = MEND_SRC[0]; manySeed(); slotClose("arc", "vil"); settings.owlVil = { in: {}, out: {}, b: {}, best: { a0: 1, a1: 1, a2: 1 }, t: 1 }; vilDeal(3); VIL_FULL = false; await gameAt("vil"); const cd = document.querySelector(".vil-card"); if (cd) cd.remove();
+  for (let i = 0; i < 80 && !(VILV && VILV.canvas.isConnected); i++) await wait(250); if (!VILV) throw new Error("the 3D engine did not load"); let n = 7; const G = VILG; G.rnd = () => (n = (n * 16807) % 2147483647) / 2147483647; G.t = 90; G.made = 62; G.ppl.forEach((p, i) => { p.hun = 10 + i * 4; p.w = i * 1.3; });
+  const g = (i, x, y, hp) => Object.assign(G.ppl[i], { guard: true, job: "guard", x, y, px: x, py: y, hp }); g(0, 262, 212, 88); g(1, 300, 214, 56);
+  const w = (i, job, x, y) => Object.assign(G.ppl[i], { job, x, y, px: x, py: y }); w(2, "build", 196, 152); w(3, "build", 240, 156); w(4, "farm", 60, 236); w(5, "farm", 84, 220); Object.assign(G.ppl[6], { hp: 26, heal: true, x: 146, y: 72 });
+  G.wolves = [{ x: 281, y: 224, hp: 170, max: 260, big: true, on: 2 }]; VIL_ON = false; const c = need("#vilBox"); await place(c, 14); await wait(400); if (VIL_RAF) cancelAnimationFrame(VIL_RAF); VIL_RAF = 0; VIL_ON = true; G.sayT = 0; vilWords(G); vilBar(); VIL_ON = false; VILV.size(); for (let i = 0; i < 30; i++) VILV.draw(G, null); await wait(200); VILV.draw(G, null);
+  return { clip: gameBox([c], dev, { top: 3 }), spots: { bar: need("#vilBtns") } };
+} };
+/* the library so far, the clearings and what the coins buy */
+SHOTS["ch-vilhall"] = { async at(dev) {
+  manySeed(); slotClose("arc", "vil"); settings.owlVil = { in: { g: 96 }, out: {}, b: { hammer: 1 }, best: { a0: 1, b0: 1, c0: 1, t0: 9862, a1: 1 }, t: 1 }; await gameAt("vil"); await wait(500);
+  const a = need(".vil-lib"), l = need(".run-lvs"), b = need(".vil-shop"); await place(dev === "ph" ? b : a, 14); await wait(300);
+  return { clip: gameBox(dev === "ph" ? [b] : [a, l, b], dev, { top: 3 }), spots: { buy: need('[data-vilbuy="soil"]') } };
+} };
 /* a run over the spines, a jump at a lamp, stopped where it is */
 SHOTS["ch-spines"] = { async at(dev) {
   manySeed(); diced(() => spnDeal(1)); const s = arcSlot("run"); await gameAt("run"); SPN_ON = false; const G = spnSim(s); G.t = 1.9; spnMove(G.W, G.t); Object.assign(G, { x: 15.4, y: 4.7, vy: 3, vx: 6, ground: false, face: 1, cp: 1, cx: 15.4, cy: 3.9 }); G.got = new Set([0, 1, 2]);
