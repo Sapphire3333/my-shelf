@@ -77,7 +77,7 @@ const GARLAND = [[[22, -15], [15, 20], [18, -8], [14, 12], [21, -22], [15, 30], 
 const MAIN = ["tonight", "meals", "week", "shop", "more"];
 const TAB_SIGNS = { tonight: "🌙", meals: "🍽", week: "🗓", shop: "🛒", more: "⚙" };
 const TAB_NAMES = { tonight: "Tonight", meals: "Meals", week: "Week", shop: "Shopping", more: "More",
-  cookable: "What can I cook?", pantry: "My pantry", temps: "Temps & times" };
+  cookable: "What can I cook?", pantry: "My pantry", temps: "Temps & times", offers: "This week's offers" };
 const IN_SHELF = !!window.__inShelf;
 
 /* A meal with no photo has a small picture for what it is: by a word of its name, or else by its kind. */
@@ -2809,7 +2809,66 @@ function WatchPanel({ offers, shopping, setShopping, pantry, addAll, onList }) {
     </section>`;
 }
 
-function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds, onPantry, onOpen, offerUndo, offers }) {
+/* words put on the shopping list: one that is there already is not put twice, one ticked off is wanted again */
+const listKey = (w) => oneOf(normalize(Parser.ingredientKey(w) || w));
+const addToList = (setShopping, words) => setShopping((s) => {
+  const now = new Set((s.extra || []).map(listKey)), t = { ...(s.ticked || {}) };
+  const fresh = words.filter((w) => { const k = listKey(w); if (t[k]) delete t[k]; return !now.has(k); });
+  return { ...s, ticked: t, extra: [...(s.extra || []), ...fresh] };
+});
+
+/* ------------------------------------------------------------------ */
+/*  This week's offers, a page of its own                              */
+/*  Only food your kitchen names: what is in your meals, what your     */
+/*  pantry has ticked, The usual and what you watch. By aisle, in the  */
+/*  shopping list's own order, six to an aisle until more are asked    */
+/*  for. about is one word come here from the list's "+3 more".        */
+/* ------------------------------------------------------------------ */
+function offerWords(meals, pantry, shopping) {
+  const out = new Map(), put = (raw) => { const w = offerWord(raw, pantry); if (w && !isStaple(normalize(w)) && !out.has(w)) out.set(w, aisleOf(raw)); };
+  for (const m of meals) for (const raw of m.ingredients || []) if (raw.trim() && !isHead(raw)) put(raw);
+  for (const w of Object.keys(pantry.have || {})) if (pantry.have[w]) put(w);
+  watchedOf(shopping).forEach(put);
+  (shopping.extra || []).forEach(put);
+  return out;
+}
+function OffersPage({ offers, meals, pantry, shopping, setShopping, about, setAbout }) {
+  const [shop, setShop] = useState("");
+  const [wide, setWide] = useState({});
+  const groups = useMemo(() => {
+    if (!offers) return [];
+    const by = new Map(), words = about ? new Map([[about, aisleOf(about)]]) : offerWords(meals, pantry, shopping), seen = new Set();
+    for (const [w, aisle] of words) for (const o of offers.of(w, shopping.offMin)) {
+      if (shop && o.s !== shop || seen.has(o.id)) continue;
+      seen.add(o.id);
+      by.set(aisle, [...(by.get(aisle) || []), { w, o }]);
+    }
+    return PANTRY_GROUPS.map((g) => g.group).concat("Other").filter((a) => by.has(a)).map((a) => [a, by.get(a).sort((x, y) => y.o.d - x.o.d || x.o.p - y.o.p)]);
+  }, [offers, meals, pantry, shopping, shop, about]);
+  const n = groups.reduce((t, g) => t + g[1].length, 0), on = useMemo(() => new Set((shopping.extra || []).map(listKey)), [shopping]);
+  if (!offers) return html`<div><h3 className="sec-h">🏷 This week's offers</h3><p className="sub">Nothing is here yet. It is read from Maxima and Rimi every Tuesday, and needs a connection the first time.</p></div>`;
+  const read = ["M", "R"].filter((s) => offers.live[s]).map((s) => (s === "M" ? "Maxima" : "Rimi") + " " + Offers.date(offers.read[s])).join(", ");
+  return html`
+    <div>
+      <h3 className="sec-h">🏷 ${about ? capFirst(about) + ", on offer" : "This week's offers"}</h3>
+      <p className="sub">${offers.old ? "These two shops' new offers are not in yet, and last week's are not shown." : n + (n === 1 ? " offer" : " offers") + (about ? "" : " on what your kitchen names") + ", till " + Offers.date(offers.end) + ". Read: " + read + "."} 💳 needs the shop's card.
+        ${about && html` <button className="btn-link" onClick=${() => setAbout("")}>All offers ›</button>`}</p>
+      <div className="fgroup" style=${{ marginBottom: 10 }}>
+        ${[["", "Both shops"], ["M", "Maxima"], ["R", "Rimi"]].map(([s, t]) => html`<${Chip} key=${s} active=${shop === s} onClick=${() => setShop(s)}>${t}<//>`)}
+      </div>
+      <${OffFrom} shopping=${shopping} setShopping=${setShopping} />
+      <div style=${{ marginTop: 12 }}>
+        ${groups.map(([a, L]) => html`
+          <section key=${a} className="panel off-sec"><h4>${a} (${L.length})</h4>
+            <div className="off-rows">${(wide[a] || about ? L : L.slice(0, 6)).map(({ w, o }) => html`<${OffRow} key=${o.id} o=${o} small=${about ? "" : "For your " + w} added=${on.has(listKey(w))} onAdd=${() => addToList(setShopping, [capFirst(w)])} />`)}</div>
+            ${L.length > 6 && !wide[a] && !about && html`<div className="off-more"><button className="btn" onClick=${() => setWide((v) => ({ ...v, [a]: true }))}>${L.length - 6} more here</button></div>`}
+          </section>`)}
+        ${!n && !offers.old && html`<p className="sub">Nothing at ${shopping.offMin || Offers.MIN}% or more. A smaller number above shows more.</p>`}
+      </div>
+    </div>`;
+}
+
+function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds, onPantry, onOpen, offerUndo, offers, onOffers }) {
   const [extra, setExtra] = useState("");
   const [usualOpen, setUsualOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -2826,12 +2885,7 @@ function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds
     /* into the pantry, when it is something to eat: from a meal, or a word the pantry knows */
     if (i.forMeals.length || listed(pantry, i.word)) setPantry((p) => pantrySet(p, i.word, on, true));
   };
-  const addAll = (words) => setShopping((s) => {
-    const now = new Set((s.extra || []).map((x) => oneOf(normalize(Parser.ingredientKey(x) || x))));
-    const t = { ...(s.ticked || {}) };
-    const fresh = words.filter((w) => { const k = oneOf(normalize(Parser.ingredientKey(w) || w)); if (t[k]) { delete t[k]; return !now.has(k); } return !now.has(k); });
-    return { ...s, ticked: t, extra: [...(s.extra || []), ...fresh] };
-  });
+  const addAll = (words) => addToList(setShopping, words);
   const addExtra = () => {
     const parts = extra.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
     if (parts.length) addAll(parts);
@@ -2908,6 +2962,7 @@ function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds
       <//>
       <div className="doors" style=${{ marginTop: 12 }}>
         <button className="door" onClick=${onPantry}><i>🧺</i><span><b>My pantry</b><small>What you have in, and what has run out</small></span>›</button>
+        ${offers && html`<button className="door" onClick=${() => onOffers("")}><i>🏷</i><span><b>This week's offers</b><small>At Maxima and Rimi, on what your kitchen names</small></span>›</button>`}
         <button className="door" onClick=${() => setUsualOpen(true)}><i>🥛</i><span><b>The usual</b><small>${usual.length ? usual.join(", ") : "What you buy every week, on the list in one press"}</small></span>›</button>
       </div>
 
@@ -4296,7 +4351,7 @@ function CookingOrganizer() {
     };
   }, [goBack]);
 
-  const offers = useOffers();
+  const offers = useOffers(), [about, setAbout] = useState("");
   /* ---------- what My Shelf says of the kitchen ----------
      A note in localStorage (cookDoor), read by kitchenDoor in My Shelf's index.html: the coming days' meals by name, how
      much there is to buy, a small picture for tonight and tomorrow, and which meals come from a book. No sign-in and no
@@ -4590,7 +4645,9 @@ function CookingOrganizer() {
             <//>`
           : tab === "shop" ? html`
             <${ShoppingList} meals=${meals} pantry=${pantry} setPantry=${setPantry} shopping=${shopping} setShopping=${setShopping}
-              weekIds=${weekIds} onPantry=${() => setTab("pantry")} onOpen=${setTab} offerUndo=${offerUndo} offers=${offers} />`
+              weekIds=${weekIds} onPantry=${() => setTab("pantry")} onOpen=${setTab} offerUndo=${offerUndo} offers=${offers} onOffers=${(w) => { setAbout(w || ""); setTab("offers"); }} />`
+          : tab === "offers" ? html`
+            <${OffersPage} offers=${offers} meals=${meals} pantry=${pantry} shopping=${shopping} setShopping=${setShopping} about=${about} setAbout=${setAbout} />`
           : tab === "cookable" ? html`
             <${Cookable} meals=${meals} have=${haveSet} haveCount=${haveCount} onOpen=${setTab} onAddStarter=${addStarter} onPantry=${() => setTab("pantry")} />`
           : tab === "pantry" ? html`
