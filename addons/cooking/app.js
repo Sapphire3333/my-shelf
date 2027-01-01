@@ -2911,14 +2911,23 @@ function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds
   const [copied, setCopied] = useState(false);
   const copy = async () => { try { await navigator.clipboard.writeText(asText()); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch { /* not allowed here */ } };
 
+  /* the better shop's offer under a thing to buy, in the shop's own words, then the other shop's price */
+  const offOf = (i) => (offers && !i.got ? offers.best(offerWord(i.lines[0], pantry), shopping.offMin) : []);
+  const perShop = { M: 0, R: 0 };
+  if (offers) left.forEach((i) => offOf(i).forEach((o) => { perShop[o.s]++; }));
+  const offLine = (i) => {
+    const B = offOf(i), more = B.length ? offers.of(offerWord(i.lines[0], pantry), shopping.offMin).length - B.length : 0;
+    return B.length > 0 && html`<div className="buy-off">🏷 <${Cut} o=${B[0]} /> · <${Price} o=${B[0]} /> · <span className="off-n">${B[0].n}</span>${B[1] && html` · also ${B[1].shop} ${Offers.euro(B[1].p)}${B[1].card ? " 💳" : ""}`}${more > 0 && html` · <button className="btn-link" onClick=${() => onOffers(offerWord(i.lines[0], pantry))}>+${more} more</button>`}</div>`;
+  };
   const row = (i) => html`
-    <div key=${i.key} className=${"buy" + (i.got ? " buy-got" : "")}>
+    <div key=${i.key} className=${"buy" + (i.got ? " buy-got" : "") + (offOf(i).length ? " buy-has" : "")}>
       <button className="buy-tick" role="checkbox" aria-checked=${i.got} onClick=${() => toggle(i)}>
         <span className="buy-box">${i.got ? "✓" : ""}</span>
         <span className="buy-txt"><b>${i.name}</b>${i.amount && html` <span className="buy-amt">${i.amount}${i.parts && html` <small>(${i.parts})</small>`}</span>`}
           ${i.forMeals.length > 0 && html`<small className="buy-for">${i.forMeals.join(", ")}</small>`}</span>
       </button>
       ${i.hand.length > 0 && !i.got && html`<button className="btn-x" aria-label=${"Take off " + i.name} onClick=${() => dropHand(i)}>✕</button>`}
+      ${offLine(i)}
     </div>`;
   const aisles = [];
   left.forEach((i) => { const a = aisles.find((x) => x[0] === i.aisle); if (a) a[1].push(i); else aisles.push([i.aisle, [i]]); });
@@ -2937,6 +2946,7 @@ function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds
         <button className="btn btn-primary" disabled=${!extra.trim()} onClick=${addExtra}>Add</button>
       </div>
 
+      ${perShop.M + perShop.R > 0 && html`<p className="off-strip"><span>🏷 On offer this week: ${[["R", "Rimi"], ["M", "Maxima"]].filter(([s]) => perShop[s]).map(([s, n], k) => html`${k ? ", " : ""}<b>${perShop[s]} of these at ${n}</b>`)}. Read ${Offers.date([offers.read.M, offers.read.R].filter(Boolean).sort().pop())}.</span> <button className="btn-link" onClick=${() => onOffers("")}>All offers ›</button></p>`}
       <${WatchPanel} offers=${offers} shopping=${shopping} setShopping=${setShopping} pantry=${pantry} addAll=${addAll}
         onList=${(w) => { const k = oneOf(normalize(Parser.ingredientKey(w) || w)); return left.some((i) => i.key === k); }} />
       ${!list.length && html`<p className="sub">Put a meal on it below, a week from <b>Week</b>, or type what you need. What your pantry has is left off by itself.</p>`}
@@ -3107,7 +3117,10 @@ function Tonight({ meals, plan, setPlan, have, buy, shopFor, onOpen, onCook, onM
     </div>`;
 }
 
-function Cookable({ meals, have, haveCount, onOpen, onAddStarter, onPantry }) {
+function Cookable({ meals, have, haveCount, onOpen, onAddStarter, onPantry, offers, pantry, offMin }) {
+  const [cheap, setCheap] = useState(false);
+  /* what a meal lacks that is on offer, one offer a thing */
+  const offsOf = (missing) => (offers ? missing.map((i) => { const w = offerWord(i, pantry); return { w, o: offers.best(w, offMin)[0] }; }).filter((x, n, L) => x.o && L.findIndex((y) => y.w === x.w) === n) : []);
   const [onlyComplete, setOnlyComplete] = useState(false);
   const suggestions = useMemo(() => {
     const mine = meals
@@ -3134,12 +3147,15 @@ function Cookable({ meals, have, haveCount, onOpen, onAddStarter, onPantry }) {
       .map((r) => ({ recipe: r, score: scoreRecipe(r, have) }))
       .filter((x) => x.score)
       .filter((x) => !onlyComplete || x.score.missing.length === 0)
+      .map((x) => ({ ...x, offs: offsOf(x.score.missing) }))
       .sort((a, b) =>
+        /* on offer first: those with an offer, of them the ones that lack least, and then the greater share of it on offer */
+        (cheap ? (b.offs.length > 0) - (a.offs.length > 0) || a.score.missing.length - b.score.missing.length || b.offs.length / (b.score.missing.length || 1) - a.offs.length / (a.score.missing.length || 1) : 0) ||
         a.score.missing.length - b.score.missing.length ||
         b.score.pct - a.score.pct ||
         (b.recipe.rating || 0) - (a.recipe.rating || 0))
       .slice(0, 40);
-  }, [meals, have, onlyComplete]);
+  }, [meals, have, onlyComplete, cheap, offers, pantry, offMin]);
   const canCookNow = suggestions.filter((s) => s.score.missing.length === 0).length;
 
   return html`
@@ -3154,13 +3170,14 @@ function Cookable({ meals, have, haveCount, onOpen, onAddStarter, onPantry }) {
       </p>
       <div className="fgroup" style=${{ marginBottom: 10 }}>
         <${Chip} active=${onlyComplete} onClick=${() => setOnlyComplete((v) => !v)}>Only what I can cook now<//>
+        ${offers && !offers.old && html`<${Chip} active=${cheap} onClick=${() => setCheap((v) => !v)}>🏷 On offer first<//>`}
       </div>
 
       ${suggestions.length === 0 && html`
         <p className="sub">Nothing to suggest yet. Add ingredients to your own meals, or take the filter off.</p>`}
 
       <div className="sugg-list">
-        ${suggestions.map(({ recipe, score }) => html`
+        ${suggestions.map(({ recipe, score, offs }) => html`
           <div key=${recipe.id} className=${"sugg" + (score.missing.length === 0 ? " sugg-ready" : "")}>
             <div className="sugg-top">
               <span className="sugg-name">${kindPic(recipe)} ${recipe.name}</span>
@@ -3173,6 +3190,7 @@ function Cookable({ meals, have, haveCount, onOpen, onAddStarter, onPantry }) {
             ${score.missing.length === 0
               ? html`<div className="sugg-ok">You have everything.</div>`
               : html`<div className="sugg-miss">Missing: ${score.missing.join(", ")}</div>`}
+            ${offs.length > 0 && html`<div className="sugg-off">🏷 On offer: ${offs.slice(0, 3).map(({ w, o }, n) => html`${n ? " · " : ""}${w} <${Cut} o=${o} />`)}${offs.length > 3 ? " · +" + (offs.length - 3) + " more" : ""}</div>`}
             <div className="sugg-btns">
               ${recipe.mine
                 ? html`<button className="btn btn-ghost" onClick=${() => onOpen(recipe.id)}>Open it ›</button>`
@@ -4649,7 +4667,7 @@ function CookingOrganizer() {
           : tab === "offers" ? html`
             <${OffersPage} offers=${offers} meals=${meals} pantry=${pantry} shopping=${shopping} setShopping=${setShopping} about=${about} setAbout=${setAbout} />`
           : tab === "cookable" ? html`
-            <${Cookable} meals=${meals} have=${haveSet} haveCount=${haveCount} onOpen=${setTab} onAddStarter=${addStarter} onPantry=${() => setTab("pantry")} />`
+            <${Cookable} meals=${meals} have=${haveSet} haveCount=${haveCount} onOpen=${setTab} onAddStarter=${addStarter} onPantry=${() => setTab("pantry")} offers=${offers} pantry=${pantry} offMin=${shopping.offMin} />`
           : tab === "pantry" ? html`
             <${Pantry} meals=${meals} pantry=${pantry} setPantry=${setPantry} shopping=${shopping} setShopping=${setShopping} haveCount=${haveCount} offerUndo=${offerUndo} />`
           : tab === "temps" ? html`
