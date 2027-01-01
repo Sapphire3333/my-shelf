@@ -29430,6 +29430,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2027-01-01.74",go:["lib:"],noguide:"a fault put right: no button moved or changed its name",lines:["<b>✍️ A fic keeps its genres.</b> fanfiction.net says Adventure, Humor or Romance beside each story, and the app read that and then lost it on the way to your shelf. New ones keep them now. For the ones you have: open your community's page at fanfiction.net, press the round <b>📚</b> and then <b>All … pages</b>. Nothing comes in twice, and only books with no genre are filled."]},
   {v:"2027-01-01.73",go:["el:challenges:.qrt"],noguide:"listening moved the page of every other book already",lines:["<b>🎧 Listening counts in the readathon for a book of several stories too.</b> When one audiobook holds all the stories of a volume, its page stood still once you had finished the first story. Now it moves as you listen, and the readathon's pile grows while you watch. Press ▶ on your audiobook once and its page catches up to where you are."]},
   {v:"2027-01-01.72",go:["arc:dsk"],noguide:"only the number on its board was put right",lines:["<b>📚 The lending desk counts right.</b> While you stock the shelf, the number of readers it can serve is exact now. Now and then it said one too few."]},
   {v:"2027-01-01.71",nogo:1,noguide:"the diary behind 🐞 only measures better",lines:["<b>🐞 The app's own diary measures better.</b> A press in a running game is no longer called slow because its clock kept turning, and what holds the page up is called by its name more often. Nothing to do for you."]},
@@ -149288,14 +149289,26 @@ async function ficFromFile(f,any){
   if(!r.title||!(r.url||r.fandoms.length||(any&&r.summary)))return null;
   return rowPlain(r);
 }
+/* ---- A FIC'S GENRES, AS ITS SITE SAYS THEM ----
+   parseFicRated read the genres of a story at fanfiction.net and ficFileRow, which makes the row every fic comes in by,
+   left them out: thousands came from a community's list with none. ficGenSplit deals them out: one the shelf has, in its
+   spelling; Angst, Friendship, Hurt/Comfort and Tragedy are tags, as AO3's are; General says nothing. ficListFill gives
+   them to the ones on the shelf already, when the list is sent again, and only where a book has no genre. */
+const FIC_GEN_AS={"sci-fi":"Science Fiction","spiritual":"Spirituality"},FIC_GEN_TAG=["angst","friendship","hurt/comfort","tragedy"];
+function ficGenSplit(L){
+  const g=[],t=[],low=new Map(Object.keys(genres).map(k=>[k.toLowerCase(),k]));
+  (L||[]).forEach(w=>{w=String(w||"").trim();const k=w.toLowerCase();if(!w||k==="general")return;
+    if(low.has(k))g.push(low.get(k));else if(FIC_GEN_TAG.includes(k))t.push(w);else g.push(FIC_GEN_AS[k]||w);});
+  return {g:[...new Set(g)],t};
+}
 function ficFileRow(r){
-  rowPlain(r);
+  rowPlain(r);const G=ficGenSplit(r.genres);
   const warn=(r.warnings||[]).map(w=>String(w).trim()).filter(w=>w&&!/^(none|no archive warnings apply|creator chose not to use archive warnings)$/i.test(w));
   const ser=ficSeries(r.series);
   const lang=String(r.language||"").trim();
   return {id:uid(),title:r.title,author:r.author,isbn:"",status:"finished",dnf:false,rating:null,
     pages:ficPages(r.words),progress:"",dateFinished:"",readings:[],rereads:0,
-    summary:r.summary||"",notes:"",tags:[...new Set([...(r.tags||[]),...warn])],kind:"fanfic",
+    summary:r.summary||"",notes:"",tags:[...new Set([...(r.tags||[]),...G.t,...warn])],kind:"fanfic",...(G.g.length?{genres:G.g}:{}),
     link:/^https?:\/\//.test(r.url||"")?r.url.replace(/^http:/,"https:"):"",maturity:r.rating||"",
     fandoms:(r.fandoms||[]).slice(),characters:(r.characters||[]).slice(),ships:[...new Set([...(r.relationships||[]),...(r.categories||[])])],
     ...(lang&&!/^english$/i.test(lang)?{lang}:{}),
@@ -168227,16 +168240,32 @@ function ficListRow(x){
   const n=parseInt(r.chapters)||0;if(n)r.chapters=n+"/"+(/\bComplete\s*$/i.test(g)?n:"?");
   return Object.assign(ficFileRow(r),{status:"want"});
 }
+/* see A FIC'S GENRES, AS ITS SITE SAYS THEM: one step of undo a pack, saved one after another behind it */
+let ficFillRun=Promise.resolve();
+function ficListFill(L){
+  const items=[];
+  for(const [b,r] of L){
+    if(!b||isColl(b)||(b.genres||[]).length||(view==="book"&&cur&&cur.id===b.id)||!books.includes(b))continue;
+    const before=JSON.parse(JSON.stringify(b));b.genres=r.genres.slice();
+    if((r.tags||[]).length&&!(b.keywords||[]).length)b.keywords=r.tags.slice();
+    touchBook(b);items.push({id:b.id,before,after:JSON.parse(JSON.stringify(b))});
+  }
+  if(!items.length)return 0;
+  [...new Set(items.flatMap(i=>i.after.genres))].forEach(ensureGenre);pushOp({t:"bulk",items});
+  ficFillRun=ficFillRun.then(async()=>{for(const i of items){const b=books.find(x=>x.id===i.id);if(!b)continue;try{await dbPut("books",b);}catch(e){return;}if(SYNC.on)enqueue({kind:"book",id:b.id});}if(SYNC.on)flushQueue();});
+  return items.length;
+}
 function ficListTake(L){drawMemoOpen();try{return ficListTakeNow(L);}finally{drawMemoClose();}}   /* as markDupes */
 function ficListTakeNow(L){
-  const k=String(L.id||L.name||""),t=FICL[k]||(FICL[k]={name:String(L.name||"a community").slice(0,120),read:0,have:0,add:0,maybe:0,at:0});
+  const k=String(L.id||L.name||""),t=FICL[k]||(FICL[k]={name:String(L.name||"a community").slice(0,120),read:0,have:0,add:0,maybe:0,fill:0,at:0});
   const read=(settings.ficComWas||{})[t.name]==="read";   /* see A COMMUNITY OF WHAT YOU HAVE READ */
   const rows=(Array.isArray(L.rows)?L.rows:[]).slice(0,5000).map(ficListRow).filter(Boolean).map(r=>read?Object.assign(r,{status:"finished"}):r),had=new Set(importQueue.map(x=>x.id));
-  const go=rows.filter(r=>{const w=ficTwinOf(r);if(w&&w.sure){t.have++;return false;}return true;});
+  const held=[],go=rows.filter(r=>{const w=ficTwinOf(r);if(w&&w.sure){t.have++;if((r.genres||[]).length&&!(w.b.genres||[]).length)held.push([w.b,r]);return false;}return true;});
+  t.fill+=ficListFill(held);
   t.read+=rows.length;if(go.length)stageImportRows(go,"fanfiction.net, "+t.name);
   importQueue.forEach(x=>{if(!had.has(x.id)){t.add++;if(x.near)t.maybe++;}});t.at=Date.now();
   if(view==="care")try{refreshImport();}catch(e){}
-  return `📚 ${t.name}: ${t.read.toLocaleString()} ${t.read===1?"story":"stories"} read, ${t.have.toLocaleString()} on your shelf already and left out, ${t.add.toLocaleString()} new on the import list under ✍️ Fics${t.maybe?`, ${t.maybe.toLocaleString()} of them maybe yours by another name`:""}`;
+  return `📚 ${t.name}: ${t.read.toLocaleString()} ${t.read===1?"story":"stories"} read, ${t.have.toLocaleString()} on your shelf already and left out${t.fill?`, ${t.fill.toLocaleString()} of them given the genres the site says`:""}, ${t.add.toLocaleString()} new on the import list under ✍️ Fics${t.maybe?`, ${t.maybe.toLocaleString()} of them maybe yours by another name`:""}`;
 }
 const ficSiteId=u=>{const a=ao3WorkId(u);if(a)return "ao3:"+a;const m=String(u||"").match(/fanfiction\.net\/s\/(\d+)/i);return m?"ffn:"+m[1]:"";};
 /* `ask`: the ones new to the shelf, for the note that asks when they were read; without it they are told in `said` */
@@ -168262,7 +168291,7 @@ async function ficInboxTake(it,took,said,went,ask,vid){
   if(!o){said.push("a fic arrived damaged: press 📚 on its page again");return;}
   if(o.heard){await ytHearTake(o.heard,vid||{said,went,hear:said});return;}   /* noticed, not pressed: see ▶ HEARD ON YOUTUBE */
   if(o.yt){await ytTake(o.yt,vid?vid.said:said,vid?vid.went:went);return;}   /* see ▶ A VIDEO, FROM ITS OWN PAGE */
-  if(o.list){const x=ficListTake(o.list),i=said.findIndex(z=>z.indexOf(x.split(": ")[0]+": ")===0);if(i>=0)said[i]=x;else said.push(x);return;}
+  if(o.list){const x=ficListTake(o.list);await ficFillRun;const i=said.findIndex(z=>z.indexOf(x.split(": ")[0]+": ")===0);if(i>=0)said[i]=x;else said.push(x);return;}
   const r=parseFicHtml(o.html);if(!r.url)r.url=String(o.here||"");
   const row=ficFileRow(r);if(!row.link)row.link=String(o.here||"");
   if(!row.title){said.push("a page with no title was left out");return;}
@@ -168282,7 +168311,9 @@ async function ficInboxTake(it,took,said,went,ask,vid){
   const mut=bk=>{bk.readFile={name:String(row.title).slice(0,100)+".html",words,at};delete bk.readPos;haveItNow(bk,null);
     if(row.ficCh)bk.ficCh=row.ficCh;
     for(const k of ["summary","maturity","link","lang","series","seriesNum"])if(row[k]&&!bk[k])bk[k]=row[k];
-    for(const k of ["fandoms","characters","ships","tags"])if((row[k]||[]).length&&!(bk[k]||[]).length)bk[k]=row[k].slice();
+    for(const k of ["fandoms","characters","ships","genres"])if((row[k]||[]).length&&!(bk[k]||[]).length)bk[k]=row[k].slice();
+    if((row.tags||[]).length&&!(bk.keywords||[]).length)bk.keywords=row.tags.slice();
+    (bk.genres||[]).forEach(ensureGenre);
     if(!bk.pages)bk.pages=row.pages||ficPages(words);
     return true;};
   const extra={imgs:{[key]:{before:had,after:data}}};
