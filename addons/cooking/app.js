@@ -27,6 +27,7 @@ const Frag = React.Fragment;
 const COOK_TEMPS = window.COOK_TEMPS || [];
 const DONENESS = window.DONENESS || [];
 const PANTRY_GROUPS = window.PANTRY_GROUPS || [];
+const Offers = window.CookOffers;
 const STARTER_MEALS = window.STARTER_MEALS || [];
 const Parser = window.RecipeParser || {
   parseRecipe: () => null,
@@ -599,6 +600,8 @@ function smallFlat(s, was) {
   for (const k of sh.mealIds || []) v["buy:" + k] = 1;
   for (const k of sh.extra || []) v["more:" + k] = 1;
   for (const k of sh.usual || []) v["usual:" + k] = 1;
+  for (const k of sh.watch || []) v["watch:" + k] = 1;
+  if (sh.offMin && sh.offMin !== Offers.MIN) v["off:min"] = sh.offMin;
   for (const k of Object.keys(sh.ticked || {})) if (sh.ticked[k]) v["got:" + k] = 1;
   for (const r of s.customTemps || []) if (r && r.id) v["temp:" + r.id] = r;
   for (const k of Object.keys(s.cookProgress || {})) v["cook:" + k] = s.cookProgress[k];
@@ -609,7 +612,7 @@ function smallFlat(s, was) {
   return v;
 }
 function smallBuild(small) {
-  const o = { pantry: { have: {}, custom: [] }, plan: {}, shopping: { mealIds: [], ticked: {}, extra: [], usual: [] }, customTemps: [], cookProgress: {}, theme: "none", back: "paper" };
+  const o = { pantry: { have: {}, custom: [] }, plan: {}, shopping: { mealIds: [], ticked: {}, extra: [], usual: [], watch: [], offMin: Offers.MIN }, customTemps: [], cookProgress: {}, theme: "none", back: "paper" };
   const keys = Object.keys(small.vals).filter((k) => small.vals[k] !== null)
     .sort((a, b) => (small.at[a] || 0) - (small.at[b] || 0) || (a < b ? -1 : 1));
   for (const key of keys) {
@@ -620,6 +623,8 @@ function smallBuild(small) {
     else if (kind === "buy") o.shopping.mealIds.push(k);
     else if (kind === "more") o.shopping.extra.push(k);
     else if (kind === "usual") o.shopping.usual.push(k);
+    else if (kind === "watch") o.shopping.watch.push(k);
+    else if (key === "off:min") o.shopping.offMin = Offers.STEPS.includes(v) ? v : Offers.MIN;
     else if (kind === "got") o.shopping.ticked[k] = true;
     else if (kind === "temp") o.customTemps.push(v);
     else if (kind === "cook") o.cookProgress[k] = v;
@@ -631,7 +636,7 @@ function smallBuild(small) {
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 /* the facts that differ from what was last known, stamped; null when none does. A fact of a kind this build has no word
    for was written by a newer one on another device: it is passed over, or this one would take it away again. */
-const SMALL_KINDS = new Set(["have", "own", "day", "buy", "more", "usual", "got", "temp", "cook", "look"]);
+const SMALL_KINDS = new Set(["have", "own", "day", "buy", "more", "usual", "watch", "off", "got", "temp", "cook", "look"]);
 function smallStamp(small, vals, now) {
   const out = { vals: { ...small.vals }, at: { ...small.at } };
   let n = 0;
@@ -2708,7 +2713,103 @@ function buyList(meals, pantry, shopping) {
   }).sort((a, b) => order.indexOf(a.aisle) - order.indexOf(b.aisle) || a.name.localeCompare(b.name));
 }
 
-function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds, onPantry, onOpen, offerUndo }) {
+/* ------------------------------------------------------------------ */
+/*  This week's offers (see offers.js)                                 */
+/*  useOffers holds the week's file: from this device's own storage at  */
+/*  once, off the net when a new week has begun or six hours have gone  */
+/*  by. offMin is the smallest discount worth showing, WATCHED is The   */
+/*  usual and whatever was added to it, and only an offer that began    */
+/*  this week is news.                                                  */
+/* ------------------------------------------------------------------ */
+function useOffers() {
+  const [file, setFile] = useState(null);
+  const [today, setToday] = useState(() => Offers.day(new Date()));
+  useEffect(() => {
+    let off = false;
+    const look = async () => {
+      setToday(Offers.day(new Date()));
+      let kept = null;
+      try { kept = await idb.get("meta", "offers"); } catch { /* none kept */ }
+      if (off) return;
+      if (kept && Offers.good(kept.file)) setFile((f) => (f && f.week === kept.file.week && JSON.stringify(f.shops) === JSON.stringify(kept.file.shops) ? f : kept.file));
+      const b = kept && Offers.good(kept.file) && Offers.book(kept.file);
+      if (kept && Date.now() - kept.at < (b && !b.old ? 6 : 1) * 3600000) return;
+      try {
+        const f = await Offers.fetchFile();
+        await idb.put("meta", { file: f, at: Date.now() }, "offers");
+        if (!off) setFile(f);
+      } catch { /* no connection, or no file yet: what is kept stands */ }
+    };
+    look();
+    const again = () => { if (!document.hidden) look(); };
+    document.addEventListener("visibilitychange", again);
+    return () => { off = true; document.removeEventListener("visibilitychange", again); };
+  }, []);
+  return useMemo(() => (file ? Offers.book(file, today) : null), [file, today]);
+}
+/* a thing's word for the shops: the pantry's own where they have one for it, and else as it was typed, a Latvian word with its letters */
+const offerWord = (raw, pantry) => {
+  const said = String(raw).replace(/^[\d.,/\s]+(?:(?:kg|g|ml|l|gab)\b\.?)?\s*/i, "").trim().toLowerCase();
+  if (/[^\x00-\x7f]/.test(said)) return said;
+  const w = pantryWord(raw, pantry);
+  return Offers.words.includes(w) ? w : said || w;
+};
+const watchedOf = (shopping) => {
+  const seen = new Set();
+  return [...(shopping.usual || []), ...(shopping.watch || [])].filter((w) => { const k = oneOf(normalize(Parser.ingredientKey(w) || w)); return k && !seen.has(k) && seen.add(k); });
+};
+/* what of the watched began to be cheap this week: the best offer of each, the deepest cut first */
+const watchNews = (offers, shopping, pantry) => (offers ? watchedOf(shopping).map((w) => ({ w, o: offers.news(offerWord(w, pantry), shopping.offMin)[0] })).filter((x) => x.o).sort((a, b) => b.o.d - a.o.d) : []);
+const Cut = ({ o }) => html`<b>${o.shop}${o.d ? " −" + o.d + "%" : ""}</b>${o.card && html`<span title=${"With the " + (o.s === "M" ? "Paldies" : "Mans Rimi") + " card"} aria-label="with the shop's card"> 💳</span>`}`;
+const Price = ({ o }) => html`${Offers.euro(o.p)}${o.w ? html` <s>${Offers.euro(o.w)}</s>` : ""}`;
+const offTail = (o) => [o.u, o.till && "till " + Offers.date(o.till), o.big && "in the bigger shops"].filter(Boolean).join(" · ");
+function OffRow({ o, small, onAdd, added }) {
+  return html`
+    <div className="off-row">
+      <span className="off-what"><b>${o.n}</b>${small && html`<small>${small}</small>`}</span>
+      <span className="off-price"><${Cut} o=${o} /> · <${Price} o=${o} />${offTail(o) && html`<small>${offTail(o)}</small>`}</span>
+      <button className="btn" disabled=${added} onClick=${onAdd}>${added ? "✓ On the list" : "＋ To the list"}</button>
+    </div>`;
+}
+function OffFrom({ shopping, setShopping }) {
+  return html`<div className="off-from"><span>Show offers from</span>${Offers.STEPS.map((n) => html`<${Chip} key=${n} active=${(shopping.offMin || Offers.MIN) === n} onClick=${() => setShopping((s) => ({ ...s, offMin: n }))}>${n}%<//>`)}</div>`;
+}
+/* the watch list at the top of Shopping, and its own sheet */
+function WatchPanel({ offers, shopping, setShopping, pantry, addAll, onList }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const news = useMemo(() => watchNews(offers, shopping, pantry), [offers, shopping, pantry]);
+  const all = watchedOf(shopping), usual = shopping.usual || [], own = shopping.watch || [];
+  if (!offers) return null;
+  const add = () => { const W = draft.split(/[,\n]/).map((x) => capFirst(x.trim())).filter(Boolean); setDraft(""); setShopping((s) => ({ ...s, watch: [...new Set([...(s.watch || []), ...W])] })); };
+  return html`
+    <section className="panel off-pan">
+      <div className="shop-top"><h4>🏷 ${news.length ? "New this week, of what you watch" : "Offers on what you watch"}</h4>
+        <button className="btn" onClick=${() => setOpen(true)}>✎ What I watch${all.length ? " (" + all.length + ")" : ""}</button></div>
+      ${offers.old ? html`<p className="sub">The offers here are of last week, and are not shown. The new ones are not in yet.</p>`
+        : !all.length ? html`<p className="sub">Say what you like to buy cheaply, coffee or salmon, and you hear of it the week it is on offer at Maxima or Rimi.</p>`
+        : !news.length ? html`<p className="sub">Nothing you watch went on offer this week, at ${shopping.offMin || Offers.MIN}% or more.</p>`
+        : html`<div className="off-rows">${news.map(({ w, o }) => html`<${OffRow} key=${w} o=${o} small=${capFirst(w)} added=${onList(w)} onAdd=${() => addAll([w])} />`)}</div>`}
+      ${open && html`
+        <div className="modal-back" onPointerDown=${(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+          <div className="modal modal-sm" role="dialog" aria-modal="true">
+            <div className="modal-head"><h3>What I watch</h3><button className="mini-x" aria-label="Close" onClick=${() => setOpen(false)}>✕</button></div>
+            <p className="sub">When one of these goes on offer, it stands here and on Cooking's door on Today. English or Latvian, as you like.</p>
+            <div className="shop-add">
+              <input value=${draft} placeholder="Coffee, salmon, biezpiens…" aria-label="Something to watch" autoFocus onChange=${(e) => setDraft(e.target.value)}
+                onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+              <button className="btn btn-primary" disabled=${!draft.trim()} onClick=${add}>Add</button>
+            </div>
+            <div className="ing-chips">${own.map((u) => html`<span key=${u} className="ing-chip">${u}<button aria-label=${"Stop watching " + u} onClick=${() => setShopping((s) => ({ ...s, watch: (s.watch || []).filter((x) => x !== u) }))}>✕</button></span>`)}</div>
+            ${usual.length > 0 && html`<p className="sub">Watched too, from <b>The usual</b>: ${usual.join(", ")}.</p>`}
+            <${OffFrom} shopping=${shopping} setShopping=${setShopping} />
+            <div className="modal-btns"><button className="btn btn-primary" onClick=${() => setOpen(false)}>Done</button></div>
+          </div>
+        </div>`}
+    </section>`;
+}
+
+function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds, onPantry, onOpen, offerUndo, offers }) {
   const [extra, setExtra] = useState("");
   const [usualOpen, setUsualOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -2782,6 +2883,8 @@ function ShoppingList({ meals, pantry, setPantry, shopping, setShopping, weekIds
         <button className="btn btn-primary" disabled=${!extra.trim()} onClick=${addExtra}>Add</button>
       </div>
 
+      <${WatchPanel} offers=${offers} shopping=${shopping} setShopping=${setShopping} pantry=${pantry} addAll=${addAll}
+        onList=${(w) => { const k = oneOf(normalize(Parser.ingredientKey(w) || w)); return left.some((i) => i.key === k); }} />
       ${!list.length && html`<p className="sub">Put a meal on it below, a week from <b>Week</b>, or type what you need. What your pantry has is left off by itself.</p>`}
       <div className="buy-list">
         ${aisles.map(([a, L]) => html`<section key=${a} className="panel buy-aisle"><h4>${a}</h4>${L.map(row)}</section>`)}
@@ -3623,7 +3726,7 @@ function CookingOrganizer() {
       } catch { /* no background chosen yet */ }
       try {
         const s = await idb.get("meta", "shopping");
-        if (s && Array.isArray(s.mealIds)) { now.shopping = { mealIds: s.mealIds, ticked: s.ticked || {}, extra: s.extra || [], usual: s.usual || [] }; setShoppingState(now.shopping); }
+        if (s && Array.isArray(s.mealIds)) { now.shopping = { mealIds: s.mealIds, ticked: s.ticked || {}, extra: s.extra || [], usual: s.usual || [], watch: s.watch || [], offMin: Offers.STEPS.includes(s.offMin) ? s.offMin : Offers.MIN }; setShoppingState(now.shopping); }
       } catch { /* no list yet */ }
       try { now.cookProgress = (await idb.get("meta", "cookProgress")) || {}; setCookProgress(now.cookProgress); } catch { /* none */ }
       try { now.plan = (await idb.get("meta", "plan")) || {}; setPlanState(now.plan); } catch { /* nothing planned */ }
@@ -4193,6 +4296,7 @@ function CookingOrganizer() {
     };
   }, [goBack]);
 
+  const offers = useOffers();
   /* ---------- what My Shelf says of the kitchen ----------
      A note in localStorage (cookDoor), read by kitchenDoor in My Shelf's index.html: the coming days' meals by name, how
      much there is to buy, a small picture for tonight and tomorrow, and which meals come from a book. No sign-in and no
@@ -4224,10 +4328,12 @@ function CookingOrganizer() {
         if (i < 2) for (const x of L) if (x.meal) { const p = await small(x.meal); if (p) pics[x.id] = p; }
       }
       for (const m of meals) if (m.book && m.book.id) (by[m.book.id] = by[m.book.id] || []).push({ id: m.id, n: m.name, ...(m.book.page ? { p: m.book.page } : {}), ...(m.book.en ? { en: m.book.title } : {}) });
-      try { localStorage.setItem("cookDoor", JSON.stringify({ v: 1, n: meals.length, buy: buying, days, pics, by })); } catch { /* no room: the door says only its name */ }
+      /* what is watched and went on offer this week, two by name, and the last day it holds */
+      const news = watchNews(offers, shopping, pantry), off = news.length ? { l: news.slice(0, 2).map(({ w, o }) => ({ w: capFirst(w), s: o.shop, d: o.d, c: o.card ? 1 : 0 })), more: Math.max(0, news.length - 2), end: news.map((x) => x.o.end).sort()[0] } : null;
+      try { localStorage.setItem("cookDoor", JSON.stringify({ v: 1, n: meals.length, buy: buying, days, pics, by, ...(off ? { off } : {}) })); } catch { /* no room: the door says only its name */ }
     }, 500);
     return () => clearTimeout(t);
-  }, [meals, plan, buying, ready]);
+  }, [meals, plan, buying, ready, offers, shopping, pantry]);
 
   /* My Shelf opens this page on one thing: "recipe:<link>", "cook:<id>" to cook a meal at once, a tab, or a meal's id */
   const arrive = useRef(null);
@@ -4484,7 +4590,7 @@ function CookingOrganizer() {
             <//>`
           : tab === "shop" ? html`
             <${ShoppingList} meals=${meals} pantry=${pantry} setPantry=${setPantry} shopping=${shopping} setShopping=${setShopping}
-              weekIds=${weekIds} onPantry=${() => setTab("pantry")} onOpen=${setTab} offerUndo=${offerUndo} />`
+              weekIds=${weekIds} onPantry=${() => setTab("pantry")} onOpen=${setTab} offerUndo=${offerUndo} offers=${offers} />`
           : tab === "cookable" ? html`
             <${Cookable} meals=${meals} have=${haveSet} haveCount=${haveCount} onOpen=${setTab} onAddStarter=${addStarter} onPantry=${() => setTab("pantry")} />`
           : tab === "pantry" ? html`
