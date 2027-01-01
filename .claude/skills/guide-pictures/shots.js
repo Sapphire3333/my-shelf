@@ -4066,12 +4066,18 @@ SHOTS["ch-works"] = { async at(dev) {
 } };
 /* the village: a big wolf held by two, others at work */
 SHOTS["ch-village"] = { async at(dev) {
-  window.MEND_THREE = MEND_SRC[0]; manySeed(); slotClose("arc", "vil"); settings.owlVil = { in: {}, out: {}, b: {}, best: { a0: 1, a1: 1, a2: 1 }, t: 1 }; vilDeal(3); VIL_FULL = false; await gameAt("vil"); const cd = document.querySelector(".vil-card"); if (cd) cd.remove();
+  window.MEND_THREE = MEND_SRC[0]; manySeed(); slotClose("arc", "vil"); settings.owlVil = { in: {}, out: {}, b: {}, best: { a0: 1, a1: 1, a2: 1 }, t: 1 }; vilDeal(3); VIL_FULL = dev === "ph"; window.VIL_SHOW = 1; await gameAt("vil"); const cd = document.querySelector(".vil-card"); if (cd) cd.remove();
   for (let i = 0; i < 80 && !(VILV && VILV.canvas.isConnected); i++) await wait(250); if (!VILV) throw new Error("the 3D engine did not load"); let n = 7; const G = VILG; G.rnd = () => (n = (n * 16807) % 2147483647) / 2147483647; G.t = 90; G.made = 62; G.ppl.forEach((p, i) => { p.hun = 10 + i * 4; p.w = i * 1.3; });
   const g = (i, x, y, hp) => Object.assign(G.ppl[i], { guard: true, job: "guard", x, y, px: x, py: y, hp }); g(0, 262, 212, 88); g(1, 300, 214, 56);
   const w = (i, job, x, y) => Object.assign(G.ppl[i], { job, x, y, px: x, py: y }); w(2, "build", 196, 152); w(3, "build", 240, 156); w(4, "farm", 60, 236); w(5, "farm", 84, 220); Object.assign(G.ppl[6], { hp: 26, heal: true, x: 146, y: 72 });
   G.wolves = [{ x: 281, y: 224, hp: 170, max: 260, big: true, on: 2 }]; VIL_ON = false; const c = need("#vilBox"); await place(c, 14); await wait(400); if (VIL_RAF) cancelAnimationFrame(VIL_RAF); VIL_RAF = 0; VIL_ON = true; G.sayT = 0; vilWords(G); vilBar(); VIL_ON = false; VILV.size(); for (let i = 0; i < 30; i++) VILV.draw(G, null); await wait(200); VILV.draw(G, null);
   return { clip: gameBox([c], dev, { top: 3 }), spots: { bar: need("#vilBtns") } };
+} };
+/* inside: a room and its shelves */
+SHOTS["ch-vilroom"] = { async at(dev) {
+  manySeed(); slotClose("arc", "vil"); settings.owlVil = { in: { g: 96 }, out: {}, b: {}, best: { a0: 1, b0: 1, a1: 1 }, rooms: {}, t: 1 }; const R = [vilRow(0), vilRow(1)]; settings.owlVil.rooms = { 0: [[R[0].t, R[0].ids]], 1: [[R[1].t, R[1].ids]] }; VIL_IN = true; await gameAt("vil"); await wait(700);
+  const a = [...document.querySelectorAll(".vil-room")]; await place(a[0], 14); await wait(300);
+  return { clip: gameBox(a, dev, { top: 3 }), spots: {} };
 } };
 /* the library so far, the clearings and what the coins buy */
 SHOTS["ch-vilhall"] = { async at(dev) {
