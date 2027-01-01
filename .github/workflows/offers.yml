@@ -1,0 +1,54 @@
+# The week's food offers at Maxima and Rimi, for the cooking add-on. Neither
+# shop lets another page read its site, so this reads both and leaves one file,
+# offers.json, on a branch of its own called "offers"; the add-on fetches it
+# from there. It never writes to main: main is pushed by hand, and a commit
+# made here would get in the way of the next one.
+#
+# Their week begins on Tuesday. Wednesday is for a Tuesday that failed, and for
+# what a shop puts up late. A push that touches the reader runs it too.
+# The branch holds one commit, made anew each time, so it never grows.
+name: offers
+
+on:
+  schedule:
+    - cron: "20 4 * * 2"
+    - cron: "20 4 * * 3"
+  push:
+    branches: [main]
+    paths: ["tools/offers/**", ".github/workflows/offers.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: offers
+
+jobs:
+  read-the-shops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Try the reader on two made-up cards
+        run: python3 tools/offers/read.py --test
+
+      - name: Read both shops
+        run: |
+          mkdir out
+          # last week's file says what is new at Rimi, and stands in for a shop that does not answer
+          if git fetch --depth=1 origin offers; then git show FETCH_HEAD:offers.json > last.json || rm -f last.json; fi
+          python3 tools/offers/read.py out/offers.json last.json
+
+      - name: Leave the file on the offers branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          git init -q -b offers
+          git config user.name "offers"
+          git config user.email "offers@users.noreply.github.com"
+          git add offers.json
+          git commit -q -m "Food offers, read $(date -u +%F)"
+          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" offers
