@@ -4336,8 +4336,8 @@ SHOTS["ch-pinball"] = { async at(dev) {
 SHOTS["ch-bindshop"] = { async at(dev) {
   settings.mendShop = { in: { g: 412 }, out: { g: 226 }, b: { sign: 1, lamp: 1, cloth: 1, knife: 1, plant: 1, cat: 1, window: 1 }, w: [], wt: 1, wd: "", t: 1 };
   settings.mendDone = books.filter(b => !isColl(b)).slice(0, 12).map(b => String(b.id)); mendShopFill();
-  await goTo("arc:mend"); await wait(900); const pic = need(".mendshop"), deal = need('[data-arcdeal="mend"]'), shop = need("[data-mendbuild]"), purse = need(".mendpurse"); await place(pic, 14);
-  return { clip: box([pic, deal, shop], dev === "ph" ? 8 : 14), spots: { deal, shop, purse } };
+  await goTo("arc:mend"); await wait(900); const pic = need(".mendshop"), shop = need("[data-mendbuild]"), purse = need(".mendpurse"); await place(pic, 14);
+  return { clip: box([pic, shop], dev === "ph" ? 8 : 14), spots: { shop, purse } };
 } };
 SHOTS["ch-bindery"] = { async at(dev) {
   window.MEND_THREE = "/__three/three.module.js"; gcSeed(); diced(() => mendDeal()); const s = arcSlot("mend"); mendPick(0); s.jobs = ["wipe", "tape", "stamp", "ears", "trim", "gild"]; s.why = "Lent, and lent again."; s.wear = { tape: [{ a: [.2, .3], b: [.52, .22] }, { a: [.55, .72], b: [.84, .8] }], ears: [[.98, .02], [.98, .98]], stamp: [.35, .6, -.3], trim: "r" }; MENDG = mendMake(s); mendTool("cloth");
