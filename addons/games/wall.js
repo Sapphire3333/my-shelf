@@ -38,6 +38,9 @@ function wallParts(S,q,filter,tags,sort){
   const no=x=>hasTag(x.g,'noenjoy')||hasTag(x.g,NOTME); return {main:list.filter(x=>!no(x)),no:list.filter(no)};
 }
 const noTall=new Set();
+/* a cover just found, put on every tile of its game that is on the page, which is not drawn anew under the finger */
+function artShow(id){ const t=document.createElement('template'), g=S.games[id]; if(!g) return;
+  for(const b of document.querySelectorAll('.w-g')) if(b.dataset.id===id&&!b.querySelector('img')){ t.innerHTML=coverHtml(id,g); const i=t.content.querySelector('img'); if(i){ b.firstElementChild.after(i); b.classList.toggle('named',i.className==='wide'); } } }
 function coverHtml(id,g){
   const a=appOf(g), cls=(opened(g,id)?'':' new')+((g.playtimeMin||0)>=HOURS10?' gold':'');
   return '<button type="button" class="w-g'+cls+(a&&!noTall.has(a)?'':' named')+'" data-id="'+esc(id)+'" title="'+esc(g.name)+'" aria-label="'+esc(g.name+(opened(g,id)?'':', never opened'))+'" style="--h:'+hueOf(g)+'"><span>'+esc(g.name)+'</span>'+

@@ -64,10 +64,14 @@ const storeUrl=g=>'https://store.steampowered.com/app/'+appOf(g)+'/';
 const artless=()=>Object.keys(S.games).filter(id=>{ const g=S.games[id]; return !g.appid&&g.art==null; });
 /* one by one at a walking pace; only the very same name is taken unasked */
 const ArtHunt={on:false,n:0,of:0,got:0,stop:false,
+  /* off once Stop was pressed, till Find their pictures is */
+  off:v=>{ try{ if(v===undefined) return localStorage.getItem('gsArts')==='0'; v?localStorage.setItem('gsArts','0'):localStorage.removeItem('gsArts'); }catch(e){} return false; },
+  /* by itself, at the start: a game with no number had no cover till a button on the Import page was pressed, which nobody knew of */
+  async auto(tell){ if(this.on||this.off()||!Steam.there()||!artless().length) return 0; try{ await this.go(tell||(()=>{})); }catch(e){} return this.got; },
   async go(tell){ if(this.on) return; const L=artless(); Object.assign(this,{on:true,n:0,of:L.length,got:0,stop:false});   /* saved twenty at a time: every save goes to the cloud whole */
     try{ for(const id of L){ if(this.stop) break; const g=S.games[id]; if(!g) continue; const n=norm(g.name);
         const hit=(await Steam.find(g.name)).find(x=>norm(x.name)===n);
-        if(S.games[id]){ S.games[id].art=hit?hit.app:0; if(hit) this.got++; }
+        if(S.games[id]){ S.games[id].art=hit?hit.app:0; if(hit){ this.got++; if(typeof artShow==='function') artShow(id); } }
         this.n++; if(this.n%20===0) save(); tell(); await new Promise(r=>setTimeout(r,600)); }
     }finally{ this.on=false; save(); } }
 };
