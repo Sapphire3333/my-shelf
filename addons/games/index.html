@@ -224,6 +224,7 @@ details.adv summary{color:var(--dim);font-size:13px;cursor:pointer}
 <div id="modal-root"></div>
 <script src="sync.js"></script>
 <script src="steam.js"></script>
+<script src="played.js"></script>
 <script>
 /* Game Shelf inside My Shelf (index.html, ADD-ONS). It was made as a page of its own; its data keeps that shape, so what
    it exported there comes in here unchanged (mergeBackup): {games:{id:{name, source, appid?, playtimeMin?, icon?, tags[],
@@ -265,6 +266,7 @@ function save(){
   if(!storageOK) return;
   clearTimeout(saveTimer);
   saveTimer=setTimeout(doSave, 1200);
+  doorPut();
   if(Cloud.on()) Cloud.soon();
 }
 async function doSave(){
@@ -426,6 +428,7 @@ function renderLibrary(){
   else if(libFilter.startsWith('src:')){ const s=libFilter.slice(4); list=list.filter(x=>(x.g.source||'other')===s); }
   if(libTags.size) list=list.filter(x=>[...libTags].some(t=>(x.g.tags||[]).includes(t)));
   if(libSort==='time') list.sort((a,b)=>(b.g.playtimeMin||0)-(a.g.playtimeMin||0));
+  else if(libSort==='last'){ const L={}; for(const d in S.days||{}) for(const id in S.days[d]) if(!(L[id]>d)) L[id]=d; const at=x=>[L[x.id]||'',lastDay(x.g)].sort()[1]; list.forEach(x=>x.at=at(x)); list.sort((a,b)=>b.at.localeCompare(a.at)||(b.g.lastPlayed||0)-(a.g.lastPlayed||0)||a.g.name.localeCompare(b.g.name)); }
   else list.sort((a,b)=>a.g.name.localeCompare(b.g.name));
 
   const rows = list.slice(0,400).map(x=>{
@@ -433,7 +436,7 @@ function renderLibrary(){
     return '<div class="game-row" data-id="'+esc(x.id)+'">'+iconImg(g)+'<div class="g-main">'+
       '<div class="g-name">'+esc(g.name)+'</div>'+
       '<div class="g-meta"><span class="g-src">'+esc(g.source||'other')+'</span>'+
-      (g.playtimeMin?'<span class="g-time">'+hoursOf(g)+'h</span>':'')+
+      (g.playtimeMin?'<span class="g-time">'+hoursOf(g)+'h</span>':'')+(libSort==='last'&&x.at?'<span class="g-time">'+esc(dayOf(Date.parse(x.at+'T12:00:00')/1000))+'</span>':'')+
       gameChips(g)+'</div></div>'+
       (g.rating?'<div class="g-stars">'+starStr(g.rating)+'</div>':'')+
       '</div>';
@@ -461,7 +464,7 @@ function renderLibrary(){
     '<div class="toolbar">'+
     '<input type="search" id="lib-q" placeholder="Search games…" value="'+esc(libSearch)+'">'+
     '<select id="lib-f">'+opts+'</select>'+
-    '<select id="lib-s"><option value="name">A–Z</option><option value="time">Playtime</option></select>'+
+    '<select id="lib-s"><option value="name">A–Z</option><option value="time">Playtime</option><option value="last">Last played</option></select>'+
     '</div>'+
     '<div class="tag-toggles" style="margin-bottom:10px" id="lib-tagchecks">'+tagChecks+'</div>'+
     groupNote+
@@ -507,6 +510,7 @@ function mergeBackup(S,d){
   for(const c of d.customTags||[]) if(!S.customTags.includes(c)) S.customTags.push(c);
   S.tagNotes=Object.assign({},S.tagNotes,d.tagNotes);
   for(const k of ['dislikes','lastRecs','lastAnalysis']) if(d[k]) S[k]=d[k];
+  for(const day in d.days||{}) for(const id in d.days[day]) playAdd(S,day,id,d.days[day][id]);
   return {added,updated};
 }
 function restorePrompt(){
@@ -563,10 +567,11 @@ function openCloud(){
 /* the page is not changed under what is being written, read or asked */
 Cloud.free=()=>{ const a=document.activeElement;
   return !modalRoot.firstChild&&!pendingReview&&!recBusy&&!anaBusy&&!moreBusy&&!(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&!/^(checkbox|file)$/.test(a.type)&&a.id!=='lib-q'); };
-Cloud.take=met=>{ S=met; fillState(); const y=scrollY, q=document.activeElement&&document.activeElement.id==='lib-q'; render(); scrollTo(0,y); if(q){ const e=document.getElementById('lib-q'); if(e) e.focus(); } };
+Cloud.take=met=>{ S=met; fillState(); doorPut(); const y=scrollY, q=document.activeElement&&document.activeElement.id==='lib-q'; render(); scrollTo(0,y); if(q){ const e=document.getElementById('lib-q'); if(e) e.focus(); } };
 Cloud.keep=()=>storageOK?store.both(JSON.stringify(S),Cloud.base):Promise.resolve();
 Cloud.paint=()=>{ const e=document.getElementById('cl-line'); if(e) e.textContent=cloudLine(); };
 /* looked for when the page is opened, comes back to the front or is online again, and once a minute while it is seen */
+setInterval(()=>{ if(seen()) Played.look().catch(()=>{}); },600000);
 const seen=()=>!document.hidden&&innerWidth>0, lookAgain=ms=>{ if(seen()&&Cloud.on()&&Date.now()-Cloud.at>ms) Cloud.round(); };
 setInterval(()=>lookAgain(50000),60000);
 document.addEventListener('visibilitychange',()=>lookAgain(10000));
@@ -603,10 +608,15 @@ function openEditor(id){
         '<button data-o="auto" class="'+(ov==='auto'?'on':'')+'">Auto</button>'+
         '<button data-o="played" class="'+(ov==='played'?'on':'')+'">Played</button>'+
         '<button data-o="unplayed" class="'+(ov==='unplayed'?'on':'')+'">Unplayed</button></div>'+
+      '<label class="lab">Played today</label><div class="tag-toggles" id="m-play">'+[[30,'½ hour'],[60,'1 hour'],[120,'2 hours'],[180,'3 hours'],[300,'5 hours']].map(([m,w])=>'<button type="button" data-m="'+m+'" class="'+(((S.days||{})[dayKey(new Date())]||{})[id]===m?'on-next':'')+'">'+w+'</button>').join('')+'</div>'+
+      (bookRoad()?'<label class="lab">A book beside it</label>'+(g.book?'<div class="row"><button type="button" class="linkb" id="m-bopen">📖 '+esc(g.book.title)+'</button><button type="button" class="btn ghost sm" id="m-boff">Take it off</button></div>':'<button type="button" class="btn ghost sm" id="m-book">📖 Choose one off your shelf</button>'):'')+
       '<label class="lab">Note <span style="text-transform:none">(why it worked / didn\'t — feeds recommendations)</span></label>'+
       '<textarea id="m-note" class="mood">'+esc(g.note||'')+'</textarea>'+
       '<div class="row end mt"><button class="btn danger sm" id="m-del">Remove game</button><button class="btn" id="m-done">Done</button></div>'+
       '</div></div>';
+    document.getElementById('m-play').querySelectorAll('button').forEach(b=>b.onclick=()=>{ const t=dayKey(new Date()), D=S.days=S.days||{}, o=D[t]=D[t]||{}, m=+b.dataset.m; if(o[id]===m) delete o[id]; else o[id]=m; if(!Object.keys(o).length) delete D[t]; save(); draw(); });
+    const on=(k,f)=>{ const e=document.getElementById(k); if(e) e.onclick=f; }, K=bookRoad();
+    on('m-book',()=>K.pickBook(b=>{ g.book=b; save(); draw(); })); on('m-boff',()=>{ g.book=null; save(); draw(); }); on('m-bopen',()=>K.openBook(g.book.id,g.book.en||''));
     const ma=document.getElementById('m-art');
     if(ma) ma.onclick=async()=>{ const L=document.getElementById('m-artl'); L.hidden=false; L.innerHTML='<div class="hint"><span class="spin"></span>Looking in Steam’s shop…</div>';
       let r=[]; try{ r=await Steam.find(g.name); }catch(e){ L.innerHTML='<div class="err">'+esc(e.message)+'.</div>'; return; }
@@ -639,6 +649,8 @@ function openEditor(id){
   function close(){ modalRoot.innerHTML=''; render(); }
   draw();
 }
+/* My Shelf's own list of books, as Cooking uses it */
+const bookRoad=()=>{ try{ return window.__inShelf&&parent.addonKitchen&&parent.addonKitchen.pickBook?parent.addonKitchen:null; }catch(e){ return null; } };
 function toggleTag(g,t,forceOn){
   g.tags=g.tags||[];
   const i=g.tags.indexOf(t);
@@ -694,6 +706,8 @@ function renderImport(){
   view.innerHTML =
   steamPanel()+
 
+  (Played.there()?'<div class="panel"><h2>⏱ Hours from your computer</h2><div class="hint">The PC watch on your computer writes down what was played, when and for how long, with Steam’s own hours, and puts it in your Drive. Game Shelf takes it in by itself while My Shelf has Drive open; this does it now.</div><div class="row"><button class="btn ghost" id="pl-go">Take them in now</button></div></div>':'')+
+
   '<div class="panel"><h2>Collection screenshots <small>Favorites, Fun, Next… read by Claude</small></h2>'+
   '<div class="hint">Screenshot your Steam or Epic collections (game names readable). Pick which tag these belong to, or let auto-detect read the collection name from the image.</div>'+
   '<label class="lab">Tag for these games</label><select id="imp-col">'+colOpts+'</select>'+
@@ -708,6 +722,8 @@ function renderImport(){
   '<div class="row end mt"><button class="btn" id="btn-list">Add list</button></div></div>';
 
   document.getElementById('btn-steam').onclick=importSteam;
+  const pg=document.getElementById('pl-go'); if(pg) pg.onclick=async()=>{ pg.disabled=true; let r=null, why=''; try{ r=await Played.look(true); }catch(e){ why=e.message; } if(document.body.contains(pg)) pg.disabled=false;
+    say(why?why+'.':!r?'There is no such list in your Drive yet.':r.days||r.hours?(r.hours?r.hours+' games have new hours. ':'')+(r.days?r.days+' played days came in.':''):'Nothing new since last time.'); };
   steamWire();
   document.getElementById('btn-list').onclick=importList;
   document.getElementById('btn-shots').onclick=importShots;
@@ -1074,6 +1090,8 @@ function drawAnalysis(A){
 
 /* ============ inside My Shelf ============ */
 /* what Back does here: shut what is open, then the Library; from there it leaves */
+/* My Shelf opens it on a game (its id) */
+window.__addonAt=id=>{ modalRoot.innerHTML=''; pendingReview=null; if(tab!=='lib') setTab('lib'); if(S.games[id]) openEditor(id); };
 window.__addonOwnBack=()=>{
   if(modalRoot.firstChild){ modalRoot.innerHTML=''; render(); return true; }
   if(pendingReview){ pendingReview=null; renderImport(); return true; }
@@ -1081,7 +1099,9 @@ window.__addonOwnBack=()=>{
   return false;
 };
 /* ============ init ============ */
-(async ()=>{ await loadState(); await Steam.load(); render(); if(storageOK) Cloud.round(); })();
+(async ()=>{ await loadState(); await Steam.load(); render(); doorPut();
+  let at=''; try{ at=window.__inShelf&&parent.addonAt&&parent.addonAt('games'); }catch(e){} if(at) window.__addonAt(at);
+  if(storageOK){ await Cloud.round(); Played.look().catch(()=>{}); } })();
 </script>
 </body>
 </html>

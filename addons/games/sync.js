@@ -43,6 +43,9 @@ function gsObj(b,m,t,first,how){
 }
 const GS_GAME={tags:(b,m,t,first)=>first&&(t||[]).length?[...t]:gsList(b,m,t),
   playtimeMin:(b,m,t,first)=>gsSame(m,t)||m==null||t==null?gsPick(b,m,t,first):Math.max(m,t)};
+const gsMost=(b,m,t)=>m==null?t:t==null?m:Math.max(m,t);   /* a count that only grows */
+GS_GAME.lastPlayed=gsMost;
+const gsDay=(b,m,t)=>{ const o={}; for(const k of new Set([...Object.keys(m||{}),...Object.keys(t||{})])) o[k]=gsMost(0,(m||{})[k],(t||{})[k]); return o; };
 const gsLater=(b,m,t)=>!m||!t?gsPick(b,m,t):((t.at||0)>(m.at||0)?t:m);
 function gsMerge(base,mine,cloud){
   const first=!base, B=base||{}, out=gsObj(B,mine,cloud,first,{
@@ -52,6 +55,7 @@ function gsMerge(base,mine,cloud){
         else{ const x=m[id]||t[id]; if(!b[id]||!gsSame(x,b[id])) g[id]=x; }
       }
       return g; },
+    days:(b,m,t)=>{ const o={}; for(const d of new Set([...Object.keys(m||{}),...Object.keys(t||{})])) o[d]=gsDay(0,(m||{})[d],(t||{})[d]); return Object.keys(o).length?o:undefined; },
     customTags:gsList, tagNotes:(b,m,t)=>gsObj(b,m,t,first), lastRecs:gsLater, lastAnalysis:gsLater});
   for(const id in out.games) out.games[id].tags=out.games[id].tags||[];
   return out;
