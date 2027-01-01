@@ -5,7 +5,7 @@
    beside it where it is read (playedOn), not copied in. Two devices, or the file read twice: the longer time holds.
    MY SHELF reads gsDoor in this device's localStorage (gameDoor in its index.html), written by doorPut after every save:
    {v:1, n games, now:{id,n,app,d the day,m minutes in the last seven days}, next:{id,n,app}, days:{day:[{id,n,m}]} for the
-   last sixty, by:{a book's id:[{id,n,en}]} for the games a book was laid beside}. */
+   last sixty, un:[[id,n,app,kinds]] never opened and of a known kind, by:{a book's id:[{id,n,en}]} for the games a book was laid beside}. */
 const dayKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const dayAgo=n=>{ const d=new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate()-n); return dayKey(d); };
 const lastDay=g=>g.lastPlayed?dayKey(new Date(g.lastPlayed*1000)):'';
@@ -41,6 +41,7 @@ function doorOf(S,today){
   const has=t=>ids.filter(id=>(S.games[id].tags||[]).includes(t)&&!(hit&&hit.id===id)).sort(), pool=[...has('needfinish'),...has('next')];
   if(pool.length) D.next=face(pool[Math.floor(Date.parse(today+'T12:00:00Z')/864e5)%pool.length]);
   for(const id of ids){ const b=S.games[id].book; if(b&&b.id) (D.by[b.id]=D.by[b.id]||[]).push({id,n:S.games[id].name,en:b.en||''}); }
+  if(typeof kindsOf==='function') D.un=dayMix(ids.filter(id=>notOpened(S,id)&&kindsOf(S.games[id]).length&&!hasTag(S.games[id],NOTME)),today).slice(0,500).map(id=>[id,S.games[id].name,appOf(S.games[id]),S.games[id].k]);
   return D;
 }
 let doorWas='';

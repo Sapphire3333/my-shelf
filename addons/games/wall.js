@@ -32,6 +32,7 @@ function wallParts(S,q,filter,tags,sort){
   else if(filter.startsWith('tag:')){ const t=filter.slice(4); list=list.filter(x=>(x.g.tags||[]).includes(t)); }
   else if(filter.startsWith('src:')){ const s=filter.slice(4); list=list.filter(x=>(x.g.source||'other')===s); }
   if(tags.size) list=list.filter(x=>[...tags].some(t=>(x.g.tags||[]).includes(t)));
+  if(typeof libKinds!=='undefined'&&libKinds.size) list=list.filter(x=>[...libKinds].every(k=>kindsOf(x.g).includes(k)));
   libSorted(S,list,sort);
   if(q||['tag:noenjoy','tag:'+NOTME].includes(filter)||tags.has('noenjoy')||tags.has(NOTME)) return {main:list,no:[]};
   const no=x=>hasTag(x.g,'noenjoy')||hasTag(x.g,NOTME); return {main:list.filter(x=>!no(x)),no:list.filter(no)};
@@ -49,7 +50,7 @@ const rowHtml=x=>{ const g=x.g; return '<div class="game-row" data-id="'+esc(x.i
 const laidHtml=L=>L.map(x=>Lib.view==='wall'?coverHtml(x.id,x.g):rowHtml(x)).join('');
 const SORTS={last:'Last played',name:'A to Z',time:'Most hours'};
 const filterSay=()=>{ const t=[...libTags].map(k=>TAGS[k]?TAGS[k].label:k), f=libFilter==='all'?'':libFilter==='unplayed'?'Unplayed':libFilter==='played'?'Played':libFilter==='unopened'?'Never opened':libFilter.startsWith('tag:')?(TAGS[libFilter.slice(4)]||{label:libFilter.slice(4)}).label:libFilter.slice(4).replace(/^./,c=>c.toUpperCase());
-  const all=[f,...t].filter(Boolean); return all.length>2?all.length+' chosen':all.join(', '); };
+  const all=[f,...t,...[...libKinds].map(k=>KINDS[k][0])].filter(Boolean); return all.length>2?all.length+' chosen':all.join(', '); };
 let wallEye=null;
 function renderLibrary(){
   const ids=Object.keys(S.games);
@@ -64,7 +65,7 @@ function renderLibrary(){
   view.innerHTML=(storageOK?'':'<div class="notice">Persistent storage unavailable here — use Export below to back up your data.</div>')+
     (confl.length?'<div class="notice">⚠ '+confl.length+' game'+(confl.length>1?'s carry':' carries')+' multiple status tags. <button class="btn sm" id="btn-confl" style="margin-left:6px">Review</button></div>':'')+
     '<div class="lib-top"><input type="search" id="lib-q" placeholder="Search games…" aria-label="Search games" value="'+esc(libSearch)+'"><button type="button" class="btn ghost'+(say?' on':'')+'" id="lib-fb" aria-expanded="'+Lib.open+'">'+(say?'Filter: '+esc(say):'Filter')+'</button><button type="button" class="btn ghost lib-vw" id="lib-vw" title="'+(Lib.view==='wall'?'As a list':'As covers')+'" aria-label="'+(Lib.view==='wall'?'As a list':'As covers')+'">'+(Lib.view==='wall'?'☰':'▦')+'</button></div>'+
-    (Lib.open?'<div class="panel lib-pan"><div class="lib-two"><select id="lib-f" aria-label="Which games">'+opts+'</select><select id="lib-s" aria-label="In what order">'+Object.keys(SORTS).map(k=>'<option value="'+k+'">'+SORTS[k]+'</option>').join('')+'</select></div><div class="tag-toggles" id="lib-tagchecks">'+tagB+'</div>'+
+    (Lib.open?'<div class="panel lib-pan"><div class="lib-two"><select id="lib-f" aria-label="Which games">'+opts+'</select><select id="lib-s" aria-label="In what order">'+Object.keys(SORTS).map(k=>'<option value="'+k+'">'+SORTS[k]+'</option>').join('')+'</select></div><div class="tag-toggles" id="lib-tagchecks">'+tagB+'</div>'+kindPills(true)+kindAsk()+
       (libTags.size?'<label class="lab">Why I like these <span style="text-transform:none">(kept for this choice of tags; Picks and Analysis read it)</span></label><textarea id="lib-gnote" class="mood" placeholder="What do these games have in common for me…">'+esc(S.tagNotes[key]||'')+'</textarea>':'')+
       '<label class="check"><input type="checkbox" id="lib-top"'+(Lib.top?' checked':'')+'> Tonight and the short shelves over the covers</label><div class="count-acts" style="margin-top:8px">'+(say?'<button type="button" class="linkb" id="lib-all">Show all again</button>':'')+(Steam.has&&Steam.there()?'<button type="button" class="linkb" id="st-look">↻ Look at Steam</button>':'')+'<button type="button" class="linkb" id="btn-export">Export data</button><button type="button" class="linkb" id="btn-importdata">Bring in an export</button></div></div>':'')+
     '<div id="lib-over"></div><div class="count-row"><div class="count" id="lib-n"></div><button type="button" id="cl-line">'+esc(cloudLine())+'</button></div><div id="lib-body"></div>';
@@ -75,11 +76,12 @@ function renderLibrary(){
   at('lib-vw','onclick',()=>{ Lib.view=Lib.view==='wall'?'list':'wall'; libKeep(); again(); });
   at('lib-f','onchange',e=>{ libFilter=e.target.value; again(); });
   at('lib-s','onchange',e=>{ Lib.sort=e.target.value; libKeep(); again(); });
-  at('lib-all','onclick',()=>{ libFilter='all'; libTags.clear(); again(); });
+  at('lib-all','onclick',()=>{ libFilter='all'; libTags.clear(); libKinds.clear(); again(); });
   at('lib-top','onchange',e=>{ Lib.top=e.target.checked; libKeep(); libBody(); });
   at('lib-gnote','onchange',e=>{ S.tagNotes[[...libTags].sort().join('+')]=e.target.value; save(); });
   at('st-look','onclick',e=>steamLook(e.currentTarget)); at('btn-export','onclick',exportData); at('btn-importdata','onclick',restorePrompt); at('cl-line','onclick',openCloud); at('btn-confl','onclick',openConflicts);
   const tc=document.getElementById('lib-tagchecks'); if(tc) tc.querySelectorAll('button').forEach(b=>{ b.onclick=()=>{ const t=b.dataset.tk; libTags.has(t)?libTags.delete(t):libTags.add(t); again(); }; });
+  const lp=document.querySelector('.lib-pan'); if(lp) kindWire(lp);
   libBody(); if(same) scrollTo(0,y);
 }
 /* the covers or the rows alone, so that typing in the search box never draws the box anew */

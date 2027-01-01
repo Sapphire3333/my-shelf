@@ -25,10 +25,10 @@ const unsifted=S=>Object.keys(S.games).filter(id=>{ const t=S.games[id].tags||[]
 /* one to go on with, one to finish, one new; k turns to three others */
 function threeFor(S,day,k){
   const D=lastDays(S), out=[], pick=(L,n)=>{ const M=L.filter(id=>!out.some(o=>o.id===id)); return M.length?M[n%M.length]:null; }, add=(id,w,s)=>{ if(id) out.push({id,w,s}); };
-  const done=id=>hasTag(S.games[id],'finished')||hasTag(S.games[id],'noenjoy')||hasTag(S.games[id],NOTME);
+  const ok=id=>typeof kindOk==='undefined'||kindOk(id), done=id=>!ok(id)||hasTag(S.games[id],'finished')||hasTag(S.games[id],'noenjoy')||hasTag(S.games[id],NOTME);
   const on=byLast(S,Object.keys(S.games).filter(id=>D[id]&&!done(id)&&id!==S.fin)).slice(0,12); let id=pick(on,k); add(id,'Go on',id&&'Played '+daySay(D[id],day));
-  id=S.fin&&S.games[S.fin]&&!k?S.fin:pick(byHours(S,idsWith(S,'needfinish')),k); add(id,'Finish',id&&(hoursOf(S.games[id])?hoursOf(S.games[id])+' hours in':'Not begun yet'));
-  const nx=idsWith(S,'next').filter(i=>notOpened(S,i)), some=idsWith(S,SOME).filter(i=>notOpened(S,i)), from=nx.length?nx:some.length?some:unsifted(S); id=pick(dayMix(from,day),k); add(id,'New',nx.length?'On Next, never opened':some.length?'From Some day':'Never opened');
+  id=S.fin&&S.games[S.fin]&&!k&&ok(S.fin)?S.fin:pick(byHours(S,idsWith(S,'needfinish').filter(ok)),k); add(id,'Finish',id&&(hoursOf(S.games[id])?hoursOf(S.games[id])+' hours in':'Not begun yet'));
+  const nx=idsWith(S,'next').filter(i=>ok(i)&&notOpened(S,i)), some=idsWith(S,SOME).filter(i=>ok(i)&&notOpened(S,i)), from=nx.length?nx:some.length?some:unsifted(S).filter(ok); id=pick(dayMix(from,day),k); add(id,'New',nx.length?'On Next, never opened':some.length?'From Some day':'Never opened');
   return out;
 }
 const daySay=(d,today)=>{ const n=Math.round((Date.parse(today+'T12:00:00Z')-Date.parse(d+'T12:00:00Z'))/864e5); return n<=0?'today':n===1?'yesterday':n<7?'on '+new Date(d+'T12:00:00').toLocaleDateString([],{weekday:'long'}):dayOf(Date.parse(d+'T12:00:00')/1000); };
@@ -39,7 +39,7 @@ function askAbout(S,today){
 }
 function shelvesOf(S,day){
   const D=lastDays(S), month=dayAgo(30), un=unsifted(S), R=[['go','Going on now',byLast(S,Object.keys(S.games).filter(id=>D[id]>=month&&!hasTag(S.games[id],'finished')))],['push','One more push',byHours(S,idsWith(S,'needfinish'))],['next','Next',idsWith(S,'next')],['fav','Favourites',dayMix(idsWith(S,'fav'),day)],['new','Never opened',dayMix(un,day)]];
-  return R.filter(r=>r[2].length).map(([k,w,L])=>({k,w,L}));
+  return R.map(([k,w,L])=>({k,w,L:L.filter(id=>typeof kindOk==='undefined'||kindOk(id))})).filter(r=>r.L.length);
 }
 let threeK=0; const shelfAt={};
 function topHtml(){
@@ -47,7 +47,7 @@ function topHtml(){
   if(f){ const g=S.games[f], d=lastDays(S)[f]; h+='<section class="t-one"><button type="button" class="t-wide" data-id="'+esc(f)+'" aria-label="'+esc(g.name)+'">'+iconImg(g)+'</button><div><small>The one I am finishing</small><b>'+esc(g.name)+'</b><small>'+[hoursOf(g)?hoursOf(g)+' hours in':'',d?'last played '+daySay(d,day):''].filter(Boolean).join(' · ')+'</small><div class="row"><button type="button" class="btn sm" data-t="done">Finished it</button><button type="button" class="btn ghost sm" data-t="letgo">Let it go</button></div></div></section>'; }
   if(q){ const g=S.games[q.id]; h+='<section class="t-ask"><button type="button" class="t-wide" data-id="'+esc(q.id)+'" aria-label="'+esc(g.name)+'">'+iconImg(g)+'</button><p>You played <b>'+esc(g.name)+'</b>'+(q.m>=20?' for '+(q.m<50?'half an hour':q.m<90?'an hour':Math.round(q.m/60)+' hours')+' lately':' '+daySay(q.d,day))+'. How was it?</p><div class="row">'+[['fav','Loved it'],['fun','It was fun'],['noenjoy','Not for me'],['needfinish','Not done yet']].map(([t,w])=>'<button type="button" class="btn ghost sm" data-ask="'+t+'" data-of="'+esc(q.id)+'">'+w+'</button>').join('')+'</div></section>'; }
   if(nx>NEXT_MAX) h+='<section class="notice t-cap"><b>Next holds seven from now on.</b> Yours has '+nx+'. They can all wait in Some day, and the sift or a game’s own box brings the best ones back. <div class="row mt"><button type="button" class="btn sm" data-t="cap">Move them to Some day</button></div></section>';
-  if(T.length) h+='<section class="t-sec"><div class="t-head"><h2>Three for tonight</h2><button type="button" class="linkb" data-t="others">Three others</button></div><div class="t-three">'+T.map(o=>'<div>'+coverHtml(o.id,S.games[o.id])+'<b>'+o.w+'</b><small>'+esc(o.s||'')+'</small></div>').join('')+'</div></section>';
+  h+='<section class="t-sec"><div class="t-head"><h2>Three for tonight</h2>'+(T.length?'<button type="button" class="linkb" data-t="others">Three others</button>':'')+'</div>'+kindPills(false)+(Object.keys(S.games).some(id=>S.games[id].k)&&!KindHunt.on?'':kindAsk())+(T.length?'':'<div class="hint">Nothing of that kind waits.</div>')+'<div class="t-three">'+T.map(o=>'<div>'+coverHtml(o.id,S.games[o.id])+'<b>'+o.w+'</b><small>'+esc(o.s||'')+'</small></div>').join('')+'</div></section>';
   for(const s of shelvesOf(S,day)){ const at=(shelfAt[s.k]||0)%Math.max(1,s.L.length), L=s.L.slice(at).concat(s.L.slice(0,at));
     h+='<section class="t-sec"><div class="t-head"><h2>'+s.w+(s.k==='go'?'':' <small>'+s.L.length+'</small>')+'</h2>'+(s.k==='new'?'<button type="button" class="linkb" data-sift="new">Go through ten</button>':s.k==='push'&&!f?'<button type="button" class="linkb" data-t="choose">Choose the one to finish</button>':'')+'</div><div class="t-row" data-shelf="'+s.k+'">'+L.slice(0,16).map(id=>coverHtml(id,S.games[id])).join('')+(s.L.length>4?'<button type="button" class="t-more" data-more="'+s.k+'" aria-label="More of '+s.w+'">›</button>':'')+'</div></section>'; }
   return h;
@@ -57,7 +57,8 @@ function topWire(box){
   const again=()=>{ libBody(); }, fit=r=>{ const w=r.clientWidth, c=r.querySelector('.w-g'); return c?Math.max(1,Math.floor((w-(r.querySelector('.t-more')?44:0)+8)/(c.offsetWidth+8))):1; };
   box.querySelectorAll('.t-row').forEach(r=>{ const E=[...r.querySelectorAll('.w-g')], m=r.querySelector('.t-more'), c=E[0]; if(m&&c&&E.length*(c.offsetWidth+8)-8<=r.clientWidth&&E.length<16) m.remove();   /* all of them stand here: nothing for the arrow to bring */
     const n=fit(r); E.forEach((e,i)=>{ if(i>=n) e.remove(); }); });
-  box.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; const d=b.dataset;
+  kindWire(box);
+  box.onclick=e=>{ const b=e.target.closest('button'); if(!b||b.dataset.kind||b.dataset.hunt) return; const d=b.dataset;
     if(d.id) return openEditor(d.id);
     if(d.more){ const r=b.closest('.t-row'); shelfAt[d.more]=(shelfAt[d.more]||0)+r.querySelectorAll('.w-g').length; return again(); }
     if(d.sift) return siftGo(d.sift);
