@@ -4064,6 +4064,18 @@ SHOTS["ch-works"] = { async at(dev) {
   const t = need("#prwBox"); await place(t, 14);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { go: need(".prw-m.go .prw-b"), out: need(".prw-m.out .prw-b"), moth: need(".prw-moth"), bed: at(...PRW_BED[2], 13, 9), well: at(PRW_WELL[0], PRW_WELL[1], 13, 18), goose: at(74, 40, 13, 13) } };
 } };
+/* a duel a few turns in, a card lifted */
+SHOTS["ch-quills"] = { async at(dev) {
+  manySeed(); slotClose("arc", "dul"); settings.duel = { top: 2, won: { r0: "twin", r1: "splash" }, out: {}, tw: "thunder", t: 1 }; window.DUL_SHOW = 1; diced(() => dulDeal(2)); DUL_FULLS = dev === "ph"; const G = arcSlot("dul").G;
+  Object.assign(G.you, { pg: 21, edge: 2, worm: 0, spine: 0, plot: 7, hand: ["tome", "tea", "worms", "cover"], last: "spine", np: 4 }); Object.assign(G.riv, { pg: 19, cover: 2, cut: 2, spine: 2, plot: 5, last: "thorn", np: 3 }); G.n = 4; G.log = ["You: Cracked spine. The Cat [crack] +2.", "The Cat: Thorn binding. [shield] 2, [thorn] 2."]; DUL_LIFT = 0;
+  await gameAt("dul"); await wait(900); DUL_ANIM = { at: arcSlot("dul").at, pg1: 21, pg0: 19, np1: 4, np0: 3, hand: 4 }; dulPaint(); await wait(300); const c = need(".dul-tbl"); if (dev !== "ph") await place(c, 14); await wait(200);
+  return { clip: gameBox([dev === "ph" ? need(".dulfull") : c], dev, { top: 3 }), spots: {} };
+} };
+/* the row of rivals */
+SHOTS["ch-quillrow"] = { async at(dev) {
+  manySeed(); slotClose("arc", "dul"); settings.duel = { top: 3, won: { r0: "twin", r1: "splash", r2: "tome" }, out: {}, tw: "thunder", t: 1 }; await gameAt("dul"); await wait(600); const c = need(".dul-row"); await place(c, 14); await wait(200);
+  return { clip: gameBox([c], dev, { top: 3 }), spots: { next: need(".dul-rv.next") } };
+} };
 /* the village: a big wolf held by two, others at work */
 SHOTS["ch-village"] = { async at(dev) {
   window.MEND_THREE = MEND_SRC[0]; manySeed(); slotClose("arc", "vil"); settings.owlVil = { in: {}, out: {}, b: {}, best: { a0: 1, a1: 1, a2: 1 }, t: 1 }; vilDeal(3); VIL_FULL = dev === "ph"; window.VIL_SHOW = 1; await gameAt("vil"); const cd = document.querySelector(".vil-card"); if (cd) cd.remove();
