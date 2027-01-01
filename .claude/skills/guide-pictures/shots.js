@@ -4127,17 +4127,17 @@ SHOTS["ch-studynear"] = { async at(dev) {
 /* the desk with three readers, one book lent and one brought back, one in your hand */
 const deskSeed = () => { manySeed(); books.forEach((b, i) => { if (!isColl(b) && i % 5 === 0) { b.series = "The Harbour Books"; b.seriesNum = String(1 + (i / 5) % 6); } }); };
 SHOTS["ch-desk"] = { async at(dev) {
-  deskSeed(); settings.deskShop = { in: { g: 240 }, out: { g: 40 }, b: { plant: 1 }, day: 3, best: { d1: 3, d2: 2 }, t: 1 }; diced(() => dskDeal());
-  await gameAt("dsk"); need(".dsk-shut [data-dskhold]").click(); const s = arcSlot("dsk"); DSKG.on = true;
-  for (let k = 0; k < 400 && s.q.length < 3; k++) { dskStep(s, .1); s.q.forEach(r => { r.b = Math.max(.35, r.b); }); } s.next = 99;
-  const lent = s.shelf[7]; lent.out = 1; s.box = [lent.id]; dskPull(s, (s.shelf.find(b => !b.out && dskFits(s.q[0].w, b)) || s.shelf[0]).id); DSKG.on = false; if (DSKG.raf) cancelAnimationFrame(DSKG.raf); DSKG.on = true; dskPaint(); await wait(200);
+  deskSeed(); settings.deskShop = { in: { g: 340 }, out: { g: 40 }, b: { plant: 1, clock: 1, rug: 1, cat: 1, tea: 1 }, day: 5, best: { d1: 3, d2: 2 }, folk: { 1: 3 }, t: 1 }; diced(() => dskDeal()); DSK_FULL = false;
+  await gameAt("dsk"); const s = arcSlot("dsk"); DSKG = { at: s.at, on: true, last: 0 }; if (DSKG.raf) cancelAnimationFrame(DSKG.raf);
+  diced(() => { for (let k = 0; k < 400 && s.q.length < 3; k++) { dskStep(s, .1); s.q.forEach(r => { r.b = Math.max(.35, r.b); }); } }); s.next = 99; [.9, .55, .3].forEach((v, i) => { if (s.q[i]) s.q[i].b = v; });
+  const lent = s.shelf[7]; lent.out = 1; s.box = [lent.id]; s.say = ""; const r = s.q.find(z => s.shelf.some(b => !b.out && dskFits(z.w, b))) || s.q[0]; dskPull(s, (s.shelf.find(b => !b.out && dskFits(r.w, b)) || s.shelf[0]).id); dskPaint(); await wait(900); if (DSKG.raf) cancelAnimationFrame(DSKG.raf); dskPaint(); await wait(300);
   const t = need("#dskBox"); await place(t, 14);
-  return { clip: gameBox([t], dev, { top: 3 }), spots: { who: need(".dsk-r"), shelf: need(".dsk-sp.held"), ink: need("[data-dskink]"), box: need(".dsk-ret .btn") } };
+  return { clip: gameBox([t], dev, { top: 3 }), spots: { who: need(".dsk-r q"), shelf: need(".dsk-sp.held"), ink: need("[data-dskink]"), box: need(".dsk-box") } };
 } };
 SHOTS["ch-deskroom"] = { async at(dev) {
-  deskSeed(); settings.deskShop = { in: { g: 640 }, out: { g: 500 }, b: { plant: 1, clock: 1, lamp: 1, bench: 1, rug: 1, cat: 1 }, day: 6, best: { d1: 3, d2: 2, d3: 3, d4: 1, d5: 3 }, t: 1 }; slotClose("arc", "dsk");
-  await gameAt("dsk"); const t = need(".dsk-room"), r = need("[data-dskroom]"); await place(t, 14);
-  return { clip: gameBox([t, r], dev, { top: 3 }), spots: { room: r } };
+  deskSeed(); settings.deskShop = { in: { g: 840 }, out: { g: 500 }, b: { plant: 1, clock: 1, lamp: 1, bench: 1, rug: 1 }, day: 6, best: { d1: 3, d2: 2, d3: 3, d4: 1, d5: 3 }, t: 1 }; slotClose("arc", "dsk"); DSK_ROOM = true;
+  await gameAt("dsk"); renderChallenges(); await wait(400); const t = need(".dsk-sell"), r = need(".digpurse"); await place(t, 62);
+  return { clip: gameBox([t, r], dev, { top: 3 }), spots: { room: t } };
 } };
 /* two towers, a few turns in, a book from the pile in your hand */
 SHOTS["ch-tower"] = { async at(dev) {
