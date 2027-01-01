@@ -369,15 +369,13 @@ function iconImg(g){
 }
 
 /* ============ Claude API ============ */
-/* asked through My Shelf, with its key and its count of what is spent; until that road is there the presses say so */
-const CLAUDE_HERE=false, claudeSoon=CLAUDE_HERE?'':'<div class="notice">Asking Claude comes here with a later update. What it said before is kept below.</div>';
-async function askClaude(){ throw new Error('asking Claude comes here with a later update'); }
-function parseJson(txt){
-  const clean = txt.replace(/```json|```/g,'').trim();
-  const a=clean.indexOf('{'), b=clean.lastIndexOf('}');
-  return JSON.parse(a>=0? clean.slice(a,b+1) : clean);
-}
-
+/* asked through My Shelf (parent.addonClaude), with its key and its count of what is spent; only ever at a press. schema:
+   the answer comes as that JSON (json), else as words (text). files: pictures, made smaller there. usd: what it cost */
+const claudeHere=()=>{ try{ return !!(window.__inShelf&&parent.addonClaude); }catch(e){ return false; } };
+const claudeNote=()=>claudeHere()?'':'<div class="notice">Claude is asked through My Shelf: open Game Shelf inside it. What it said before is kept below.</div>';
+async function askClaude(b){ if(!claudeHere()) throw new Error('open Game Shelf inside My Shelf to ask Claude'); return parent.addonClaude('games',b); }
+const cents=u=>u>0?(u<.01?'under 1¢':u<1?'about '+Math.round(u*100)+'¢':'about $'+u.toFixed(2)):'';
+const listOf=(p)=>({type:'array',items:{type:'object',properties:p,required:Object.keys(p),additionalProperties:false}}), T={type:'string'};
 /* ============ tabs & routing ============ */
 const view = document.getElementById('view');
 let tab='lib';
@@ -696,11 +694,11 @@ function renderImport(){
   view.innerHTML =
   steamPanel()+
 
-  '<div class="panel"><h2>Collection screenshots <small>Favorites, Fun, Next… via Claude vision</small></h2>'+
+  '<div class="panel"><h2>Collection screenshots <small>Favorites, Fun, Next… read by Claude</small></h2>'+
   '<div class="hint">Screenshot your Steam or Epic collections (game names readable). Pick which tag these belong to, or let auto-detect read the collection name from the image.</div>'+
   '<label class="lab">Tag for these games</label><select id="imp-col">'+colOpts+'</select>'+
   '<label class="lab">Screenshots</label><input type="file" id="imp-shots" accept="image/*" multiple style="width:100%;color:var(--dim)">'+
-  '<div class="row end mt"><button class="btn" id="btn-shots"'+(CLAUDE_HERE?'':' disabled title="Comes with a later update"')+'>Read screenshots</button></div>'+
+  '<div class="row end mt"><button class="btn" id="btn-shots"'+(claudeHere()?'':' disabled')+'>Read screenshots</button></div>'+
   '<div id="imp-shot-status"></div></div>'+
 
   '<div class="panel"><h2>Typed list <small>Epic, wishlist games, anything</small></h2>'+
@@ -786,28 +784,19 @@ function importList(){
   buildReview(lines, tagSel==='__none'? null : tagSel);
 }
 
-function fileToB64(f){
-  return new Promise((res,rej)=>{
-    const r=new FileReader();
-    r.onload=()=>res(r.result.split(',')[1]);
-    r.onerror=()=>rej(new Error('read failed'));
-    r.readAsDataURL(f);
-  });
-}
 async function importShots(){
   const files=[...document.getElementById('imp-shots').files];
   const colSel=document.getElementById('imp-col').value;
   const st=document.getElementById('imp-shot-status');
   if(!files.length){ st.innerHTML='<div class="err">Pick at least one screenshot first.</div>'; return; }
-  st.innerHTML='<div class="hint mt"><span class="spin"></span>Reading '+files.length+' screenshot(s)…</div>';
+  const b=document.getElementById('btn-shots'); if(b) b.disabled=true;
+  const some=files.slice(0,8); moreBusy++;
+  st.innerHTML='<div class="hint mt"><span class="spin"></span>Reading '+some.length+' screenshot'+(some.length>1?'s':'')+(files.length>8?' (the first 8 of '+files.length+')':'')+'…</div>';
   try{
-    const content=[];
-    for(const f of files.slice(0,8)){
-      content.push({type:'image',source:{type:'base64',media_type:f.type||'image/png',data:await fileToB64(f)}});
-    }
-    content.push({type:'text',text:'These are screenshots of a game library (Steam or Epic). List every game title visible. If a collection/category name is visible (like "Favorites" or "Next"), report it. Respond ONLY with JSON, no markdown fences, exactly: {"collection": string or null, "games": ["Title", ...]} Use each game\'s full display name.'});
-    const out=await askClaude(content);
-    const data=parseJson(out);
+    const r=await askClaude({what:'Names off screenshots',files:some,max_tokens:3000,
+      schema:{type:'object',properties:{collection:T,games:{type:'array',items:T}},required:['collection','games'],additionalProperties:false},
+      text:'These are screenshots of a game library (Steam, Epic or another). games: every game title that can be read, each once, by its full name as shown; leave out what is cut off beyond recognising. collection: the name of the collection or category if one is shown (like "Favorites" or "Next"), else "".'});
+    const data=r.json||{};
     const names=(data.games||[]).filter(Boolean);
     if(!names.length) throw new Error('No game titles found in the screenshots.');
     let colTag;
@@ -822,10 +811,13 @@ async function importShots(){
       else if(data.collection){ colTag=data.collection.trim(); if(!TAGS[colTag]&&!S.customTags.includes(colTag)) S.customTags.push(colTag); }
       else colTag=null;
     } else colTag=colSel;
+    tab='imp'; for(const k of ['lib','imp','rec','ana']) document.getElementById('tab-'+k).classList.toggle('on',k===tab); headDraw();
     buildReview(names, colTag);
   }catch(e){
-    st.innerHTML='<div class="err">Screenshot reading failed: '+esc(e.message)+'</div>';
-  }
+    const s=document.getElementById('imp-shot-status'), t='The screenshots were not read: '+e.message+'.';
+    if(s) s.innerHTML='<div class="err">'+esc(t)+'</div>'; else say(t);
+    const b=document.getElementById('btn-shots'); if(b) b.disabled=false;
+  }finally{ moreBusy--; }
 }
 function buildReview(names, colTag){
   const items=names.map(raw=>{
@@ -884,20 +876,20 @@ function renderReview(){
 }
 
 /* ============ Picks (recommendations) ============ */
-let moreBusy=0, recBusy=false, recErr='', playedOpen=false, moodText='';
-const MOODS=['cozy & low-stakes','story-heavy','short sessions','big challenge','atmospheric & exploratory','brain-off fun','something beautiful','crafting / systems','co-op'];
+let moreBusy=0, recWant={backlog:true,fresh:true,played:true}, recBusy=false, recErr='', playedOpen=false, moodText='';
+const MOODS=['Cozy & low-stakes','Story-heavy','Short sessions','Big challenge','Atmospheric & exploratory','Brain-off fun','Something beautiful','Crafting / systems','Co-op'];
 function renderRecs(){
   const chips=MOODS.map(m=>'<button data-m="'+esc(m)+'">'+esc(m)+'</button>').join('');
-  view.innerHTML=claudeSoon+
+  view.innerHTML=claudeNote()+
   '<div class="panel"><h2>What are you in the mood for?</h2>'+
   '<textarea id="rec-mood" class="mood" placeholder="e.g. tired evening, want something cozy but with a good story…">'+esc(moodText)+'</textarea>'+
   '<div class="mood-chips">'+chips+'</div>'+
-  '<div class="check"><input type="checkbox" id="ck-backlog" checked> From my backlog (owned, untouched — Next first)</div>'+
-  '<div class="check"><input type="checkbox" id="ck-new" checked> New games I don\'t own</div>'+
-  '<div class="check"><input type="checkbox" id="ck-played" checked> Played matches (collapsed)</div>'+
+  '<label class="check"><input type="checkbox" id="ck-backlog"'+(recWant.backlog?' checked':'')+'> From my backlog (owned, untouched — Next first)</label>'+
+  '<label class="check"><input type="checkbox" id="ck-new"'+(recWant.fresh?' checked':'')+'> New games I don\'t own</label>'+
+  '<label class="check"><input type="checkbox" id="ck-played"'+(recWant.played?' checked':'')+'> Played matches (collapsed)</label>'+
   '<details class="adv"><summary>General dislikes — always applied</summary>'+
   '<textarea id="rec-dislikes" class="mood" style="margin-top:6px">'+esc(S.dislikes||'')+'</textarea></details>'+
-  '<div class="row end mt"><button class="btn" id="btn-rec" '+(recBusy||!CLAUDE_HERE?'disabled':'')+'>'+(recBusy?'<span class="spin"></span>Thinking…':'Get picks')+'</button></div>'+
+  '<div class="row end mt"><span class="hint" style="margin:0;flex:1">'+(S.lastRecs&&S.lastRecs.usd?'The last picks cost '+cents(S.lastRecs.usd)+'.':'Each press asks Claude with your own key, a few cents.')+'</span><button class="btn" id="btn-rec" '+(recBusy||!claudeHere()?'disabled':'')+'>'+(recBusy?'<span class="spin"></span>Thinking…':'Get picks')+'</button></div>'+
   (recErr?'<div class="err">'+esc(recErr)+'</div>':'')+
   '</div><div id="rec-out"></div>';
   view.querySelectorAll('.mood-chips button').forEach(b=>{
@@ -905,6 +897,7 @@ function renderRecs(){
   });
   document.getElementById('rec-mood').oninput=e=>{ moodText=e.target.value; };
   document.getElementById('rec-dislikes').onchange=e=>{ S.dislikes=e.target.value; save(); };
+  for(const [id,k] of [['ck-backlog','backlog'],['ck-new','fresh'],['ck-played','played']]) document.getElementById(id).onchange=e=>{ recWant[k]=e.target.checked; };
   document.getElementById('btn-rec').onclick=getRecs;
   if(S.lastRecs) drawRecs(S.lastRecs);
 }
@@ -941,54 +934,67 @@ function profileText(){
   }
   return p||'(No tagged games yet — use general taste from the mood text.)\n';
 }
+/* owned, by the very same name; findByName is for names a person typed, and takes Two for Two II */
+function ownedAs(name){ const n=norm(name); for(const id in S.games) if(norm(S.games[id].name)===n) return id; return null; }
+/* what came back, held against the shelf: a backlog or played pick has to be on it, a new one may not be */
+function sortRecs(d){
+  const own=L=>(L||[]).map(r=>{ const id=ownedAs(r.name)||findByName(r.name); return id?Object.assign({},r,{name:S.games[id].name}):null; }).filter(Boolean);
+  return {backlog:own(d.backlog), new_games:(d.new_games||[]).filter(r=>r.name&&!ownedAs(r.name)), played:own(d.played)};
+}
+function recAsk(mood,want){
+  const all=Object.values(S.games), has=(g,t)=>(g.tags||[]).includes(t), inPool=g=>!isPlayed(g)||has(g,'needfinish')||has(g,'retry');
+  const rank=g=>has(g,'needfinish')?0:has(g,'next')?1:has(g,'retry')?2:3;
+  const pool=all.filter(inPool).sort((a,b)=>rank(a)-rank(b)).map(g=>g.name), played=all.filter(g=>!inPool(g)).map(g=>g.name);
+  const R=S.lastRecs, before=R?[...(R.backlog||[]),...(R.new_games||[])].map(r=>r.name):[];
+  return 'You are a game recommender working from this player profile.\n\n'+profileText()+
+    '\nMOOD / REQUEST: '+(mood||'anything that fits my taste')+'\n\nPlaytime can be unreliable, so ignore raw hours.\n\n'+
+    (want.backlog?'BACKLOG POOL (pick "backlog" recs ONLY from these, by the exact name; in order of priority: NEED TO PLAY/FINISH first, then NEXT, then TRY AGAIN LATER when the mood fits, then the rest):\n'+pool.slice(0,2000).join(' | ')+'\n\n':'')+
+    (want.played?'PLAYED POOL (pick "played" matches ONLY from these, by the exact name):\n'+played.slice(0,700).join(' | ')+'\n\n':'')+
+    (want.fresh?'For "new_games", suggest real, released, well-reviewed games NOT in the owned list below.\nOWNED (exclude from new_games):\n'+all.map(g=>g.name).slice(0,2500).join(' | ')+'\n\n':'')+
+    (before.length?'SUGGESTED LAST TIME (prefer others unless one is clearly the best fit for this mood):\n'+before.join(' | ')+'\n\n':'')+
+    'How many: backlog '+(want.backlog?'4 to 6':'none')+', new_games '+(want.fresh?'4 or 5':'none')+', played '+(want.played?'3 or 4':'none')+'. For new_games: "genre" is 2-4 words, "desc" is one vivid sentence about what the game actually is, "why" is under 15 words tying it to their profile. Other "why" fields under 20 words.';
+}
 async function getRecs(){
-  const wantBacklog=document.getElementById('ck-backlog').checked;
-  const wantNew=document.getElementById('ck-new').checked;
-  const wantPlayed=document.getElementById('ck-played').checked;
   recBusy=true; recErr=''; renderRecs();
   try{
-    const owned=Object.values(S.games).map(g=>g.name);
-    const inBacklogPool=g=>!isPlayed(g)||(g.tags||[]).includes('needfinish')||(g.tags||[]).includes('retry');
-    const unplayed=Object.values(S.games).filter(inBacklogPool).map(g=>g.name);
-    const played=Object.values(S.games).filter(g=>isPlayed(g)&&!inBacklogPool(g)).map(g=>g.name);
-    let prompt='You are a game recommender working from this player profile.\n\n'+profileText()+
-      '\nMOOD / REQUEST: '+(moodText||'anything that fits my taste')+'\n\n'+
-      'Playtime can be unreliable, so ignore raw hours.\n\n';
-    if(wantBacklog) prompt+='BACKLOG POOL (pick "backlog" recs ONLY from these; priority order: NEED TO PLAY/FINISH first, then NEXT, then TRY AGAIN LATER when the mood fits, then the rest):\n'+unplayed.slice(0,900).join(' | ')+'\n\n';
-    if(wantPlayed) prompt+='PLAYED POOL (pick "played" matches ONLY from these):\n'+played.slice(0,300).join(' | ')+'\n\n';
-    if(wantNew) prompt+='For "new_games", suggest real, well-reviewed games NOT in the owned list below.\nOWNED (exclude from new_games):\n'+owned.slice(0,1200).join(' | ')+'\n\n';
-    prompt+='Respond ONLY with JSON, no markdown fences:\n{"backlog":['+(wantBacklog?'{"name":"","why":""} x4-6':'')+'],"new_games":['+(wantNew?'{"name":"","genre":"","desc":"","why":""} x4-5':'')+'],"played":['+(wantPlayed?'{"name":"","why":""} x3-4':'')+']}\nFor new_games: "genre" is 2-4 words, "desc" is one vivid sentence about what the game actually is, "why" is under 15 words tying it to their profile. Other "why" fields under 20 words. Leave unrequested arrays empty.';
-    const out=await askClaude([{type:'text',text:prompt}]);
-    const data=parseJson(out);
-    S.lastRecs={backlog:data.backlog||[], new_games:data.new_games||[], played:data.played||[], mood:moodText, at:Date.now()};
-    save();
-  }catch(e){ recErr='Recommendation failed: '+e.message; }
-  recBusy=false; renderRecs();
+    const r=await askClaude({what:'Picks for a mood',text:recAsk(moodText,recWant),effort:'medium',max_tokens:3000,
+      schema:{type:'object',properties:{backlog:listOf({name:T,why:T}),new_games:listOf({name:T,genre:T,desc:T,why:T}),played:listOf({name:T,why:T})},required:['backlog','new_games','played'],additionalProperties:false}});
+    S.lastRecs=Object.assign(sortRecs(r.json||{}),{mood:moodText,at:Date.now(),usd:r.usd||0});
+    save(); recArt(S.lastRecs);
+  }catch(e){ recErr='No picks this time: '+e.message+'.'; }
+  recBusy=false; if(tab==='rec') renderRecs(); else say(recErr||'Your picks are ready.');
 }
-function gameLinks(name){
+/* a new game's number in Steam's shop, for its picture and its own page: the very same name only, and nothing said when Steam is not there */
+async function recArt(R){
+  if(!Steam.there()) return;
+  for(const r of R.new_games){ if(r.app!=null) continue;
+    try{ const n=norm(r.name), hit=(await Steam.find(r.name)).find(p=>norm(p.name)===n); r.app=hit?hit.app:0; }catch(e){ return; }
+    save(); if(S.lastRecs===R&&tab==='rec'&&!recBusy) drawRecs(R); }
+}
+function gameLinks(name,app){
   const q=encodeURIComponent(name);
-  return '<a href="https://store.steampowered.com/search/?term='+q+'" target="_blank" rel="noopener" style="color:var(--acink);font-size:12px;text-decoration:none">Steam ↗</a>'+
+  return '<a href="'+(app?'https://store.steampowered.com/app/'+app+'/':'https://store.steampowered.com/search/?term='+q)+'" target="_blank" rel="noopener" style="color:var(--acink);font-size:12px;text-decoration:none">Steam ↗</a>'+
     '<a href="https://www.youtube.com/results?search_query='+q+'+game+trailer" target="_blank" rel="noopener" style="color:var(--acink);font-size:12px;text-decoration:none">Trailer ↗</a>';
 }
 function recCard(r, extraChip, sec, idx){
-  const id=findByName(r.name);
+  const id=extraChip?ownedAs(r.name):findByName(r.name);
   let chips='', icon='';
   if(id){ chips=gameChips(S.games[id])||'<span class="chip tag-owned">Owned</span>'; icon=iconImg(S.games[id]); }
-  else if(extraChip) chips='<span class="chip tag-new">New</span>';
+  else if(extraChip){ chips='<span class="chip tag-new">New</span>'; if(r.app) icon=iconImg({name:r.name,art:r.app}); }
   if(r.genre) chips+='<span class="chip tag-custom">'+esc(r.genre)+'</span>';
   let more='';
   if(r._busy) more='<div class="r-why" style="margin-top:6px"><span class="spin"></span>Looking it up…</div>';
-  else if(r.details) more='<div class="r-why" style="margin-top:6px;white-space:pre-wrap;color:var(--text);font-size:12.5px;border-top:1px dashed var(--line);padding-top:6px">'+esc(r.details)+'</div>';
-  return '<div class="rec-card">'+(icon?'<div style="float:right;margin-left:8px">'+icon+'</div>':'')+'<div class="r-name">'+esc(r.name)+'</div>'+
+  else if(r.details) more='<div class="r-why" style="margin-top:6px;white-space:pre-wrap;color:var(--text);font-size:12.5px;border-top:1px dashed var(--line);padding-top:6px">'+esc(r.details)+(r.from&&r.from.length?'<div style="margin-top:6px;white-space:normal">'+r.from.map(s=>'<a href="'+esc(s.url)+'" target="_blank" rel="noopener" style="color:var(--acink);font-size:12px;margin-right:12px">'+esc(s.at)+' ↗</a>').join('')+'</div>':'')+'</div>';
+  return '<div class="rec-card">'+(icon?'<div style="float:right;margin-left:8px">'+icon+'</div>':'')+'<div class="r-name">'+(id?'<button type="button" class="linkb" data-open="'+esc(id)+'" style="font-size:14.5px;font-weight:600;text-align:left">'+esc(r.name)+'</button>':esc(r.name))+'</div>'+
     (r.desc?'<div class="r-why" style="color:var(--text)">'+esc(r.desc)+'</div>':'')+
     '<div class="r-why">'+esc(r.why||'')+'</div>'+
     (chips?'<div class="r-chips">'+chips+'</div>':'')+
-    '<div class="row" style="margin-top:7px;gap:12px">'+gameLinks(r.name)+
-    (r.details||r._busy||!CLAUDE_HERE?'':'<button class="btn ghost sm" data-more="'+sec+':'+idx+'">More</button>')+
+    '<div class="row" style="margin-top:7px;gap:12px">'+gameLinks(r.name,id?appOf(S.games[id]):r.app)+
+    (r.details||r._busy||!claudeHere()?'':'<button class="btn ghost sm" data-more="'+sec+':'+idx+'">More</button>')+
     '</div>'+more+'</div>';
 }
 function drawRecs(R){
-  const out=document.getElementById('rec-out');
+  const out=document.getElementById('rec-out'); if(!out) return;
   let h='';
   if(R.mood) h+='<div class="count">Picks for: '+esc(R.mood)+'</div>';
   if(R.backlog&&R.backlog.length) h+='<div class="rec-sec"><h3>From your backlog</h3>'+R.backlog.map((r,i)=>recCard(r,false,'backlog',i)).join('')+'</div>';
@@ -1000,6 +1006,7 @@ function drawRecs(R){
   out.innerHTML=h;
   const tog=document.getElementById('rec-ptog');
   if(tog) tog.onclick=()=>{ playedOpen=!playedOpen; drawRecs(R); };
+  out.querySelectorAll('[data-open]').forEach(b=>{ b.onclick=()=>openEditor(b.dataset.open); });
   out.querySelectorAll('button[data-more]').forEach(b=>{
     b.onclick=()=>{ const [sec,i]=b.dataset.more.split(':'); moreInfo(R, sec, +i); };
   });
@@ -1009,8 +1016,9 @@ async function moreInfo(R, sec, i){
   r._busy=true; moreBusy++; drawRecs(R);
   try{
     const favs=Object.values(S.games).filter(g=>(g.tags||[]).includes('fav')).map(g=>g.name).slice(0,6);
-    const txt=await askClaude([{type:'text',text:'Search the web for the video game "'+r.name+'". Then answer in plain text (no markdown, no headers, under 110 words): what kind of game it is and how it plays (2-3 sentences), current typical price, review consensus in one line, and one line on fit for someone whose favorite games are: '+favs.join(', ')+'. Mention camera/POV and art style.'+(S.dislikes&&S.dislikes.trim()?' They dislike: '+S.dislikes.trim():'')}], true);
-    r.details=txt.trim();
+    const a=await askClaude({what:'More about a game',web:2,max_tokens:700,text:'Search the web for the video game "'+r.name+'". Then answer in plain text (no markdown, no headers, under 110 words): what kind of game it is and how it plays (2-3 sentences), current typical price, review consensus in one line, and one line on fit for someone whose favorite games are: '+favs.join(', ')+'. Mention camera/POV and art style.'+(S.dislikes&&S.dislikes.trim()?' They dislike: '+S.dislikes.trim():'')});
+    r.details=String(a.text||'').trim()||'Nothing was found.';
+    r.from=(a.sources||[]).slice(0,3).map(s=>{ let at=''; try{ at=new URL(s.url).hostname.replace(/^www\./,''); }catch(e){} return {url:/^https?:/.test(s.url)?s.url:'',at}; }).filter(s=>s.url&&s.at);
   }catch(e){ r.details='Lookup failed: '+e.message; }
   delete r._busy; moreBusy--;
   save(); drawRecs(R);
@@ -1020,13 +1028,13 @@ async function moreInfo(R, sec, i){
 let anaBusy=false, anaErr='';
 function renderAnalysis(){
   const tagged=Object.values(S.games).filter(g=>(g.tags||[]).length||g.rating||g.note).length;
-  view.innerHTML=claudeSoon+
+  view.innerHTML=claudeNote()+
   '<div class="panel"><h2>Taste analysis <small>reads your tags, ratings & notes</small></h2>'+
-  '<div class="hint">'+tagged+' games carry personal signal right now. The more you tag, rate and annotate, the sharper this gets.</div>'+
+  '<div class="hint">'+tagged+' games have a tag, stars or a note. The more of them do, the sharper this gets.</div>'+
   '<label class="lab">Optional focus</label>'+
   '<input type="text" id="ana-focus" placeholder="e.g. why do I drop games? · what do my favorites share? · blind spots">'+
-  '<div class="check"><input type="checkbox" id="ana-recs"> Also suggest games based on the analysis</div>'+
-  '<div class="row end mt"><button class="btn" id="btn-ana" '+(anaBusy||!CLAUDE_HERE?'disabled':'')+'>'+(anaBusy?'<span class="spin"></span>Analyzing…':'Analyze me')+'</button></div>'+
+  '<label class="check"><input type="checkbox" id="ana-recs"> Also suggest games based on the analysis</label>'+
+  '<div class="row end mt"><span class="hint" style="margin:0;flex:1">'+(S.lastAnalysis&&S.lastAnalysis.usd?'The last one cost '+cents(S.lastAnalysis.usd)+'.':'')+'</span><button class="btn" id="btn-ana" '+(anaBusy||!claudeHere()?'disabled':'')+'>'+(anaBusy?'<span class="spin"></span>Analyzing…':'Analyze me')+'</button></div>'+
   (anaErr?'<div class="err">'+esc(anaErr)+'</div>':'')+
   '</div><div id="ana-out"></div>';
   document.getElementById('btn-ana').onclick=runAnalysis;
@@ -1043,14 +1051,15 @@ async function runAnalysis(){
       (focus? '\nFocus especially on: '+focus : '')+
       (withRecs? '\nEnd with a short "Based on this" list of 3-5 game suggestions (not in their library) tied directly to the patterns you found.' : '')+
       '\nUse short section headers in the form ## Header. Keep it under 500 words.';
-    const out=await askClaude([{type:'text',text:prompt}]);
-    S.lastAnalysis={text:out, focus, at:Date.now()};
+    const r=await askClaude({what:'Your taste in games',text:prompt,effort:'medium',max_tokens:2000});
+    if(!String(r.text||'').trim()) throw new Error('the answer came back empty');
+    S.lastAnalysis={text:r.text, focus, at:Date.now(), usd:r.usd||0};
     save();
-  }catch(e){ anaErr='Analysis failed: '+e.message; }
-  anaBusy=false; renderAnalysis();
+  }catch(e){ anaErr='No analysis this time: '+e.message+'.'; }
+  anaBusy=false; if(tab==='ana') renderAnalysis(); else say(anaErr||'Your taste analysis is ready.');
 }
 function drawAnalysis(A){
-  const out=document.getElementById('ana-out');
+  const out=document.getElementById('ana-out'); if(!out) return;
   const html=A.text.split('\n').map(ln=>{
     ln=ln.trim();
     if(!ln) return '';
