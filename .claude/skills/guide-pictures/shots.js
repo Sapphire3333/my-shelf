@@ -4115,7 +4115,7 @@ SHOTS["ch-spinenest"] = { async at(dev) {
   return { clip: gameBox([a, b], dev, { top: 3 }), spots: { buy: need("[data-runbuy^=n_]") } };
 } };
 /* the study a few locks in: the candle lit, the clock open, the lens in the pocket; and its shelf seen close */
-const studySeed = async () => { manySeed(); diced(() => stdDeal()); const s = arcSlot("std"); s.f = { coat: 1, paper: 1, candle: 1, read: 1, clock: 1, drawer: 1 }; s.bag = ["letter", "lens"]; s.got = [0, 1]; s.set = s.time.slice(); s.said = "The lock turns. In the drawer lie a lens and two weights. The weights go beside the scales."; return s; };
+const studySeed = async () => { manySeed(); diced(() => stdDeal()); const s = arcSlot("std"); s.L = STD_OLD.slice(); s.f = { coat: 1, paper: 1, candle: 1, read: 1, clock: 1, drawer: 1 }; s.bag = ["letter", "lens"];  s.set = s.time.slice(); s.said = "The lock turns. In the drawer lies a lens."; return s; };
 SHOTS["ch-study"] = { async at(dev) {
   await studySeed(); await gameAt("std"); const t = need("#stdBox"); await place(t, 14); await wait(400);
   return { clip: gameBox([t], dev, { top: 3 }), spots: { coat: need('[data-stdgo="coat"]'), shelf: need('[data-stdgo="shelf"]'), bag: need(".std-bag"), hint: need("[data-stdhelp]") } };
