@@ -4099,15 +4099,20 @@ SHOTS["ch-vilhall"] = { async at(dev) {
 } };
 /* a run over the spines, a jump at a lamp, stopped where it is */
 SHOTS["ch-spines"] = { async at(dev) {
-  manySeed(); diced(() => spnDeal(1)); const s = arcSlot("run"); await gameAt("run"); SPN_ON = false; const G = spnSim(s); G.t = 1.9; spnMove(G.W, G.t); Object.assign(G, { x: 15.4, y: 4.7, vy: 3, vx: 6, ground: false, face: 1, cp: 1, cx: 15.4, cy: 3.9 }); G.got = new Set([0, 1, 2]);
-  const c = need("#spnCv"); if (CVG.raf) cancelAnimationFrame(CVG.raf); CVG.now = null; spnDraw(G, c, { bk: s.bk, on: true, scarf: 0 }); await place(c, 14); await wait(300); spnDraw(G, c, { bk: s.bk, on: true, scarf: 0 });
-  return { clip: gameBox([c], dev, { top: 3 }), spots: {} };
+  manySeed(); settings.spnThumbT = 1; settings.spnThumbK = 0; diced(() => spnDeal(1)); const s = arcSlot("run"); await gameAt("run"); SPN_ON = false; const G = spnSim(s); G.t = 1.9; spnMove(G.W, G.t); Object.assign(G, { x: 15.4, y: 4.7, vy: 3, vx: 6, ground: false, face: 1, cp: 1, cx: 15.4, cy: 3.9 }); G.got = new Set([0, 1, 2]);
+  const c = need("#spnCv"), T = () => ({ bk: spnBk(s), sg: s.sg, on: true, scarf: 0, lx: c._lx, rx: c._rx }); if (CVG.raf) cancelAnimationFrame(CVG.raf); CVG.now = null; spnDraw(G, c, T()); await place(c, 14); await wait(900); spnDraw(G, c, T());
+  return { clip: gameBox([c], dev, { top: 3 }), spots: { again: need("[data-runre]") } };
 } };
-/* the shelves to choose from, and what the bookmarks buy */
+/* whose books, the shelves to choose from, who does the running, the map */
+const spnSeed = () => { manySeed(); slotClose("arc", "run"); settings.spnShelf = { in: { g: 300 }, out: {}, b: { two: 1, n_lights: 1, n_bed: 1, n_table: 1, n_candle: 1, n_rug: 1, n_watch: 1, n_shelf: 1, n_pot: 1, n_stamp: 1 }, best: { a0: 1, b0: 1, c0: 1, q0: 9952.6, d0: 1, a1: 1, a2: 1, c2: 1, a3: 1, long: 148 }, lg: { [spnToday()]: 96 }, map: {}, gh: { 0: { q: 9952.6, s: "" } }, t: 1 }; spnRowsAll().slice(0, 3).forEach((g, i) => { settings.spnShelf.map[spnRowKey(g.k)] = 3 - i; }); };
 SHOTS["ch-spinehall"] = { async at(dev) {
-  manySeed(); slotClose("arc", "run"); settings.spnShelf = { in: { g: 52 }, out: {}, b: { two: 1 }, best: { a0: 1, b0: 1, t0: 9938 }, t: 1 }; await gameAt("run"); await wait(500);
-  const a = need(".run-lvs"), b = need(".run-shop"); await place(dev === "ph" ? b : a, 14); await wait(300);
-  return { clip: gameBox(dev === "ph" ? [b] : [a, b], dev, { top: 3 }), spots: { buy: need('[data-runbuy="glide"]') } };
+  spnSeed(); await gameAt("run"); await wait(500); const a = need(".run-on"), b = need(".run-mapb"); await place(a, dev === "pc" ? 62 : 14); await wait(300);
+  return { clip: gameBox([a, b], dev, { top: 3 }), spots: { rows: a, one: need("[data-runone]"), map: b } };
+} };
+/* the nest, and what there is to buy for it */
+SHOTS["ch-spinenest"] = { async at(dev) {
+  spnSeed(); await gameAt("run"); await wait(700); const a = need("#spnPic"), b = need(".run-things"); await place(a, dev === "pc" ? 62 : 14); await wait(300);
+  return { clip: gameBox([a, b], dev, { top: 3 }), spots: { buy: need("[data-runbuy^=n_]") } };
 } };
 /* the study a few locks in: the candle lit, the clock open, the lens in the pocket; and its shelf seen close */
 const studySeed = async () => { manySeed(); diced(() => stdDeal()); const s = arcSlot("std"); s.f = { coat: 1, paper: 1, candle: 1, read: 1, clock: 1, drawer: 1 }; s.bag = ["letter", "lens"]; s.got = [0, 1]; s.set = s.time.slice(); s.said = "The lock turns. In the drawer lie a lens and two weights. The weights go beside the scales."; return s; };
@@ -4455,7 +4460,7 @@ SHOTS["cook-shop"] = { async at(dev) {
 } };
 /* the dev page reads this back to see each picture's crop and spots drawn */
 /* scenes longer than the screen: the window is made this tall for them (shoot.py) */
-for (const [k, t] of Object.entries({"book-more": {"ph": 1500}, "today-scene": {"ph": 2300, "pc": 1500}, "ch-desk": {"ph": 1300}, "ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-onaday": {"ph": 1400}, "in-scripture": {"ph": 1500}, "ch-gtop": {"ph": 1100}, "mu-head": {"pc": 1400, "ph": 1900}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
+for (const [k, t] of Object.entries({"ch-spinehall": {"ph": 1500}, "ch-spinenest": {"ph": 1300, "pc": 1500}, "book-more": {"ph": 1500}, "today-scene": {"ph": 2300, "pc": 1500}, "ch-desk": {"ph": 1300}, "ai-bible": {"ph": 1050}, "book-edit": {"ph": 1240}, "book-edwords": {"ph": 1000}, "book-fdbox": {"ph": 1000}, "ai-top": {"ph": 1100}, "lib-cases": {"ph": 1080}, "book-stopped": {"ph": 1050}, "book-player": {"ph": 1050}, "ch-cbkset": {"ph": 1130}, "ch-chain": {"ph": 1130}, "ch-giant": {"ph": 1160}, "ch-twelve": {"ph": 1100}, "ch-giantsq": {"ph": 1100}, "ch-plan": {"ph": 1200}, "ch-world": {"ph": 1200}, "in-sky": {"ph": 1050}, "in-onaday": {"ph": 1400}, "in-scripture": {"ph": 1500}, "ch-gtop": {"ph": 1100}, "mu-head": {"pc": 1400, "ph": 1900}, "in-reader": {"ph": 1500}, "lib-more": {"ph": 1050}, "drive-tab": {"ph": 1150}, "lib-fy": {"ph": 1150}, "ch-lc": {"ph": 1250}, "rd-songs": {"ph": 1100}, "lib-sort": {"ph": 1330}, "lib-cases": {"ph": 1100}, "lib-writeups": {"ph": 1050}, "mu-ytlikes": {"ph": 1000}, "mu-player": {"ph": 1080}, "se-typed": {"ph": 1300}, "ch-ws": {"pc": 1330}, "ch-crdtables": {"ph": 1500}})) SHOTS[k].tall = t;
 window.__guideShot = async (name, dev) => {
   const s = SHOTS[name];
   if (!s) throw new Error("no such picture: " + name);
