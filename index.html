@@ -29437,6 +29437,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2027-01-01.78",go:["lib:music"],noguide:"the same button, which answers sooner",lines:["<b>🎵 A new song is on the list at once.</b> <b>↻ Look again</b> found your new songs first and showed them last, after asking Drive for every folder it has, and it couldn't be pressed meanwhile. The songs come first now. If Drive leaves it waiting for a minute, it says so and you can press again."]},
   {v:"2027-01-01.77",go:["el:challenges:.chrooms"],noguide:"only three pictures",lines:["<b>🏅 Every medal has its picture.</b> The last three were painted: <b>Read the Owl</b>, <b>Clear to the Rafters</b> and <b>Christian Fiction</b>."]},
   {v:"2027-01-01.76",nogo:1,guide:["set|copies"],lines:["<b>● Is Google connected?</b> Beside <b>☁ Sync now</b> on the computer a green dot says Google Drive is connected, and until when if you hold the mouse on it. Orange means Google's hour has run out: press <b>Reconnect</b>. On your phone a line on Today says when it has run out, and <b>⋯ More</b> has it at any time."]},
   {v:"2027-01-01.75",go:["arc:vil"],noguide:"only the picture stopped moving on the page",lines:["<b>🦉 The village's picture stays where it is.</b> The whole screen went up a little when a clearing was finished, and the next one moved it back. If it still jumps, send 🐞 once more: the note now takes along what moved and when."]},
@@ -63389,23 +63390,35 @@ function musicNamesFile(){
   return {name:`my-shelf-song-names-${todayStr()}.json`,
     text:JSON.stringify({kind:"my-shelf-song-names",at:Date.now(),looked:m.at,n:m.files.length,files:m.files.map(f=>[f.id,f.n,f.s])})};
 }
+/* ---- THE SONGS FIRST, THEIR FOLDERS AFTER ----
+   A look asked Drive for its sounds, then for every folder there is, then for the audiobooks' notes, and only then put
+   the songs on the lists: a new one was known after the first question and shown after the last, and all that while
+   ↻ Look again was grey. The songs go on every list at once now (musicShowNew). The folders are asked for only when a
+   song lies in one this device has no name for, or when none was asked in MUSIC_DIRS_MS. A question Drive leaves
+   unanswered for MUSIC_WAIT ends the look with a word, so the button can't stay grey for good (musicIn). */
+const MUSIC_WAIT=60000,MUSIC_DIRS_MS=864e5;let musicDirsAt=0,musicTurn=0;
+function musicIn(p,ms){let t=0;return Promise.race([p,new Promise((_,no)=>{t=setTimeout(()=>no(new Error("Drive didn't answer in a minute")),ms||MUSIC_WAIT);})]).finally(()=>clearTimeout(t));}
+function musicShowNew(){try{songListsPaint();}catch(e){}try{musicListsDraw();}catch(e){}musicDraw();}
 async function musicLook(){
-  if(musicBusy)return;
+  if(musicBusy)return;const me=++musicTurn;
   musicBusy="Asking Drive for your music…";musicErr="";musicDraw();const had=(m=>m&&new Set(m.files.map(f=>f.id)))(musicLoad());songLook={at:0,n:0};
+  const say=t=>{if(me===musicTurn&&musicBusy){musicBusy=t;musicDraw();}};
   try{
-    const got=await drvList("mimeType contains 'audio/' and trashed = false","id,name,size,createdTime,appProperties,parents",n=>{musicBusy=`Asking Drive for your music… ${n.toLocaleString()} so far`;musicDraw();});
-    /* the folders the songs stand in, by name — see A SONG'S FOLDER */
-    const ps=new Set(got.map(f=>f&&(f.parents||[])[0]).filter(Boolean)),dirs={};
-    if(ps.size){musicBusy="Asking Drive for the folders they stand in…";musicDraw();
-      try{(await drvList("mimeType = 'application/vnd.google-apps.folder' and trashed = false","id,name")).forEach(x=>{if(x&&ps.has(x.id))dirs[x.id]=String(x.name||"");});}catch(e){}}
-    /* the notes a made audiobook's folder holds — see 🎧 THE NOTE BESIDE THE CHAPTERS */
-    let notes=null;
-    if(ps.size){musicBusy="Asking Drive for the notes of your audiobooks…";musicDraw();try{notes=await abkNotesLook();}catch(e){}}
-    musicSave(got.filter(f=>f&&f.id&&f.name).map(musicRow),dirs,notes);
+    const got=await musicIn(drvList("mimeType contains 'audio/' and trashed = false","id,name,size,createdTime,appProperties,parents",n=>say(`Asking Drive for your music… ${n.toLocaleString()} so far`)));
+    const rows=got.filter(f=>f&&f.id&&f.name).map(musicRow),ps=new Set(got.map(f=>f&&(f.parents||[])[0]).filter(Boolean));
+    musicSave(rows,null,null);
     if(had)songLook={at:Date.now(),n:((musicLoad()||{}).files||[]).filter(f=>!had.has(f.id)).length};
-    if(notes&&!TEST_RUN)try{await abkForget(await abkGoneOf(notes));}catch(e){}   /* see AN AUDIOBOOK THAT IS GONE */
+    musicShowNew();
+    /* the folders the songs stand in, by name — see A SONG'S FOLDER */
+    const old=(musicMemo&&musicMemo.dirs)||{};let dirs=null,notes=null;
+    if(ps.size&&([...ps].some(p=>!(p in old))||Date.now()-musicDirsAt>MUSIC_DIRS_MS)){say("The songs are in. Asking Drive for the folders they stand in…");
+      try{const d={};(await musicIn(drvList("mimeType = 'application/vnd.google-apps.folder' and trashed = false","id,name"))).forEach(x=>{if(x&&ps.has(x.id))d[x.id]=String(x.name||"");});ps.forEach(p=>{if(!(p in d))d[p]=old[p]||"";});dirs=d;musicDirsAt=Date.now();}catch(e){}}
+    /* the notes a made audiobook's folder holds — see 🎧 THE NOTE BESIDE THE CHAPTERS */
+    if(ps.size){say("The songs are in. Asking Drive for the notes of your audiobooks…");try{notes=await musicIn(abkNotesLook());}catch(e){}}
+    if(dirs||notes)musicSave(rows,dirs,notes);
+    if(notes&&!TEST_RUN)abkGoneOf(notes).then(abkForget).catch(()=>{});   /* see AN AUDIOBOOK THAT IS GONE */
   }catch(e){musicErr=(e&&e.message)||"Drive didn't answer";}
-  musicBusy="";
+  musicBusy="";musicShowNew();
   if(view==="library"&&libMusicMode)renderLibrary();
 }
 /* a file's name as a song's: the ending off, the upload's own words off, then artist and title at the first dash */
