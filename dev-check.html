@@ -24329,6 +24329,45 @@ const SMOKE=`
     const a=ADDONS.find(x=>x.id==="games");must(await a.db.blank("kv","shelf-state",'{"games":{}}')&&!(await a.db.blank("kv","shelf-state",J(S))),"an empty one doesn't give way to a backup, or a full one does");
     return "one added, one changed and its hours kept; a wrong file turned away";
   });
+  /* see addons/games/sync.js. The cloud here is one made up in memory, with the rules of the real table: a row's ts moves at every write, and a write asked for over an old ts changes nothing */
+  await check("🎮 Game Shelf on two devices: each keeps what the other changed, a removal and an edit meet, two at once write over nothing, and Diamond Painting's sign-in is renewed for both",async()=>{
+    const src=await (await fetch("addons/games/sync.js")).text(),J=JSON.stringify,wait=ms=>new Promise(r=>setTimeout(r,ms));
+    const db={row:null,t:1000,writes:0,slow:0},auth={live:"t1",refresh:"r1",n:1,asked:0};
+    const net=async(u,o)=>{u=String(u);o=o||{};const say=(code,v)=>({ok:code<300,status:code,json:async()=>JSON.parse(J(v))}),q=new URL(u).searchParams;
+      if(u.includes("/auth/v1/")){auth.asked++;const b=JSON.parse(o.body);if(b.refresh_token!==auth.refresh)return say(400,{error:"invalid"});auth.n++;auth.live="t"+auth.n;auth.refresh="r"+auth.n;return say(200,{access_token:auth.live,refresh_token:auth.refresh,expires_in:3600,user:{email:"reader@example.com"}});}
+      if(o.headers.Authorization!=="Bearer "+auth.live)return say(401,{});
+      const b=o.body?JSON.parse(o.body):null;
+      if(o.method==="GET")return say(200,db.row?[db.row]:[]);
+      if(db.slow)await wait(db.slow);
+      if(o.method==="POST"){if(db.row)return say(409,{});db.row={k:b[0].k,v:b[0].v,ts:++db.t};db.writes++;return say(201,[{ts:db.row.ts}]);}
+      if(!db.row||q.get("ts")!=="eq."+db.row.ts)return say(200,[]);db.row={k:db.row.k,v:b.v,ts:++db.t};db.writes++;return say(200,[{ts:db.row.ts}]);};
+    const device=(shelf,keys)=>{const ls=Object.assign({},keys),L={getItem:k=>k in ls?ls[k]:null,setItem:(k,v)=>{ls[k]=String(v);},removeItem:k=>{delete ls[k];}};
+      const d=new Function("fetch","localStorage","S0","let S=S0;"+src+";Cloud.take=m=>{S=m;};return {Cloud,gsMerge,gsSame,shelf:()=>S,ls:null,gsWho};")(net,L,shelf);d.ls=ls;return d;};
+    const game=(n,x)=>Object.assign({name:n,source:"steam",tags:[]},x),dia=()=>({dpAuth:J({token:"t0",refresh:auth.refresh,email:"reader@example.com",expires:Date.now()-1000})});
+    const A=device({games:{s1:game("Paper Comet",{tags:["next"],playtimeMin:30}),s2:game("Tin Harbour"),s3:game("Lamp Street",{rating:4})},customTags:["Cosy"],tagNotes:{},dislikes:"x"},dia());
+    await A.Cloud.round();must(A.Cloud.state==="ok"&&db.writes===1&&auth.asked===1,"the first one up: "+J([A.Cloud.state,A.Cloud.why,db.writes,auth]));
+    const kept=JSON.parse(A.ls.dpAuth);must(kept.token==="t2"&&kept.refresh==="r2"&&kept.expires>Date.now()&&!A.ls.gsAuth&&/Diamond/.test(A.Cloud.by),"the renewed sign-in isn't where Diamond Painting reads it: "+J(kept));
+    const B=device({games:{},customTags:[],tagNotes:{},dislikes:""},{dpAuth:A.ls.dpAuth});await B.Cloud.round();
+    must(B.gsSame(A.shelf(),B.shelf())&&db.writes===1,"the second has not the first's: "+J(B.shelf()));
+    /* both change, apart and in the same game */
+    A.shelf().games.s1.tags=["finished"];delete A.shelf().games.s2;A.shelf().games.s3.note="mine";A.shelf().customTags.push("Long");
+    B.shelf().games.s1.rating=5;B.shelf().games.s1.tags.push("Cosy");B.shelf().games.s3.rating=null;B.shelf().games.o_x=game("Small Lantern",{source:"other"});
+    db.slow=30;await Promise.all([A.Cloud.round(),B.Cloud.round()]);db.slow=0;for(let i=0;i<2;i++){await A.Cloud.round();await B.Cloud.round();}
+    const a=A.shelf(),g=a.games;must(A.gsSame(a,B.shelf()),"they don't agree: "+J([a,B.shelf()]));
+    must(!g.s2&&g.o_x&&g.s1.rating===5&&g.s1.tags.slice().sort().join()==="Cosy,finished"&&g.s3.note==="mine"&&!g.s3.rating&&a.customTags.join()==="Cosy,Long","what the two made together: "+J(a));
+    const n=db.writes;await A.Cloud.round();await B.Cloud.round();must(db.writes===n,"it writes with nothing changed");
+    /* taken off here, changed there: it stays; taken off on both: it goes */
+    delete A.shelf().games.s1;B.shelf().games.s1.note="new";await B.Cloud.round();await A.Cloud.round();must(A.shelf().games.s1&&A.shelf().games.s1.note==="new","a removal outranked an edit");
+    /* a device with games and no base, as after a backup came back: nothing goes, the cloud's word holds */
+    const C=device({games:{s1:game("Paper Comet",{rating:1,note:"old"}),s9:game("Old Kite")},customTags:[],tagNotes:{},dislikes:""},{dpAuth:J({token:auth.live,refresh:auth.refresh,email:"reader@example.com",expires:Date.now()+9e6})});
+    await C.Cloud.round();must(C.shelf().games.s9&&C.shelf().games.s1.rating===5&&C.shelf().games.s1.note==="new"&&JSON.parse(db.row.v).games.s9,"the first meeting: "+J(C.shelf()));
+    const D=device({games:{}},{});await D.Cloud.round();must(D.Cloud.state==="out","nobody signed in, and it says "+D.Cloud.state);
+    const E=device({games:{}},{dpAuth:J({token:"t0",refresh:"r0",email:"",expires:0})}),had=auth.asked;await E.Cloud.round();await E.Cloud.round();must(E.Cloud.state==="out"&&auth.asked===had+1&&E.ls.dpAuth,"a sign-in that is over: "+J([E.Cloud.state,auth.asked-had]));
+    /* the backup has the shelf and not what the cloud last had; Diamond Painting leaves the row alone */
+    const ad=ADDONS.find(x=>x.id==="games");must(ad.files.includes("sync.js")&&ad.db.stores.kv.leave("shelf-base")&&!ad.db.stores.kv.leave("shelf-state")&&/how\\.leave/.test(addonDump.toString()),"the backup takes the base along");
+    const ds=await (await fetch("addons/diamond/index.html")).text();must((ds.match(/\\.filter\\(isDp\\)/g)||[]).length===2&&/var was=AUTH\\.refresh;loadAuth\\(\\);/.test(ds),"Diamond Painting would fetch Game Shelf's row, or lose its sign-in");
+    return "two devices agree after "+db.writes+" writes; "+Object.keys(a.games).length+" games kept";
+  });
   /* see wearShelf in addons/games */
   await check("🎮 Game Shelf wears the app's look: every token it reads is there, and its seven tags read at 4.5 or more on their own ground, on paper and in the dark",async()=>{
     const src=await (await fetch("addons/games/index.html")).text(),c=getComputedStyle(document.documentElement),N=JSON.parse((src.match(/N=(\\{'--bg'[^}]*\\})/)||["","{}"])[1].replace(/'/g,'"'));
