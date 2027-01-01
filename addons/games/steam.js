@@ -32,7 +32,8 @@ const Steam={has:null,
   /* a game's own page in the shop: its one line, its kinds as the players named them, whether two can play. Kept while the page is open */
   seen:{}, about(app){ return this.seen[app]||(this.seen[app]=this.ask('https://store.steampowered.com/app/'+app+'/?l=english').then(t=>this.read(t)).catch(e=>{ delete this.seen[app]; throw e; })); },
   read(t){ const d=new DOMParser().parseFromString(t,'text/html'), m=d.querySelector('meta[name="Description"],meta[name="description"]'), line=m?m.getAttribute('content').trim():'';
-    return {line:/^Steam is the ultimate/.test(line)?'':line, kinds:[...d.querySelectorAll('.app_tag')].map(e=>e.textContent.trim()).filter(x=>x&&x!=='+').slice(0,12), two:/Co-op|Shared\/Split Screen|PvP|Multi-player/.test([...d.querySelectorAll('.label')].map(e=>e.textContent).join('|'))}; },
+    const og=d.querySelector('meta[property="og:image"]'), u=og?og.getAttribute('content'):'';
+    return {pic:/^https:\/\/[\w.]+steamstatic\.com\//.test(u)?u:'', line:/^Steam is the ultimate/.test(line)?'':line, kinds:[...d.querySelectorAll('.app_tag')].map(e=>e.textContent.trim()).filter(x=>x&&x!=='+').slice(0,12), two:/Co-op|Shared\/Split Screen|PvP|Multi-player/.test([...d.querySelectorAll('.label')].map(e=>e.textContent).join('|'))}; },
   /* the shop's own search by name: [{app, name, pic}] */
   async find(name){ const t=await this.ask('https://store.steampowered.com/search/suggest?f=games&cc=LV&l=english&realm=1&term='+encodeURIComponent(name)), d=new DOMParser().parseFromString(t,'text/html');
     return [...d.querySelectorAll('a[data-ds-appid]')].map(a=>({app:+String(a.dataset.dsAppid).split(',')[0],name:((a.querySelector('.match_name')||{}).textContent||'').trim(),pic:(a.querySelector('img')||{}).src||''})).filter(x=>x.app&&x.name); }
@@ -57,7 +58,8 @@ function takeSteam(S,list){
 }
 /* ---- covers ---- */
 const appOf=g=>g.appid||g.art||0;
-const artUrl=(g,f)=>appOf(g)?'https://cdn.cloudflare.steamstatic.com/steam/apps/'+appOf(g)+'/'+f+'.jpg':'';
+/* g.pic: a newer game's picture, which has no address that can be worked out (picMiss in wall.js asks the shop once) */
+const artUrl=(g,f)=>g.pic&&f!=='library_600x900'?g.pic:appOf(g)?'https://cdn.cloudflare.steamstatic.com/steam/apps/'+appOf(g)+'/'+f+'.jpg':'';
 const storeUrl=g=>'https://store.steampowered.com/app/'+appOf(g)+'/';
 const artless=()=>Object.keys(S.games).filter(id=>{ const g=S.games[id]; return !g.appid&&g.art==null; });
 /* one by one at a walking pace; only the very same name is taken unasked */

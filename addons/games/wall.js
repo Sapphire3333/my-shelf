@@ -44,7 +44,12 @@ function coverHtml(id,g){
     (a?'<img loading="lazy" decoding="async" data-app="'+a+'" '+(noTall.has(a)?'class="wide" src="'+artUrl(g,'capsule_231x87')+'"':'src="'+artUrl(g,'library_600x900')+'"')+' alt="" onerror="coverNo(this)">':'')+(hasTag(g,'finished')?'<i class="rib" aria-hidden="true"></i>':'')+'</button>';
 }
 /* no tall picture: the wide one, with the name; not that either: the name alone */
-function coverNo(i){ const a=+i.dataset.app; i.parentElement.classList.add('named'); if(i.className){ i.remove(); return; } noTall.add(a); i.className='wide'; i.src=artUrl({appid:a},'capsule_231x87'); }
+function coverNo(i){ const a=+i.dataset.app; i.parentElement.classList.add('named'); if(i.className){ picMiss(a,i.parentElement); i.remove(); return; } const g=S.games[i.parentElement.dataset.id]; noTall.add(a); i.className='wide'; i.src=artUrl(g||{appid:a},'capsule_231x87'); }
+/* neither picture where they used to be: the shop's own page of the game names the one it has now. One at a time, and once */
+const picAsked=new Set(); let picLine=Promise.resolve();
+function picMiss(a,box){ if(!a||picAsked.has(a)||!Steam.there()) return; picAsked.add(a);
+  picLine=picLine.then(async()=>{ const v=await Steam.about(a).catch(()=>null); if(!v||!v.pic) return; for(const id in S.games) if(appOf(S.games[id])===a&&S.games[id].pic!==v.pic) S.games[id].pic=v.pic; save();
+    if(box&&box.isConnected&&!box.querySelector('img')) box.insertAdjacentHTML('beforeend','<img class="wide" data-app="'+a+'" src="'+esc(v.pic)+'" alt="" onerror="this.remove()">'); await new Promise(r=>setTimeout(r,500)); }); }
 const rowHtml=x=>{ const g=x.g; return '<div class="game-row" data-id="'+esc(x.id)+'">'+iconImg(g)+'<div class="g-main"><div class="g-name">'+esc(g.name)+'</div><div class="g-meta"><span class="g-src">'+esc(g.source||'other')+'</span>'+
   (g.playtimeMin?'<span class="g-time">'+hoursOf(g)+'h</span>':'')+(x.at?'<span class="g-time">'+esc(dayOf(Date.parse(x.at+'T12:00:00')/1000))+'</span>':'')+gameChips(g)+'</div></div>'+(g.rating?'<div class="g-stars">'+starStr(g.rating)+'</div>':'')+'</div>'; };
 const laidHtml=L=>L.map(x=>Lib.view==='wall'?coverHtml(x.id,x.g):rowHtml(x)).join('');

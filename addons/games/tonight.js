@@ -50,15 +50,15 @@ function topHtml(){
   h+='<section class="t-sec"><div class="t-head"><h2>Three for tonight</h2>'+(T.length?'<button type="button" class="linkb" data-t="others">Three others</button>':'')+'</div>'+kindPills(false)+(Object.keys(S.games).some(id=>S.games[id].k)&&!KindHunt.on?'':kindAsk())+(T.length?'':'<div class="hint">Nothing of that kind waits.</div>')+'<div class="t-three">'+T.map(o=>'<div>'+coverHtml(o.id,S.games[o.id])+'<b>'+o.w+'</b><small>'+esc(o.s||'')+'</small></div>').join('')+'</div></section>';
   for(const s of shelvesOf(S,day)){ const at=(shelfAt[s.k]||0)%Math.max(1,s.L.length), L=s.L.slice(at).concat(s.L.slice(0,at));
     h+='<section class="t-sec"><div class="t-head"><h2>'+s.w+(s.k==='go'?'':' <small>'+s.L.length+'</small>')+'</h2>'+(s.k==='new'?'<button type="button" class="linkb" data-sift="new">Go through ten</button>':s.k==='go'?'<button type="button" class="linkb" data-t="year">Your year</button>':s.k==='push'&&!f?'<button type="button" class="linkb" data-t="choose">Choose the one to finish</button>':'')+'</div><div class="t-row" data-shelf="'+s.k+'">'+L.slice(0,16).map(id=>coverHtml(id,S.games[id])).join('')+(s.L.length>4?'<button type="button" class="t-more" data-more="'+s.k+'" aria-label="More of '+s.w+'">›</button>':'')+'</div></section>'; }
-  return h;
+  return h+streetHtml();
 }
 /* a shelf shows as many as fit in a row; the arrow brings the next ones */
 function topWire(box){
   const again=()=>{ libBody(); }, fit=r=>{ const w=r.clientWidth, c=r.querySelector('.w-g'); return c?Math.max(1,Math.floor((w-(r.querySelector('.t-more')?44:0)+8)/(c.offsetWidth+8))):1; };
   box.querySelectorAll('.t-row').forEach(r=>{ const E=[...r.querySelectorAll('.w-g')], m=r.querySelector('.t-more'), c=E[0]; if(m&&c&&E.length*(c.offsetWidth+8)-8<=r.clientWidth&&E.length<16) m.remove();   /* all of them stand here: nothing for the arrow to bring */
     const n=fit(r); E.forEach((e,i)=>{ if(i>=n) e.remove(); }); });
-  kindWire(box);
-  box.onclick=e=>{ const b=e.target.closest('button'); if(!b||b.dataset.kind||b.dataset.hunt) return; const d=b.dataset;
+  kindWire(box); streetWire();
+  box.onclick=e=>{ const b=e.target.closest('button'); if(!b||b.dataset.kind||b.dataset.hunt||b.dataset.st) return; const d=b.dataset;
     if(d.id) return openEditor(d.id);
     if(d.more){ const r=b.closest('.t-row'); shelfAt[d.more]=(shelfAt[d.more]||0)+r.querySelectorAll('.w-g').length; return again(); }
     if(d.sift) return siftGo(d.sift);
