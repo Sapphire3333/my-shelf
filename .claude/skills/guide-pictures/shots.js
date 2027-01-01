@@ -4067,14 +4067,14 @@ SHOTS["ch-works"] = { async at(dev) {
 /* a duel a few turns in, a card lifted */
 SHOTS["ch-quills"] = { async at(dev) {
   manySeed(); slotClose("arc", "dul"); settings.duel = { top: 2, won: { r0: "twin", r1: "splash" }, out: {}, tw: "thunder", t: 1 }; window.DUL_SHOW = 1; diced(() => dulDeal(2)); DUL_FULLS = dev === "ph"; const G = arcSlot("dul").G;
-  Object.assign(G.you, { pg: 21, edge: 2, worm: 0, spine: 0, plot: 7, hand: ["tome", "tea", "worms", "cover"], last: "spine", np: 4 }); Object.assign(G.riv, { pg: 19, cover: 2, cut: 2, spine: 2, plot: 5, last: "thorn", np: 3 }); G.n = 4; G.log = ["You: Cracked spine. The Cat [crack] +2.", "The Cat: Thorn binding. [shield] 2, [thorn] 2."]; DUL_LIFT = 0;
+  Object.assign(G.you, { pg: 21, edge: 2, worm: 0, spine: 0, plot: 7, hand: ["tome", "tea", "worms", "cover"], last: "spine", np: 4 }); Object.assign(G.riv, { pg: 19, cover: 2, cut: 2, spine: 2, plot: 5, last: "thorn", np: 3 }); G.n = 4; G.log = ["You: Cracked spine. The Cat [crack] +2.", "The Cat: Thorn binding. [shield] 2, [thorn] 2."]; G.did = { you: ["The Cat [crack] +2"], riv: ["[shield] 2", "[thorn] 2"] }; G.riv.hand = ["tome", "jab", "tea", "nib"]; G.down = 0; DUL_LIFT = 0;
   await gameAt("dul"); await wait(900); DUL_ANIM = { at: arcSlot("dul").at, pg1: 21, pg0: 19, np1: 4, np0: 3, hand: 4 }; dulPaint(); await wait(300); const c = need(".dul-tbl"); if (dev !== "ph") await place(c, 14); await wait(200);
   return { clip: gameBox([dev === "ph" ? need(".dulfull") : c], dev, { top: 3 }), spots: {} };
 } };
 /* the row of rivals */
 SHOTS["ch-quillrow"] = { async at(dev) {
-  manySeed(); slotClose("arc", "dul"); settings.duel = { top: 3, won: { r0: "twin", r1: "splash", r2: "tome" }, out: {}, tw: "thunder", t: 1 }; await gameAt("dul"); await wait(600); const c = need(".dul-row"); await place(c, 14); await wait(200);
-  return { clip: gameBox([c], dev, { top: 3 }), spots: { next: need(".dul-rv.next") } };
+  manySeed(); slotClose("arc", "dul"); settings.duel = { top: 3, won: { r0: "twin", r1: "splash", r2: "tome" }, out: {}, seals: { 0: 6, 1: 2, 2: 4 }, night: 5, t: 1 }; await gameAt("dul"); await wait(600); const c = need(".dul-row"), b = need(".dul-nightbar"); await place(b, 14); await wait(200);
+  return { clip: gameBox([b, c], dev, { top: 3 }), spots: { next: need(".dul-rv.next"), night: b, wax: need(".dul-rv .dul-waxes") } };
 } };
 /* the village: a big wolf held by two, others at work */
 SHOTS["ch-village"] = { async at(dev) {
