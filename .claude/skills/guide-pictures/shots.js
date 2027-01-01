@@ -1153,11 +1153,11 @@ const diaScene = (w, h) => {
   return c.toDataURL("image/png");
 };
 SHOTS["today-dia"] = { async at(dev) {
-  const key = "__big|guide", from = Date.parse("2026-11-20T09:00"), D = diaGeo(76, 104, 4), u = diaBits("", 76 * 104);
+  const key = "__big|guide", from = Date.parse("2026-11-20T09:00"), D = diaGeo(152, 208, 4), u = diaBits("", 152 * 208);   /* the finer chart: see A FINER CHART */
   coverCache.set(key, diaScene(760, 1040)); settings.bigWay = "dia"; settings.diaDrill = "round";
   quests.pics = Object.assign({ towns: {} }, quests.pics || {}, { big: { key, at: from } });
   [0, 1, 2, 4].forEach(s => diaSecCells(D, s).forEach(i => diaPut(u, i)));
-  quests.bigpic = { key, n: 494, cols: 19, rows: 26, dk: 4, from, placed: [], dia: diaBitsStr(u), at: from, sec: 9 };
+  quests.bigpic = { key, n: 494, cols: 19, rows: 26, fk: 8, from, placed: [], fd: diaBitsStr(u), at: from, sec: 9 };
   quests.led = Object.assign({}, quests.led || {}); for (let i = 0; i < 220; i++) quests.led["t:guide:" + i] = [0, from + 1 + i];
   quests.buys = [{ id: "g", at: 1, kind: "gold", cost: 0, coins: 60 }];
   await goTab("overview"); await wait(400); await bigOpen(); await wait(500);
@@ -1166,7 +1166,7 @@ SHOTS["today-dia"] = { async at(dev) {
   const left = diaLeft(D, ch, bits(), 9).n, by = left.map((n, c) => [n, c]).filter(a => a[0]).sort((a, b) => b[0] - a[0]);
   const tap = i => { const r = cv.getBoundingClientRect(), o = { clientX: r.left + (i % D.fc - D.sc + .5) * r.width / D.sc, clientY: r.top + (Math.floor(i / D.fc) - 2 * D.sr + .5) * r.height / D.sr, pointerId: 1, bubbles: true }; cv.dispatchEvent(new PointerEvent("pointerdown", o)); cv.dispatchEvent(new PointerEvent("pointerup", o)); };
   for (const [, c] of [by[1], by[2]]) { need('[data-bigcol="' + c + '"]', v).click();
-    for (let k = 0; k < 40; k++) { const i = diaSecCells(D, 9).find(i => ch.cell[i] === c && !diaHas(bits(), i)); if (i == null) break; tap(i); } }
+    for (let k = 0; k < 200; k++) { const i = diaSecCells(D, 9).find(i => ch.cell[i] === c && !diaHas(bits(), i)); if (i == null) break; tap(i); } }
   need('[data-bigcol="' + by[0][1] + '"]', v).click(); await wait(400);
   const br = cv.getBoundingClientRect(); document.activeElement && document.activeElement.blur();
   return { clip: { x: 0, y: 0, w: Math.min(innerWidth, Math.round(br.right + 24)), h: innerHeight }, spots: { map: need('[data-bigsec="map"]', v), col: need(".bigsw.on", v), board: cv, here: need('[data-diafill="sec"],[data-diafill="free"]', v), whole: need('[data-diafill="all"]', v), say: need("#bigSay", v) } };
