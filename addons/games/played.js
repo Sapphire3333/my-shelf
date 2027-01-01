@@ -19,9 +19,10 @@ function playId(S,name,app){
 }
 function takePlayed(S,j){
   const out={days:0,hours:0}; if(!j||j.v!==1) return null;
-  for(const day in j.days||{}) if(/^\d{4}-\d\d-\d\d$/.test(day)) for(const name in j.days[day]) out.days+=playAdd(S,day,playId(S,name,(j.ids||{})[name]),Math.round(+j.days[day][name]||0));
-  for(const app in j.steam||{}){ const g=S.games['s'+app], [min,last]=j.steam[app]; if(!g) continue; let ch=0;
-    if(min>(g.playtimeMin||0)){ g.playtimeMin=min; ch=1; } if(last>(g.lastPlayed||0)){ g.lastPlayed=last; ch=1; } out.hours+=ch; }
+  const was={}, had=id=>{ const g=S.games[id]; if(g&&!(id in was)) was[id]=!!(g.playtimeMin||g.lastPlayed||Object.keys(S.days||{}).some(d=>id in S.days[d])); return g; };
+  for(const day of Object.keys(j.days||{}).sort()) if(/^\d{4}-\d\d-\d\d$/.test(day)) for(const name in j.days[day]){ const id=playId(S,name,(j.ids||{})[name]), g=had(id); out.days+=playAdd(S,day,id,Math.round(+j.days[day][name]||0)); if(g) firstSeen(g,was[id],day); }
+  for(const app in j.steam||{}){ const g=S.games['s'+app], [min,last]=j.steam[app]; if(!g) continue; had('s'+app); let ch=0;
+    if(min>(g.playtimeMin||0)){ g.playtimeMin=min; ch=1; } if(last>(g.lastPlayed||0)){ g.lastPlayed=last; ch=1; } if(ch) firstSeen(g,was['s'+app]||last<Date.now()/1000-3e6,lastDay(g)); out.hours+=ch; }
   return out;
 }
 const playName=(S,id)=>id[0]==='='?id.slice(1):(S.games[id]||{}).name||'';

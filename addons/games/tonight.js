@@ -49,7 +49,7 @@ function topHtml(){
   if(nx>NEXT_MAX) h+='<section class="notice t-cap"><b>Next holds seven from now on.</b> Yours has '+nx+'. They can all wait in Some day, and the sift or a game’s own box brings the best ones back. <div class="row mt"><button type="button" class="btn sm" data-t="cap">Move them to Some day</button></div></section>';
   h+='<section class="t-sec"><div class="t-head"><h2>Three for tonight</h2>'+(T.length?'<button type="button" class="linkb" data-t="others">Three others</button>':'')+'</div>'+kindPills(false)+(Object.keys(S.games).some(id=>S.games[id].k)&&!KindHunt.on?'':kindAsk())+(T.length?'':'<div class="hint">Nothing of that kind waits.</div>')+'<div class="t-three">'+T.map(o=>'<div>'+coverHtml(o.id,S.games[o.id])+'<b>'+o.w+'</b><small>'+esc(o.s||'')+'</small></div>').join('')+'</div></section>';
   for(const s of shelvesOf(S,day)){ const at=(shelfAt[s.k]||0)%Math.max(1,s.L.length), L=s.L.slice(at).concat(s.L.slice(0,at));
-    h+='<section class="t-sec"><div class="t-head"><h2>'+s.w+(s.k==='go'?'':' <small>'+s.L.length+'</small>')+'</h2>'+(s.k==='new'?'<button type="button" class="linkb" data-sift="new">Go through ten</button>':s.k==='push'&&!f?'<button type="button" class="linkb" data-t="choose">Choose the one to finish</button>':'')+'</div><div class="t-row" data-shelf="'+s.k+'">'+L.slice(0,16).map(id=>coverHtml(id,S.games[id])).join('')+(s.L.length>4?'<button type="button" class="t-more" data-more="'+s.k+'" aria-label="More of '+s.w+'">›</button>':'')+'</div></section>'; }
+    h+='<section class="t-sec"><div class="t-head"><h2>'+s.w+(s.k==='go'?'':' <small>'+s.L.length+'</small>')+'</h2>'+(s.k==='new'?'<button type="button" class="linkb" data-sift="new">Go through ten</button>':s.k==='go'?'<button type="button" class="linkb" data-t="year">Your year</button>':s.k==='push'&&!f?'<button type="button" class="linkb" data-t="choose">Choose the one to finish</button>':'')+'</div><div class="t-row" data-shelf="'+s.k+'">'+L.slice(0,16).map(id=>coverHtml(id,S.games[id])).join('')+(s.L.length>4?'<button type="button" class="t-more" data-more="'+s.k+'" aria-label="More of '+s.w+'">›</button>':'')+'</div></section>'; }
   return h;
 }
 /* a shelf shows as many as fit in a row; the arrow brings the next ones */
@@ -67,7 +67,8 @@ function topWire(box){
     if(d.t==='cap'){ const L=idsWith(S,'next'); L.forEach(id=>pileTo(S,id,SOME)); save(); again(); return say(L.length+' games wait in Some day. Next has seven free places.'); }
     if(d.t==='done'){ const id=S.fin; tagPut(S,id,'needfinish',false); tagPut(S,id,'finished',true); S.fin=''; save(); again(); say(S.games[id].name+' is finished. 🎗'); return finChoose(); }
     if(d.t==='letgo'){ const id=S.fin; tagPut(S,id,'needfinish',false); tagPut(S,id,SOME,true); S.fin=''; save(); again(); return finChoose(); }
-    if(d.t==='choose') return finChoose(); };
+    if(d.t==='choose') return finChoose();
+    if(d.t==='year') return yearGo(); };
 }
 /* three to choose the one from: the most hours first, three others at a press */
 let finK=0;

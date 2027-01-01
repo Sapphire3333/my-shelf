@@ -48,8 +48,9 @@ function takeSteam(S,list){
     if(!g){ const was=loose[norm(name)]; g=S.games[id]=Object.assign({tags:[]},was&&S.games[was],{name,source:'steam',appid:app,playtimeMin:min}); delete g.art;
       if(was) delete S.games[was]; else out.added.push(name); }
     else if(min>(g.playtimeMin||0)) out.more++;
+    const had=!!(g.playtimeMin||g.lastPlayed)||last<Date.now()/1000-3e6;   /* hours that only now come to light are not a first day */
     if(min) g.playtimeMin=min;
-    if(last) g.lastPlayed=last;
+    if(last){ g.lastPlayed=last; firstSeen(g,had,lastDay(g)); }
     if(it.img_icon_url) g.icon=it.img_icon_url;
   }
   return out;
