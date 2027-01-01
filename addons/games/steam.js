@@ -29,6 +29,10 @@ const Steam={has:null,
   async owned(){ const h=this.has, t=await this.ask('https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?format=xml&include_appinfo=1&key='+encodeURIComponent(h.key)+'&steamid='+h.id), L=this.rows(t);
     if(!L.length) throw new Error('Steam shows no games for that profile. In Steam: your profile → Edit profile → Privacy settings → Game details: Public');
     return L; },
+  /* a game's own page in the shop: its one line, its kinds as the players named them, whether two can play. Kept while the page is open */
+  seen:{}, about(app){ return this.seen[app]||(this.seen[app]=this.ask('https://store.steampowered.com/app/'+app+'/?l=english').then(t=>this.read(t)).catch(e=>{ delete this.seen[app]; throw e; })); },
+  read(t){ const d=new DOMParser().parseFromString(t,'text/html'), m=d.querySelector('meta[name="Description"],meta[name="description"]'), line=m?m.getAttribute('content').trim():'';
+    return {line:/^Steam is the ultimate/.test(line)?'':line, kinds:[...d.querySelectorAll('.app_tag')].map(e=>e.textContent.trim()).filter(x=>x&&x!=='+').slice(0,12), two:/Co-op|Shared\/Split Screen|PvP|Multi-player/.test([...d.querySelectorAll('.label')].map(e=>e.textContent).join('|'))}; },
   /* the shop's own search by name: [{app, name, pic}] */
   async find(name){ const t=await this.ask('https://store.steampowered.com/search/suggest?f=games&cc=LV&l=english&realm=1&term='+encodeURIComponent(name)), d=new DOMParser().parseFromString(t,'text/html');
     return [...d.querySelectorAll('a[data-ds-appid]')].map(a=>({app:+String(a.dataset.dsAppid).split(',')[0],name:((a.querySelector('.match_name')||{}).textContent||'').trim(),pic:(a.querySelector('img')||{}).src||''})).filter(x=>x.app&&x.name); }
