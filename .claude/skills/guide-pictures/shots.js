@@ -4087,13 +4087,13 @@ SHOTS["ch-village"] = { async at(dev) {
 } };
 /* inside: a room and its shelves */
 SHOTS["ch-vilroom"] = { async at(dev) {
-  manySeed(); slotClose("arc", "vil"); settings.owlVil = { in: { g: 96 }, out: {}, b: {}, best: { a0: 1, b0: 1, a1: 1 }, rooms: {}, t: 1 }; const R = [vilRow(0), vilRow(1)]; settings.owlVil.rooms = { 0: [[R[0].t, R[0].ids]], 1: [[R[1].t, R[1].ids]] }; VIL_IN = true; await gameAt("vil"); await wait(700);
+  manySeed(); slotClose("arc", "vil"); settings.owlVil = { in: { g: 96 }, out: {}, b: {}, best: { a0: 1, b0: 1, a1: 1 }, rooms: {}, t: 1 }; const R = [vilRow(0), vilRow(1)]; settings.owlVil.rooms = { 0: [[R[0].t, R[0].ids]], 1: [[R[1].t, R[1].ids]] }; settings.owlVil.owls = { v: [["Wren", "build", 4], ["Tansy", "farm", 2]], gone: [] }; VIL_IN = 0; await gameAt("vil"); await wait(700);
   const a = [...document.querySelectorAll(".vil-room")]; await place(a[0], 14); await wait(300);
   return { clip: gameBox(a, dev, { top: 3 }), spots: {} };
 } };
 /* the library so far, the clearings and what the coins buy */
 SHOTS["ch-vilhall"] = { async at(dev) {
-  manySeed(); slotClose("arc", "vil"); settings.owlVil = { in: { g: 96 }, out: {}, b: { hammer: 1 }, best: { a0: 1, b0: 1, c0: 1, t0: 9862, a1: 1 }, t: 1 }; await gameAt("vil"); await wait(500);
+  manySeed(); slotClose("arc", "vil"); settings.owlVil = { in: { g: 96 }, out: {}, b: { hammer: 1 }, best: { a0: 1, b0: 1, c0: 1, t0: 9862, a1: 1 }, owls: { v: [["Wren", "build", 4], ["Tansy", "farm", 2], ["Pip", "fast", 1], ["Moss", "brave", 1]], gone: [] }, t: 1 }; VIL_IN = false; await gameAt("vil"); await wait(500);
   const a = need(".vil-lib"), l = need(".run-lvs"), b = need(".vil-shop"); await place(dev === "ph" ? b : a, 14); await wait(300);
   return { clip: gameBox(dev === "ph" ? [b] : [a, l, b], dev, { top: 3 }), spots: { buy: need('[data-vilbuy="soil"]') } };
 } };
