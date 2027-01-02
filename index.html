@@ -18381,8 +18381,12 @@ function jumpSig(){let x=books.length;for(const b of books)x=(x*31+((b&&b.modifi
 let CARE_KEPT=new Map();
 /* jumpSig with each book's id folded in too: a different shelf of the same length whose
    stamps happen to match (two made in one millisecond) is never taken for the kept one */
-function careSig(){let x=books.length;for(const b of books){if(!b)continue;x=(x*31+(b.modified||0)%1000000007)|0;
-  const id=String(b.id);for(let i=0;i<id.length;i++)x=(x*31+id.charCodeAt(i))|0;}return books.length+":"+x;}
+/* an id's own letters are added up once, when it first stands in that place: the same id there is the same number */
+const SIG_ID=[],SIG_N=[];
+const sigOfId=id=>{const s=String(id);let x=7;for(let i=0;i<s.length;i++)x=(x*31+s.charCodeAt(i))|0;return x;};
+function careSig(){let x=books.length;for(let i=0;i<books.length;i++){const b=books[i];if(!b)continue;
+  if(SIG_ID[i]!==b.id||!(i in SIG_N)){SIG_ID[i]=b.id;SIG_N[i]=sigOfId(b.id);}
+  x=(x*31+(b.modified||0)%1000000007)|0;x=(x*31+SIG_N[i])|0;}return books.length+":"+x;}
 function careKeep(name,extra,fn){
   /* a draw changes no book, so it reads the shelf's signature once — see A DRAW READS THE SHELF ONCE */
   const M=drawMemo(),cs=M?(M.sig||(M.sig=careSig())):careSig();
@@ -29455,6 +29459,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2027-01-02.6",nogo:1,noguide:"the same screens, only sooner",lines:["<b>⚡ Today comes back sooner after a change.</b> The week's stamps, your records and the pile of books with no blurb were worked out from the whole shelf each time. They now look only at the book that changed."]},
   {v:"2027-01-02.5",nogo:1,noguide:"the same screens, only sooner",lines:["<b>⚡ The Library opens sooner after a change.</b> Every waiting book was asked again what it would fill, the <b>🎯</b> beside its name, each time you read a page somewhere. Only the book that changed is asked now. ⏱ Reading by the clock and 🎲 Challenges gain from it too."]},
   {v:"2027-01-02.4",nogo:1,noguide:"the same screens, only sooner",lines:["<b>⚡ A page read holds the app up less.</b> After every change to one book the app went through your whole shelf again, several times over, for 🎲 Challenges, 🌅 Your day, the cards and the medals. It now looks only at the book that changed."]},
   {v:"2027-01-02.3",go:["guide:map:book|pics"],guide:["book|pics"],lines:["<b>🎨 A story that grew gets more pictures.</b> When new chapters of a story of yours, or of a fic, have been painted, the new pictures come in by themselves and stand beside the ones it has, each in its place. Before, a story with pictures took no more. What you changed or left out stays as it is."]},
@@ -53455,19 +53460,22 @@ const STAMP_SIT_S=60;
 const stampRecord=days=>drawKept("stamps:"+days.join(),()=>stampRecordNow(days));
 function stampRecordNow(days){
   const want=new Set(days),out={};days.forEach(d=>{out[d]={pages:[],back:[],pct:[],sat:[],ended:[],run:!!(streaks&&streaks.read&&streaks.read.days&&streaks.read.days[d])};});
+  /* what each book did on those days: [day, which list, what], kept with the book */
+  shelfWalk("stamps:"+dayLineKey()+":"+days.join(),b=>{const ops=[];
   const one=(o,title)=>{
     /* the trail's pages, an AI story's chapters' days among them (trailSteps) */
-    trailSteps(o).forEach(([d,n])=>{if(want.has(d))out[d].pages.push([title,n]);});
+    trailSteps(o).forEach(([d,n])=>{if(want.has(d))ops.push([d,"pages",[title,n]]);});
     if(o.progLog){
       /* a page said lower than the last is still a page said: a re-read begun,
          or a bookmark that had been standing too far on */
       let prev=0,pg=0;for(const l of o.progLog){if(!l)continue;const p=parseInt(l.p)||0;
-        if(l.pc){if(p>prev&&want.has(l.d))out[l.d].pct.push(title);prev=p;}
-        else{if(p>0&&p<pg&&want.has(l.d))out[l.d].back.push([title,p]);pg=p;}}}
-    if(o.readings)for(const r of o.readings){if(r&&want.has(r.end))out[r.end].ended.push(title);}};
-  for(const b of books){if(!b)continue;const t=b.title||"Untitled";one(b,t);
-    if(b.sessions)for(const x of b.sessions){if(!x||!((+x.secs||0)>=STAMP_SIT_S))continue;const at=new Date(x.at).getTime();if(!at)continue;const d=shelfDayOf(at);if(want.has(d))out[d].sat.push([t,Math.round(x.secs/60)]);}
+        if(l.pc){if(p>prev&&want.has(l.d))ops.push([l.d,"pct",title]);prev=p;}
+        else{if(p>0&&p<pg&&want.has(l.d))ops.push([l.d,"back",[title,p]]);pg=p;}}}
+    if(o.readings)for(const r of o.readings){if(r&&want.has(r.end))ops.push([r.end,"ended",title]);}};
+  if(b){const t=b.title||"Untitled";one(b,t);
+    if(b.sessions)for(const x of b.sessions){if(!x||!((+x.secs||0)>=STAMP_SIT_S))continue;const at=new Date(x.at).getTime();if(!at)continue;const d=shelfDayOf(at);if(want.has(d))ops.push([d,"sat",[t,Math.round(x.secs/60)]]);}
     if(isColl(b))for(const en of (b.entries||[]))if(en)one(en,en.title||t);}
+  return ops.length?ops:NO_UNITS;}).forEach(([d,k,v])=>out[d][k].push(v));
   return out;
 }
 const stampOn=r=>!!(r&&(r.pages.length||r.back.length||r.pct.length||r.sat.length||r.ended.length||r.run));
@@ -118216,7 +118224,8 @@ const REC_KINDS=[["month","📅","Best month","finished in a month"],["day","☀
 function recCompute(kept){
   const today=questToday(),yr=today.slice(0,4),R={};
   const {byM,byD}=(kept?f=>careKeep("recReads",today,f):f=>f())(()=>{const byM={},byD={};
-    readsBetween("0000-01-01",today).forEach(x=>{byM[x.end.slice(0,7)]=(byM[x.end.slice(0,7)]||0)+1;byD[x.end]=(byD[x.end]||0)+1;});return {byM,byD};});
+    /* only how many: the months' own lists, in whatever order they stand */
+    const L=ruNow();if(L.length)ruEnds(L).m.forEach(g=>g.l.forEach(x=>{if(x.end<"0000-01-01"||x.end>today)return;byM[x.end.slice(0,7)]=(byM[x.end.slice(0,7)]||0)+1;byD[x.end]=(byD[x.end]||0)+1;}));return {byM,byD};});
   const best=(o,pre)=>{let v=0,at="";Object.keys(o).forEach(k=>{if(pre&&!k.startsWith(pre))return;if(o[k]>v||(o[k]===v&&k>at)){v=o[k];at=k;}});return {v,at};};
   const fill=(k,o,now)=>{const a=best(o),y=best(o,yr);R[k]={all:a.v,allAt:a.at,year:y.v,yearAt:y.at,now};};
   fill("month",byM,byM[today.slice(0,7)]||0);
@@ -118228,7 +118237,8 @@ function recCompute(kept){
     R.run={all:Math.max(+s.best||0,top),allAt:"",year:top,yearAt:at,now:live};}
   /* minutes, by week, from every sitting and ⏱ */
   {const byW={},wk=weekKeyOf(today);
-    books.forEach(b=>(b&&b.sessions||[]).forEach(x=>{const t=new Date(x&&x.at).getTime(),sc=+(x&&x.secs)||0;if(!t||!sc)return;const w=weekKeyOf(shelfDayOf(t));byW[w]=(byW[w]||0)+sc/60;}));
+    shelfWalk("sat:"+dayLineKey(),b=>{const l=b&&b.sessions;if(!l||!l.length)return NO_UNITS;const out=[];
+      l.forEach(x=>{const t=new Date(x&&x.at).getTime(),sc=+(x&&x.secs)||0;if(t&&sc)out.push([weekKeyOf(shelfDayOf(t)),sc/60]);});return out;}).forEach(([w,n])=>{byW[w]=(byW[w]||0)+n;});
     {const E=estAllDays();for(const d in E){const w=weekKeyOf(d);byW[w]=(byW[w]||0)+E[d];}}   /* see ⏱ PAGES READ ELSEWHERE, AS TIME */
     Object.keys(byW).forEach(w=>{byW[w]=Math.round(byW[w]);});
     fill("mins",byW,byW[wk]||0);}
@@ -132694,7 +132704,7 @@ const GAPS=[
      and the same row says how many stories inside are missing theirs: one
      collection row wearing the inner number, not forty story rows, by
      design. */
-  ["blurb","No blurb",()=>books.flatMap(b=>{
+  ["blurb","No blurb",()=>shelfWalk("noblurb",b=>{
     if(!isColl(b))return looksBlank(b.summary)?[b]:[];
     const miss=(b.entries||[]).filter(en=>looksBlank(en.summary)).length;
     const own=looksBlank(b.summary);
