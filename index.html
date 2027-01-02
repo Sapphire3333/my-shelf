@@ -3480,7 +3480,10 @@ try{var __th=localStorage.getItem("shelfTheme");if(__th)document.documentElement
   .vsheet .ratein [data-markset]{font-size:18px;padding:11px 22px}
   .vsheet .mkpad .finmk{padding:13px 0;font-size:20px}.vsheet .mkpad .fintn{padding:10px 0;font-size:14px}
   .rrask{text-align:center}.rrask .rrcov{position:relative;width:110px;aspect-ratio:2/3;margin:4px auto 12px;border-radius:8px;overflow:hidden;box-shadow:0 5px 18px #0004}.rrask .rrcov img{width:100%;height:100%;object-fit:cover;display:block}
-  .rrask .rrbig{font-size:19px;font-weight:700;line-height:1.25}
+  .rrask .rrbig{font-size:19px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+  .rrask .rrsay{margin:6px 0 14px;white-space:pre-line;overflow-wrap:anywhere}.rrask .rrbtns{justify-content:center;gap:10px;flex-wrap:wrap}
+  /* a list in the card: read from its left edge, and the two buttons stay in sight under it */
+  .rrask.rrlong .rrsay{text-align:left;max-height:calc(46vh/var(--uiz,1));overflow:auto;overscroll-behavior:contain}
   .pgn{min-width:40px;font-size:18px;font-weight:700;padding:5px 0;touch-action:manipulation;user-select:none;-webkit-user-select:none}
   .pgin{border:1px solid var(--line)!important;border-radius:8px;background:var(--bg)!important;padding:5px 2px!important}
   .pgin:focus-within{border-color:var(--teal)!important}
@@ -16104,27 +16107,61 @@ async function guessIsToday(rid){return redateReading(rid,todayStr());}
    │ its wiring). On a phone the stage and the mark open as sheets from the  │
    │ foot (vStageSheet, vRateSheet), on a computer as lists under the pill.   │
    │ A book read before is asked about in a card of the app's own             │
-   │ (stageAsk): it settles the question before markStatus runs, which then   │
-   │ does not ask. The page moves with − and ＋ (pgNudge, kept once the        │
+   │ (stageAsk) before markStatus runs, which itself asks nothing.            │
+   │ The page moves with − and ＋ (pgNudge, kept once the        │
    │ presses stop) or by dragging the ribbon, and a quarter, half and three   │
    │ quarters are cheered (pgSet, vCheer). The bar at a phone's foot shows    │
    │ the running clock, the page or the mark (barMidHtml).                    │
    └─────────────────────────────────────────────────────────────────────────┘ */
-let rereadOk="",vApartAt=0,vCheer=null;
+let vApartAt=0,vCheer=null;
 const rereadNeeds=(b,what)=>what==="reading"&&!b.dnf&&!collRow(b)&&statusOf(b)!=="reading"&&!openRead(b)&&readsOf(b).some(r=>!r.open);
 async function stageAsk(b,what){
   if(!b||!rereadNeeds(b,what))return true;
-  const ok=await rereadAsk(b);rereadOk=ok?b.id:"";return ok;
+  return rereadAsk(b);
 }
-/* one question in a card of the app's own: o = {b, big, say, yes, no, red} */
-function askCard(o){return new Promise(done=>{
-  let yes=false;const b=o.b||{title:""};
-  const w=document.createElement("div");w.id=o.id||"askCard";w.className="ratepanel rrask";w.setAttribute("role","dialog");w.setAttribute("aria-label",o.big);
+/* ---- A QUESTION NO BROWSER CAN SHUT ----
+   A browser offers to stop a page's own question boxes after a few, and from then on each answers No by itself: its
+   button does nothing and says nothing. Whatever still has to be asked is asked here, in a card the app draws:
+   askCard({b, big, say, yes, no, red, hold}) is a promise of true or false. big is the question, say what it means (a
+   new line is a new line), yes and no the words on its two buttons; red is for what can't be taken back, and starts on
+   No; hold keeps a press beside the card from answering. It stands over whatever is open (askZ), a full screen game and
+   the reader too, and has the keys to itself while it is up (ASKS). The page is not stopped while it waits, as it was by
+   the browser's box: what comes after looks its books up again. What ↶ can put back is not asked at all, see WHAT ↶ CAN
+   PUT BACK IS SAID, NOT ASKED. */
+const ASKS=[],ASK_CALM=300;
+function askZ(){
+  let z=470;const see=el=>{for(;el&&el.nodeType===1&&el!==document.documentElement;el=el.parentElement){const v=parseInt(getComputedStyle(el).zIndex);if(v>z)z=v;}};
+  [...document.body.children].forEach(el=>{if(!el.classList.contains("bannernote")&&el.getClientRects().length)see(el);});
+  document.elementsFromPoint(innerWidth/2,innerHeight/2).forEach(see);
+  return Math.min(z+1,2147483600);
+}
+window.addEventListener("keydown",e=>{
+  const a=ASKS[ASKS.length-1];if(!a||!a.w.isConnected)return;
+  e.stopImmediatePropagation();
+  if(e.key==="Escape"){e.preventDefault();a.close();return;}
+  const bs=qa("[data-rr]",a.w),i=bs.indexOf(document.activeElement);
+  if(e.key==="Tab"||e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();
+    const n=bs[(Math.max(0,i)+(e.key==="ArrowLeft"||e.shiftKey?bs.length-1:i<0?0:1))%bs.length];if(n)n.focus();}
+  /* a key still held down from the press that asked is no answer */
+  else if((e.key==="Enter"||e.key===" ")&&(i<0||e.repeat))e.preventDefault();
+},true);
+/* one question in a card of the app's own: o = {b, big, say, yes, no, red, hold} */
+function askCard(o){
+  if(ASKS.some(a=>a.w.isConnected&&a.big===o.big))return Promise.resolve(false);   /* it is being asked already */
+  return new Promise(done=>{
+  let yes=false;const b=o.b||{title:""},was=document.activeElement,t0=performance.now(),long=String(o.say||"").split("\n").length>3;
+  const w=document.createElement("div");w.id=o.id||"askCard";w.className="ratepanel rrask"+(long?" rrlong":"");w.setAttribute("role","dialog");w.setAttribute("aria-modal","true");w.setAttribute("aria-label",o.big);
   w.innerHTML=`${b.id?`<div class="rrcov" data-cover="${esc(b.id)}">${coverInner(b,false)}</div>`:""}<div class="rrbig">${esc(o.big)}</div>
-    <div class="hint" style="margin:6px 0 14px">${esc(o.say||"")}</div>
-    <div class="hrow2" style="justify-content:center;gap:10px"><button type="button" class="btn ${o.red?"rrred":"pri"}" data-rr="1">${esc(o.yes)}</button><button type="button" class="btn" data-rr="0">${esc(o.no||"Not now")}</button></div>`;
-  const close=dismissable(w,()=>done(yes),470);w.style.zIndex=471;document.body.appendChild(w);try{hydrateCovers(w);}catch(e){}
-  w.onclick=e=>{const t=e.target.closest("[data-rr]");if(!t)return;yes=t.dataset.rr==="1";close();};
+    <div class="hint rrsay">${esc(o.say||"")}</div>
+    <div class="hrow2 rrbtns"><button type="button" class="btn ${o.red?"rrred":"pri"}" data-rr="1">${esc(o.yes)}</button><button type="button" class="btn" data-rr="0">${esc(o.no||"Not now")}</button></div>`;
+  const z=askZ(),me={w,big:o.big};
+  const close=dismissable(w,()=>{const i=ASKS.indexOf(me);if(i>=0)ASKS.splice(i,1);
+    if(was&&was.isConnected&&was.tagName==="BUTTON")was.focus({preventScroll:true});done(yes);},z);
+  me.close=close;ASKS.push(me);w.style.zIndex=z+1;
+  if(o.hold){const bk=qa(".ratebackdrop").pop();if(bk)bk.onmousedown=null;}
+  document.body.appendChild(w);try{hydrateCovers(w);}catch(e){}
+  /* the second tap of a double one lands where the card has just come up: it is no answer */
+  w.onclick=e=>{e.stopPropagation();const t=e.target.closest("[data-rr]");if(!t||(e.isTrusted&&performance.now()-t0<ASK_CALM))return;yes=t.dataset.rr==="1";close();};
   const f=q(`[data-rr="${o.red?0:1}"]`,w);if(f)f.focus({preventScroll:true});});}
 const rereadAsk=b=>{const n=readsOf(b).filter(r=>!r.open).length+1;
   return askCard({id:"rereadCard",b,big:`Your ${ordW(n)} reading starts today`,say:n>2?`The ${n-1} before it stay as they are.`:"The one before it stays as it is.",yes:"📖 Start it"});};
@@ -16284,12 +16321,7 @@ function markStatus(b,what){
   let again=false;
   if(what==="reading"&&!b.dnf&&statusOf(b)!=="reading"&&!openRead(b)){
     const done=readsOf(b).filter(r=>!r.open).length;
-    if(done){
-      const nm=(b.title||"").trim()||"this";
-      if(rereadOk===b.id)rereadOk="";
-      else if(!confirm(`Start reading “${nm}” again?\n\nYou have finished it ${done} time${done===1?"":"s"} already. This begins a new reading dated today; the ones before it stay as they are.`))return false;
-      again=true;
-    }
+    if(done)again=true;   /* asked before this, where a person pressed: stageAsk */
   }
   if(what==="reading")readKeepOld(b,finWas);   /* see READ ONCE BEFORE, THE DAY NOT KNOWN */
   /* ⏱ running when the book leaves Reading now is stopped and its time filed:
@@ -23203,7 +23235,7 @@ async function checkAccount(user){
     const r=await dbGet("meta","lastUser");
     const last=r?r.v:null;
     if(last&&last!==user.id&&books.length){
-      if(!confirm(`This device holds ${books.length} book${books.length===1?"":"s"} that were synced to a different account.\n\nOK merges them into ${user.email||"this account"}'s cloud library.\nCancel signs out and leaves everything as it is.`)){
+      if(!(await askCard({big:"Put this device's books into this account?",say:`This device holds ${books.length} book${books.length===1?"":"s"} that were synced to a different account.\n\nMerge them puts them into ${user.email||"this account"}'s cloud library.\nSign out leaves everything as it is.`,yes:"Merge them",no:"Sign out",hold:true}))){
         await signOut();return false;
       }
     }
@@ -28518,6 +28550,7 @@ const GUIDE=[
     {id:"wrong",t:"🐞 When something goes wrong",sub:"tell Claude, and where the time goes",pics:["set-bugbtn","set-bug","set-bugscr","set-bugs","set-time","set-diary"],
      say:"What went wrong in your own words, with pictures and what you pointed at, and what Claude answered; and the card that says how long this device takes, so the numbers can say where the seconds go.",
      steps:[[null,"<b>⚙ Settings → If something is wrong</b> begins with three buttons: <b>Undo the last thing</b>, <b>Bring back yesterday</b> (your shelf as the last copy before today has it; it asks first) and <b>Tell Claude</b>."],
+       [null,"<b>What can't be taken back is asked first</b>, in a card of the app's own. Its two buttons say what each does; Esc, or a press beside the card, changes nothing."],
        ["bug","Press <b>🐞</b>, the round button at the top of the column in the bottom right corner, on every screen. On a phone it stands in the bottom corner your owl is not in. It moves up when a button lies under it. In the reader it is in the bar at the foot. <b>🐞 Tell Claude</b> is also in the ⚙ corner on a computer, or under the tabs at the left, and in <b>⋯ More</b> and the ⚙ sheet on a phone."],
        ["q","Write what happened and press <b>🐞 Send it</b>. <b>🔧 Broken</b>, <b>💡 Idea</b> and <b>❓ Question</b> say what kind it is, if you like. The app adds by itself which screen you were on, the build, the size of the window and the text, and the last few things you pressed. Closed by accident, your words are still there. <b>📎 Picture</b>, <b>✏ Circle it</b> and <b>🐞 Send it</b> are one row at the foot of the box, and on a phone they stay above the keyboard while you type."],
        ["pic","<b>📎 Picture</b>, up to four, or paste one. Press a picture to see it large; <b>✏ Draw</b> under it puts a red circle round the spot."],
@@ -29467,6 +29500,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2027-01-02.12",go:["guide:way:set:wrong"],guide:["set|wrong"],lines:["<b>❓ The app asks its own questions.</b> Before something that can't be taken back, or that costs something, the question comes in a card of the app's own, with what each button does written on it. They used to come in the browser's own box, and a browser that had been told to stop those boxes answered No to every one of them by itself: the button seemed dead."]},
   {v:"2027-01-02.11",go:["el:care:#impList"],guide:["add|list"],lines:["<b>📥 The import list says what your fics go in as.</b> Each fic waiting there now says <b>Read</b> or <b>Want to read</b>, and so does the <b>Add all</b> button. A fic you may have already, under another writer's name, says so with that name and its length, in place of “looks like part of” itself.","<b>▸ A fold in Shelf care opens again.</b> In 📥 Corrections from a file, the line “that only add: open to look” shut itself at every press in some browsers once it had been shut before.","<b>📥 No more questions before 👀 Look at it.</b> A browser that blocks such questions left the button dead. It does what you press now, and <b>↶ Back to it</b> stands there for the file it put away."]},
   {v:"2027-01-02.10",go:["lib:making"],guide:["book|allaudio"],lines:["<b>💻 What your PC is doing.</b> A card in 📚 Library → 🎧 Audiobooks → 💻 My computer, and in the 🎧 window's 📚 Other books, says whether your PC is reading, mending, waiting for your game or off, which chapter it is at and how long it still takes. When it's off you see where it stopped and how many chapters are new since you last listened. 🏠 Today has one line of it, on the phone too."]},
   {v:"2027-01-02.9",go:["lib:making","guide:map:book|listening"],guide:["book|listening","book|allaudio"],lines:["<b>👂 That sounded wrong.</b> Listening to an audiobook your computer made, press it in the 🎧 window or in the reader when a word comes out wrong. The sentence is marked and the sound goes on. Your computer says it again in the same voice, and you can press <b>▶ Hear it</b>. No more writing down minutes.","<b>🎧 Mended chapters arrive.</b> A chapter your computer had put right went on playing the old sound on a device that had kept it. The new one is fetched now."]},
@@ -33472,7 +33506,7 @@ async function drawPadPicker(box,pad,onChange){
   qa("[data-psx]",box).forEach(el=>el.onclick=async e=>{
     e.stopPropagation();
     const c=padList.find(x=>x.id===el.dataset.psx);
-    if(!confirm(`Delete the notepad “${(c&&c.name)||""}”? Notes using it go back to a yellow sticky.`))return;
+    if(!(await askCard({big:`Delete the notepad “${(c&&c.name)||""}”?`,say:"Notes using it go back to a yellow sticky. This can't be undone.",yes:"Delete it",no:"Keep it",red:true})))return;
     await deleteCustomPad(el.dataset.psx);
     if(pad.skin===el.dataset.psx){pad.skin="yellow";onChange();}
     redraw();
@@ -34247,7 +34281,7 @@ async function drawBgPicker(box,getBg,setBg,allowDefault,onDone){
   qa("[data-bgx]",box).forEach(el=>el.onclick=async e=>{
     e.stopPropagation();
     const c=bgList.find(x=>x.id===el.dataset.bgx);
-    if(!confirm(`Delete the background “${(c&&c.name)||""}”? Anything using it goes back to plain.`))return;
+    if(!(await askCard({big:`Delete the background “${(c&&c.name)||""}”?`,say:"Anything using it goes back to plain. This can't be undone.",yes:"Delete it",no:"Keep it",red:true})))return;
     const was=(getBg()||{}).id===el.dataset.bgx;
     await deleteCustomBg(el.dataset.bgx);
     if(was)setBg({id:allowDefault?"default":"none",opacity:(getBg()||{}).opacity??100});
@@ -39389,8 +39423,8 @@ function offerUpNext(finishedId){
   if(!h)return;
   /* on the finish's note, not a browser dialog in front of everything */
   if(finNote&&!finNote.shown){finNote.next=h;return;}
-  setTimeout(()=>{
-    if(confirm(`Start “${h.title||"Untitled"}” — next in your Up next queue?`))setStatus(h.id,"reading");
+  setTimeout(async()=>{
+    if(await askCard({b:h,big:`Start “${h.title||"Untitled"}” now?`,say:"It is the next one in your Up next.",yes:"📖 Start it"}))setStatus(h.id,"reading");
   },60);
 }
 const stPickHtml=b=>`<div class="stpick">
@@ -43073,8 +43107,8 @@ function bqMakeWire(d,paint){
   q("#bqKeep",d).onclick=()=>{const nm=D.name.trim().slice(0,40)||(D.id?"":"Bookcase "+(bcCases().length+1)),c=D.id&&bcCases().find(x=>x.id===D.id);
     if(c){if(nm)c.name=nm;c.shelves=D.shelves;c.wood=D.wood;c.at=Date.now();}else quests.cases=[...(quests.cases||[]),{id:uid(),name:nm,shelves:D.shelves,wood:D.wood,at:Date.now()}];
     bqDraft=null;questSave();paint();};
-  {const g=q("#bqGone",d);if(g)g.onclick=()=>{const c=bcCases().find(x=>x.id===D.id);if(!c)return;const n=books.filter(x=>{const p=shelfPlaceOf(x);return p&&p.c.id===c.id;}).length;
-    if(n&&!confirm(`Take “${c.name}” away? Its ${n} book${n===1?"":"s"} go back to the tray.`))return;c.gone=true;c.at=Date.now();bqDraft=null;questSave();paint();};}
+  {const g=q("#bqGone",d);if(g)g.onclick=async()=>{const c=bcCases().find(x=>x.id===D.id);if(!c)return;const n=books.filter(x=>{const p=shelfPlaceOf(x);return p&&p.c.id===c.id;}).length;
+    if(n&&!(await askCard({big:`Take “${c.name}” away?`,say:`Its ${n} book${n===1?" goes":"s go"} back to the tray.`,yes:"Take it away",no:"Keep it",red:true})))return;c.gone=true;c.at=Date.now();bqDraft=null;questSave();paint();};}
 }
 /* ---- the whole room ---- */
 const bqHour=h=>h<5||h>=21?"night":h<10?"morning":h<17?"day":"evening";
@@ -46132,12 +46166,12 @@ function renderLibraryNow(){
       async a=>{
         if(a==="focus")openGartFocus(key,libKind());
         else if(a==="pick")gartChoose(key,libKind(),{items:gartItems(key)||[]});
-        else if(a==="off"&&confirm("Remove this group's picture?")){await gartOff(key,libKind());renderLibrary();}
+        else if(a==="off"&&await askCard({big:"Remove this group's picture?",say:"It can't be brought back; you can give it another.",yes:"Remove it",no:"Keep it",red:true})){await gartOff(key,libKind());renderLibrary();}
       });
   });
   qa("[data-gartx]",m).forEach(b=>b.onclick=async e=>{
     e.stopPropagation();
-    if(!confirm("Remove this group's picture?"))return;
+    if(!(await askCard({big:"Remove this group's picture?",say:"It can't be brought back; you can give it another.",yes:"Remove it",no:"Keep it",red:true})))return;
     await gartOff(b.dataset.gartx,libKind());renderLibrary();
   });
   /* drag the corner: the picture keeps its shape, only its size changes */
@@ -46937,7 +46971,7 @@ async function peSave(btn){
   }catch(er){alert("That picture couldn't be saved — storage may be full.");if(btn)btn.disabled=false;return;}
   peClose(true);
 }
-function peAsk(){if(!PE)return;if(PE.dirty&&!confirm("Leave without saving? The changes made here go."))return;peClose(true);}
+async function peAsk(){const E=PE;if(!E)return;if(E.dirty&&!(await askCard({big:"Leave without saving?",say:"The changes made to the picture here go.",yes:"Leave",no:"Stay here",red:true})))return;if(PE===E)peClose(true);}
 function peClose(){
   const E=PE;if(!E)return;PE=null;
   document.removeEventListener("keydown",E.onKey);window.removeEventListener("resize",E.onRes);
@@ -47484,7 +47518,7 @@ function renderLibArt(m){
   const find=id=>libArt.find(a=>a.id===id);
   qa("[data-lpx]",layer).forEach(b=>b.onclick=async e=>{
     e.stopPropagation();
-    if(!confirm("Remove this picture from the library page?"))return;
+    if(!(await askCard({big:"Remove this picture from the library page?",say:"It can't be brought back; you can add it again from its file.",yes:"Remove it",no:"Keep it",red:true})))return;
     await removeLibArt(b.dataset.lpx);renderLibrary();
   });
   qa("[data-lpc]",layer).forEach(b=>b.onclick=e=>{e.stopPropagation();const a=find(b.dataset.lpc);if(a)cropLibArt(a);});
@@ -47696,7 +47730,7 @@ async function putOrRestore(b,before){
   catch(e){for(const k of Object.keys(b))delete b[k];Object.assign(b,JSON.parse(JSON.stringify(before)));return false;}
 }
 const STORE_FULL_STOP="It stopped there: this device's storage is full. The rest were left as they were — free some room (⚙ Settings → Backups and room → Storage shows what is using it) and run it again.";
-async function restoreTrash(tid){
+async function restoreTrash(tid,sure){
   /* the copy kept here if this is the device that deleted it, otherwise the one
      the cloud carries — with its pictures fetched back down */
   let t=await dbGet("trash",tid);
@@ -47712,8 +47746,9 @@ async function restoreTrash(tid){
   const fi=t.foldedInto||((trashCloud[tid]||{}).foldedInto)||null;
   const fColl=fi?books.find(x=>x.id===fi.coll)||null:null;
   const fEn=fColl?((fColl.entries||[]).find(e=>fi.en&&e.id===fi.en.id)||null):null;
-  if(fEn&&JSON.stringify(fEn)!==JSON.stringify(fi.en)
-    &&!confirm(`“${b.title||"Untitled"}” was folded into “${fColl.title||"a collection"}”, and its story there has changed since.\n\nPutting the book back takes that story out of “${fColl.title||"the collection"}” again, so the changes made to the story go with it. Put it back anyway?`))return;
+  if(!sure&&fEn&&JSON.stringify(fEn)!==JSON.stringify(fi.en)){
+    if(!(await askCard({big:`Put “${b.title||"Untitled"}” back anyway?`,say:`It was folded into “${fColl.title||"a collection"}”, and its story there has changed since.\n\nPutting the book back takes that story out of “${fColl.title||"the collection"}” again, so the changes made to the story go with it.`,yes:"Put it back",no:"Leave it",red:true})))return;
+    return restoreTrash(tid,true);}   /* read anew: a round of syncing may have passed while it was asked */
   /* putting back a version that lost a sync race: the copy it beats out is binned
      in its turn, so the two can be swapped freely until one is truly chosen */
   const live=books.find(x=>x.id===b.id);
@@ -47807,10 +47842,11 @@ async function deleteBookById(id){
    lot back rather than one book at a time. Stories inside a collection are not
    ticked in the first place, so nothing here can delete half a collection. */
 async function deleteTicked(){
-  const list=[...libSel].map(id=>books.find(x=>x.id===id)).filter(Boolean);
+  let list=[...libSel].map(id=>books.find(x=>x.id===id)).filter(Boolean);
   if(!list.length)return;
   const names=list.slice(0,6).map(b=>"• "+((b.title||"Untitled"))).join("\n");
-  if(!confirm(`Delete ${list.length} book${list.length===1?"":"s"} and all their pictures?\n\n${names}${list.length>6?`\n…and ${list.length-6} more`:""}\n\nThey wait in Recently deleted (on the History tab) for ${TRASH_DAYS} days, so you can get them back.`))return;
+  if(!(await askCard({big:`Delete ${list.length===1?"this book and its":`these ${list.length.toLocaleString()} books and all their`} pictures?`,say:`${names}${list.length>6?`\n…and ${(list.length-6).toLocaleString()} more`:""}\n\nThey wait ${TRASH_DAYS} days in Recently deleted, on 🕘 History, in case you want them back.`,yes:`🗑 Delete ${list.length===1?"it":"them"}`,no:`Keep ${list.length===1?"it":"them"}`,red:true})))return;
+  {const ids=list.map(b=>b.id);list=ids.map(id=>books.find(x=>x.id===id)).filter(Boolean);}
   const bodies=[];
   for(const b of list){const body=JSON.parse(JSON.stringify(b));if(await removeBook(b))bodies.push(body);}
   if(bodies.length)pushOp({t:"dels",bodies});
@@ -50794,7 +50830,7 @@ function bigHideDrop(){
     bt.remove();};
   card.appendChild(bt);
 }
-document.addEventListener("click",e=>{const t=e.target.closest&&e.target.closest("[data-bigopen],[data-bigpic],[data-roomshow],[data-bigway],[data-diadrill]");if(!t)return;
+document.addEventListener("click",async e=>{const t=e.target.closest&&e.target.closest("[data-bigopen],[data-bigpic],[data-roomshow],[data-bigway],[data-diadrill]");if(!t)return;
   /* ● Round or ■ Square: every board drawn as diamonds is drawn again */
   if(t.matches("[data-diadrill]")){const d=t.dataset.diadrill==="sq"?"sq":"round";
     if(d!==diaDrill()){settings.diaDrill=d;saveSettings();}
@@ -50808,7 +50844,7 @@ document.addEventListener("click",e=>{const t=e.target.closest&&e.target.closest
   if(t.matches("[data-bigopen]")){bigOpen();return;}
   if(t.matches("[data-roomshow]")){settings.roomShown=t.dataset.roomshow==="1";saveSettings();render();return;}
   if(t.matches("[data-bigpic]")){const bb=bigBoard();
-    if(bb&&(bb.placed||[]).length&&(bb.placed||[]).length<bb.cols*bb.rows&&!confirm("Start again with another picture? The pieces placed on this one go back in the box."))return;
+    if(bb&&(bb.placed||[]).length&&(bb.placed||[]).length<bb.cols*bb.rows&&!(await askCard({big:"Start again with another picture?",say:"The pieces placed on this one go back in the box.",yes:"Another picture",no:"Keep this one",red:true})))return;
     const sel=q("#bigN");if(sel){settings.bigN=+sel.value;saveSettings();}
     picFor="big";q("#picFile").click();}});
 document.addEventListener("change",e=>{if(e.target&&e.target.id==="bigN"){settings.bigN=+e.target.value;saveSettings();}});
@@ -56895,7 +56931,7 @@ document.addEventListener("click",async e=>{
   const d=t.dataset;
   if(d.castgo==="ai"){castRun("ai");return;}
   if(d.castgo!==undefined){const n=castUnits().filter(u=>!u.x.castAt).length;
-    if(!confirm(`Ask Claude who's in ${n.toLocaleString()} finished ${n===1?"book":"books"}? By the app's prices that's ${castPriceSay(n)}. You can stop whenever you like, and what has come back is kept.`))return;
+    if(!(await askCard({big:`Ask Claude who's in ${n.toLocaleString()} finished ${n===1?"book":"books"}?`,say:`By the app's prices that's ${castPriceSay(n)}. You can stop whenever you like, and what has come back is kept.`,yes:"✨ Ask",no:"Not now"})))return;
     castRun();return;}
   if(d.caststop!==undefined){castStop=true;t.disabled=true;t.textContent="Stopping…";return;}
   if(d.casttab!==undefined){castTab=d.casttab;castShown=CAST_FIRST;castOpenKey="";castRefresh();return;}
@@ -57746,10 +57782,10 @@ document.addEventListener("click",async e=>{
     readWebBusy="";readRedraw();return;}
   /* see READ ONCE, THEN ONLY WHAT IS NEW OR CHANGED */
   if(t.id==="crAllRead"){const all=crUnits();
-    if(!confirm(`Count all ${all.length.toLocaleString()} as read, as they stand now? From then on only new ones, or ones whose blurb or notes change, are read.`))return;
+    if(!(await askCard({big:`Count all ${all.length.toLocaleString()} as read?`,say:"As they stand now. From then on Claude reads only new ones, or ones whose blurb or notes change.",yes:"Count them as read",no:"Not now"})))return;
     const seen=readSeen();all.forEach(u=>seen.set(readKey(u),readSig(u)));readSeenSave(seen,all);saveSettings();readRedraw();return;}
   if(t.id==="crAgain"){const all=crUnits();
-    if(!confirm(`Read all ${all.length.toLocaleString()} again, ${READ_N} at a time? It starts with the next press and costs about what it says on the button, spread over ${Math.ceil(all.length/READ_N)} presses.`))return;
+    if(!(await askCard({big:`Read all ${all.length.toLocaleString()} again?`,say:`${READ_N} at a time. It starts with the next press and costs about what it says on the button, spread over ${Math.ceil(all.length/READ_N)} presses.`,yes:"Read them again",no:"Not now"})))return;
     settings.claudeReadSeen=[];saveSettings();readRedraw();return;}
   if(t.id==="crGo"){t.disabled=true;t.textContent="✨ Claude is reading…";
     try{await readAsk();readRedraw();}
@@ -61195,7 +61231,7 @@ function shareOpen(){
       draw();return;}
     if(a.shsee!==undefined){busy=true;draw();try{preview=await shareSnapshot(pick,ficIn,prog);said="";}catch(x){said="That couldn't be made: "+esc((x&&x.message)||"")+".";}busy=false;draw();return;}
     if(a.shgo!==undefined){const n=sharePicked(pick,ficIn).length;
-      if(!confirm(`Put ${n.toLocaleString()} ${n===1?"book":"books"} on a page anyone with the link can see? Only covers, titles, authors and your marks go.`))return;
+      if(!(await askCard({big:`Put ${n.toLocaleString()} ${n===1?"book":"books"} on a page anyone with the link can see?`,say:"Only covers, titles, authors and your marks go.",yes:"Share it",no:"Not now"})))return;
       busy=true;draw();
       try{const snap=await shareSnapshot(pick,ficIn,prog),key=shareKey();await up(key,snap,true);
         settings.shares=[{key,title:snap.title,at:snap.at,n:snap.books.length,pick,ficIn},...(settings.shares||[])];saveSettings();
@@ -61208,7 +61244,7 @@ function shareOpen(){
       try{const snap=await shareSnapshot(x.pick,!!x.ficIn,prog);await up(x.key,snap,false);x.at=snap.at;x.n=snap.books.length;saveSettings();said=`Updated. The same link now shows ${x.n.toLocaleString()} ${x.n===1?"book":"books"}, within a minute or so.`;}
       catch(y){said="That didn't go up: "+esc((y&&y.message)||"no answer")+". The old page stays.";}
       busy=false;draw();return;}
-    if(a.shdown!==undefined){const x=(settings.shares||[]).find(z=>z.key===a.shdown);if(!x||!confirm(`Take down “${x.title}”? The link stops working, within a minute or so.`))return;busy=true;draw();
+    if(a.shdown!==undefined){const x=(settings.shares||[]).find(z=>z.key===a.shdown);if(!x||!(await askCard({big:`Take down “${x.title}”?`,say:"The link stops working, within a minute or so.",yes:"Take it down",no:"Leave it up",red:true})))return;busy=true;draw();
       try{const r=await SYNC.supa.storage.from("shares").remove([x.key+".json"]);if(r.error)throw r.error;
         settings.shares=(settings.shares||[]).filter(z=>z.key!==x.key);saveSettings();said="Taken down.";}
       catch(y){said="It's still up: "+esc((y&&y.message)||"no answer")+". Try again.";}
@@ -61721,21 +61757,22 @@ document.addEventListener("click",async e=>{
   const d=t.dataset,dr=settings.chapterDraft;
   if(d.chask!==undefined){
     if(chBusyAt)return;
-    if(d.chask==="all"&&!confirm("Write every chapter again? The ones you have stay until you keep the first new one."))return;
+    if(d.chask==="all"&&!(await askCard({big:"Write every chapter again?",say:"The ones you have stay until you keep the first new one.",yes:"✨ Write them",no:"Not now"})))return;
+    if(chBusyAt)return;
     chBusyAt=Date.now();chErr="";chRefresh();clearInterval(chTick);chTick=setInterval(chSayNow,1000);
     try{await chaptersAsk(d.chask==="all");}catch(x){chErr=(x&&x.message)||"no answer";}
     chBusyAt=0;clearInterval(chTick);chRefresh();return;}
   if(d.chkeepall!==undefined){if(!dr)return;const c=dr.items.slice().map(x=>({...x,name:x.name.trim()})).filter(x=>x.name);c.forEach(x=>chKeep(x,dr));dr.items=[];questSave();chDraftDone();chRefresh();return;}
   if(d.chkeep!==undefined){if(!dr)return;const c=dr.items[+d.chkeep];if(!c||!c.name.trim())return;chKeep({...c,name:c.name.trim()},dr);dr.items.splice(+d.chkeep,1);questSave();chDraftDone();chRefresh();return;}
   if(d.chdrop!==undefined){if(!dr)return;dr.items.splice(+d.chdrop,1);chDraftDone();chRefresh();return;}
-  if(d.chdropall!==undefined){if(!confirm("Throw away what Claude suggested? Asking again costs again."))return;delete settings.chapterDraft;saveSettings();chRefresh();return;}
+  if(d.chdropall!==undefined){if(!(await askCard({big:"Throw away what Claude suggested?",say:"Asking again costs again.",yes:"Throw it away",no:"Keep it",red:true})))return;delete settings.chapterDraft;saveSettings();chRefresh();return;}
   if(d.chrename!==undefined){if(!dr)return;const [i,yes]=d.chrename.split("|"),r=dr.renames[+i];if(!r)return;
     if(yes==="1"){const er=eraList().find(x=>x.id===r.id);if(er){er.name=r.name;er.at=Date.now();questSave();}}
     dr.renames.splice(+i,1);chDraftDone();chRefresh();return;}
   if(d.chedit!==undefined){e.stopPropagation();const er=chDone().find(x=>x.id===d.chedit);if(!er)return;
     const nm=prompt("A name for this chapter",er.name||"");if(nm===null||!nm.trim())return;
     er.name=nm.trim().slice(0,60);er.at=Date.now();questSave();chRefresh();return;}
-  if(d.chx!==undefined){e.stopPropagation();const er=chDone().find(x=>x.id===d.chx);if(!er||!confirm(`Take “${er.name}” off?`))return;
+  if(d.chx!==undefined){e.stopPropagation();const er=chDone().find(x=>x.id===d.chx);if(!er||!(await askCard({big:`Take “${er.name}” off?`,say:"Its name and its dates go. Nothing happens to the books.",yes:"Take it off",no:"Keep it",red:true})))return;
     er.gone=true;er.at=Date.now();questSave();chRefresh();return;}
   if(d.chptgo!==undefined){const c=chDone().find(x=>x.id===d.chptgo);if(!c)return;
     const span=Math.ceil(daysApart(c.from,c.to)/30)+1,end=dayBack(c.to,-14);
@@ -62462,7 +62499,7 @@ async function refreshBookFiles(again){
   qa("[data-bfdx]",box).forEach(b=>b.onclick=async()=>{const r=kept.find(x=>x.key===b.dataset.bfdx);if(!r)return;b.disabled=true;
     try{await dbDel("images",r.key);}catch(e){}
     if(r.df)drvKeptIds.delete(r.df.id);sizeReport=null;refreshBookFiles();});
-  qa("[data-bfcx]",box).forEach(b=>b.onclick=()=>{if(!confirm("Take this file out of the cloud? No book on your shelf or in Recently deleted uses it."))return;
+  qa("[data-bfcx]",box).forEach(b=>b.onclick=async()=>{if(!(await askCard({big:"Take this file out of the cloud?",say:"No book on your shelf or in Recently deleted uses it. This can't be undone.",yes:"Take it out",no:"Leave it",red:true})))return;
     enqueue({kind:"imgDel",key:rdKey(b.dataset.bfcx)});flushQueue();if(bfCloud&&bfCloud.files)bfCloud.files.delete(b.dataset.bfcx);refreshBookFiles();});
   {const a=q("#bfAgain",box);if(a)a.onclick=()=>{a.disabled=true;a.textContent="Counting…";refreshBookFiles(true);};}
 }
@@ -66371,7 +66408,7 @@ document.addEventListener("click",e=>{
   if(d.music==="renoff"){songRen=null;musicRefresh();mpPaint();return;}
   if(d.music==="renundo"){songRenUndo();return;}
   if(d.music==="dupopen"){songDupOpen=!songDupOpen;if(!songDupOpen&&songBinSaid&&!songBinSaid.err)songBinSaid=null;musicDraw();return;}
-  if(d.music==="dropall"){const n=Object.keys(musicKept()).length;if(n&&confirm(`Take ${n.toLocaleString()} kept song${n===1?"":"s"} off this device? They stay in your Drive and are fetched again when played.`))musicDrop();return;}
+  if(d.music==="dropall"){const n=Object.keys(musicKept()).length;if(n)askCard({big:`Take ${n.toLocaleString()} kept song${n===1?"":"s"} off this device?`,say:`${n===1?"It stays in your Drive and is":"They stay in your Drive and are"} fetched again when played.`,yes:`Take ${n===1?"it":"them"} off`,no:`Keep ${n===1?"it":"them"}`}).then(ok=>{if(ok)musicDrop();});return;}
   if(d.music==="rest"){musicShown+=MUSIC_PAGE;musicListsDraw();return;}   /* not "more": that is the phone's ⋯, and it was answered first */
   if(d.music==="shuffle"||d.mp==="shuffle"){mpPlay(musicShuffled(),0,"all");return;}
   if(d.music==="play"){
@@ -66540,7 +66577,7 @@ async function musicRenRun(){
     catch(e){R.say=`Google didn't sign in: ${e.message}.`;}
     musicRenDraw();return;}
   try{await drvEditToken();}catch(e){R.say=`Google didn't give the permission: ${e.message}.`;musicRenDraw();return;}
-  if(!confirm(`Rename ${list.length.toLocaleString()} file${list.length===1?"":"s"} in your Drive?\n\nEach keeps its old name in a hidden note on the file, so a folder on your phone still matches, and ↶ on this tab puts every name back.`))return;
+  if(!(await askCard({big:`Rename ${list.length.toLocaleString()} file${list.length===1?"":"s"} in your Drive?`,say:"Each keeps its old name in a hidden note on the file, so a folder on your phone still matches, and ↶ on this tab puts every name back.",yes:"🏷 Rename",no:"Not now"})))return;
   Object.assign(R,{busy:true,stop:false,pct:0,say:"Renaming the first one and reading it back…"});musicRenDraw();
   const ch=new Map(),t0=Date.now();let i=0,done=0,gone=0,err="",bad=0,badRow=0,badWhy="",kept=0;
   const flush=()=>{if(ch.size>kept){kept=ch.size;musicNamesSet(ch);}};
@@ -67444,7 +67481,7 @@ function refreshDrvTidy(){
   const go=q("#dtGo",box);if(go)go.onclick=async()=>{
     const ids=(T.groups||[]).flatMap(x=>x.extra.map(f=>f.id));
     try{await drvEditToken();}catch(e){DRV_TIDY=Object.assign({},T,{say:`Google didn't give the permission: ${e.message}.`});paint();return;}
-    if(!confirm(`Move ${ids.length.toLocaleString()} extra copies to Drive's bin?\n\nThe copy each book is linked to stays. Drive keeps its bin for 30 days, and ↶ Put them back here takes them out again.`))return;
+    if(!(await askCard({big:`Move ${ids.length.toLocaleString()} extra cop${ids.length===1?"y":"ies"} to Drive's bin?`,say:"The copy each book is linked to stays. Drive keeps its bin for 30 days, and ↶ Put them back here takes them out again.",yes:"Move to the bin",no:"Leave them",red:true})))return;
     const {done,err}=await run(ids,true,"Moving to Drive's bin:");
     const gone=new Set(done);
     settings.drvTidyLast={at:Date.now(),ids:done};saveSettings();
@@ -67799,7 +67836,7 @@ function refreshDrvSort(){
   qa("[data-dsapp]",box).forEach(c=>c.onchange=()=>{const s=new Set(settings.drvSortMove||[]);c.checked?s.add(c.dataset.dsapp):s.delete(c.dataset.dsapp);settings.drvSortMove=[...s];saveSettings();paint();});
   const go=q("#dsGo",box);if(go)go.onclick=async()=>{
     try{await drvEditToken();}catch(e){DRV_SORT={say:`Google didn't give the permission: ${e.message}.`};paint();return;}
-    if(!confirm(`Move and rename ${P.moves.length.toLocaleString()} files on your Drive, into ${P.folders.toLocaleString()} folders inside ${fo.name}?\n\nOther files stay where they are, and ↶ Put them back here moves them back.`))return;
+    if(!(await askCard({big:`Move and rename ${P.moves.length.toLocaleString()} file${P.moves.length===1?"":"s"} on your Drive?`,say:`They go into ${P.folders.toLocaleString()} folder${P.folders===1?"":"s"} inside ${fo.name}. Other files stay where they are, and ↶ Put them back here moves them back.`,yes:"Move them",no:"Not now"})))return;
     drvSortRun(P);};
   dbGet("meta","drvsort:last").then(r=>{const L=r&&r.v,row=q("#dsBackRow",box);if(!row||!L||!(L.moved||[]).length)return;
     row.innerHTML=`<span class="hint" style="margin:0">Last time ${L.moved.length.toLocaleString()} were moved, ${esc(drvAgo(L.at))}.</span><button class="btn smallbtn" id="dsBack">↶ Put them back</button>`;
@@ -70960,7 +70997,7 @@ function nbWire(s,box,goFrom){
     if(a==="on"||a==="fresh"){if(a==="fresh")s.nbAdd={};   /* before the save, not after: a part read while it was being written was thrown away */
       await nbSet(s,x=>{x.nb=Object.assign({v:1,ch:[]},a==="fresh"?null:x.nb,{on:true,src:nbSrc(s),ahead:a==="fresh"?!!settings.nbAhead:(x.nb&&x.nb.ahead!=null?!!x.nb.ahead:!!settings.nbAhead)});});again();}
     else if(a==="off"){await nbSet(s,x=>{if(x.nb)x.nb.on=false;});s.nbCmp=null;s.nbPause=false;nbPaint(s);}
-    else if(a==="del"){if(!confirm("Delete this book's notes? Reading them again costs the same as the first time."))return;s.nbAdd={};s.nbCmp=null;s.nbPause=false;await nbSet(s,x=>{delete x.nb;});nbPaint(s);}
+    else if(a==="del"){if(!(await askCard({big:"Delete this book's notes?",say:"Reading them again costs the same as the first time.",yes:"Delete them",no:"Keep them",red:true})))return;s.nbAdd={};s.nbCmp=null;s.nbPause=false;await nbSet(s,x=>{delete x.nb;});nbPaint(s);}
     else if(a==="retry"||a==="go")again();
     else if(a==="recut"){await nbSet(s,x=>{if(x.nb)x.nb.recut=true;});again();}
     else if(a==="cmp-sonnet"||a==="cmp-opus")nbCompare(s,a.slice(4));
@@ -75870,7 +75907,7 @@ async function openReader(id,enId,loose,goMark,look){
     q("#rdMode",el).textContent=s.mode==="pages"?"⇅ Scroll":"⇆ Pages";rdLayout();};
   {const t=q("#rdTwo",el);if(t)t.onclick=e=>{e.stopPropagation();s.f=rdPosNow();const at=s.page;settings.rdTwo=settings.rdTwo===false;saveSettings();rdLayout();if(s.page!==pdfLeft(s,at))rdGo(at);};rdRoomPaint(s);}
   /* 📖 Start it starts the tale you opened, not whichever one holds the file */
-  {const st=q("#rdStart",el);if(st)st.onclick=async()=>{const fn=bk=>{if(!hold)return markStatus(bk,"reading");const e=(bk.entries||[]).find(y=>y.id===asked.id);if(!e)return false;markEntStatus(bk,e,"reading");};
+  {const st=q("#rdStart",el);if(st)st.onclick=async()=>{if(!hold&&!(await stageAsk(books.find(y=>y.id===id),"reading")))return;const fn=bk=>{if(!hold)return markStatus(bk,"reading");const e=(bk.entries||[]).find(y=>y.id===asked.id);if(!e)return false;markEntStatus(bk,e,"reading");};
     if(view==="book"&&cur&&cur.id===id)await quickEdit(fn);else await shelfMut(id,fn);
     const bb=books.find(y=>y.id===id),be=bb&&hold?(bb.entries||[]).find(y=>y.id===hold.id):null;
     if(bb&&(hold?(be&&entFileReading(bb,be)):statusOf(bb)==="reading")){st.remove();s.noFollow=false;const n=q("#rdFollow",el);if(n){n.classList.add("on");n.setAttribute("aria-pressed","true");}rdSave(true);}};}
@@ -76528,11 +76565,11 @@ function packBuy(){
   if(!questBuy("pack",PACK_XP,{},true))return false;
   return packGrant("buy:"+uid(),"shop","Bought in the shop");
 }
-function packTrade(){
-  const s=cardSpare(),used=spareTake(PACK_TRADE);
+async function packTrade(){
+  const s=cardSpare();let used=spareTake(PACK_TRADE);
   if(s<PACK_TRADE||!used){alert(`${PACK_TRADE} spare cards trade for a pack, and you have ${s}.`);return false;}
-  if(!confirm(`Trade ${PACK_TRADE} of your ${s} spare cards for a fresh pack?\n\nThe counts on the cards stay as they are.`))return false;
-  if(!quests)return false;
+  if(!(await askCard({big:`Trade ${PACK_TRADE} of your ${s} spare cards for a fresh pack?`,say:"The counts on the cards stay as they are.",yes:"Trade them",no:"Not now"})))return false;
+  if(!quests||!(used=spareTake(PACK_TRADE)))return false;
   quests.packs=quests.packs||[];
   const id="tr:"+uid();
   quests.packs.push({id,at:Date.now(),why:"trade",label:`${PACK_TRADE} spare cards traded`,used});
@@ -76541,13 +76578,14 @@ function packTrade(){
   return true;
 }
 /* the post: a missing card of a tier for PACK_TRADE spares of that tier */
-function postTrade(key){
+async function postTrade(key){
   const c=cardPool().find(x=>x.key===key);if(!c||!quests)return false;
   if(cardCounts()[key]){alert("That card is already in the album.");return false;}
   const t=CARD_TIERS[c.tier],have=spareOfTier(c.tier);
-  const used=have>=PACK_TRADE?spareTake(PACK_TRADE,c.tier):null;
+  let used=have>=PACK_TRADE?spareTake(PACK_TRADE,c.tier):null;
   if(!used){alert(`A ${t.name.toLowerCase()} card costs ${PACK_TRADE} spare ${t.name.toLowerCase()} cards, and you have ${have}.`);return false;}
-  if(!confirm(`Trade ${PACK_TRADE} spare ${t.name.toLowerCase()} cards for “${c.title}”?`))return false;
+  if(!(await askCard({big:`Trade ${PACK_TRADE} spare ${t.name.toLowerCase()} cards for “${c.title}”?`,say:"It goes into the album, and the spares are spent.",yes:"Trade them",no:"Not now"})))return false;
+  if(!quests||cardCounts()[key]||!(used=spareTake(PACK_TRADE,c.tier)))return false;
   quests.trades=quests.trades||[];
   quests.trades.push({id:"post:"+uid(),at:Date.now(),used,card:key});
   questSave();questDirty=true;
@@ -76634,9 +76672,9 @@ function postShow(){
     q("#postX",d).onclick=()=>close();
     if(tops){d.scrollTop=tops[0];const y=q(".postbody",d);if(y)y.scrollTop=tops[1];}
   };
-  d.addEventListener("click",e=>{
+  d.addEventListener("click",async e=>{
     const buy=e.target.closest("[data-postbuy]"),more=e.target.closest("[data-postmore]");
-    if(buy){if(!buy.disabled&&postTrade(buy.dataset.postbuy)){paint(true);if(achShowing())renderAch();}return;}
+    if(buy){if(!buy.disabled&&await postTrade(buy.dataset.postbuy)){paint(true);if(achShowing())renderAch();}return;}
     if(!more)return;
     const from=postShown,box=document.createElement("div");postShown+=POST_CAP;
     box.innerHTML=postRows(parts,cur,from,postShown)+postMoreHtml(cur.missing.length);
@@ -77019,7 +77057,7 @@ function wireCards(m){
     picFor="album";q("#picFile").click();});
   try{roomHydrate(m);}catch(e){}
   qa("[data-packbuy]",m).forEach(b=>b.onclick=()=>{if(packBuy())cardsRedraw();});
-  qa("[data-packtrade]",m).forEach(b=>b.onclick=()=>{if(packTrade())cardsRedraw();});
+  qa("[data-packtrade]",m).forEach(b=>b.onclick=async()=>{if(await packTrade())cardsRedraw();});
   qa("[data-post]",m).forEach(b=>b.onclick=()=>postShow());
   /* a set opened to its cards — see A SET, OPENED; "" is every set */
   qa(".cardsroom [data-setopen]",m).forEach(b=>b.onclick=()=>setPanel(b.dataset.setopen||null));
@@ -77498,11 +77536,11 @@ function wireTwelve(m){
       else window.scrollTo(0,0);
     },60);
   };
-  qa("[data-q12no]",m).forEach(b=>b.onclick=e=>{
+  qa("[data-q12no]",m).forEach(b=>b.onclick=async e=>{
     e.stopPropagation();
     const g=quests.genres[+b.dataset.q12no];
     if(!g||!g.by)return;
-    if(!confirm(`Put ${g.g} back?\n\n“${g.by.title}” stops counting for it. Nothing happens to the book, its dates or its readings, and the 50 XP stays — another book wearing ${g.g} can still tick it this year.`))return;
+    if(!(await askCard({big:`Put ${g.g} back?`,say:`“${g.by.title}” stops counting for it. Nothing happens to the book, its dates or its readings, and the 50 XP stays: another book wearing ${g.g} can still tick it this year.`,yes:"Put it back",no:"Leave it"}))||!g.by)return;
     g.no=[...new Set([...(g.no||[]),g.by.id+"|"+(g.by.enId||"")])];
     g.got=false;delete g.by;
     questSave();questCheck();renderChallenges();
@@ -77687,12 +77725,12 @@ function wireQuestCards(m){
    const ea=q("#qeAgain",m);if(ea)ea.onclick=()=>{
      errandDraw(quests.errand&&quests.errand.k);renderChallenges();};
    const ew=q("#qeAway",m);if(ew)ew.onclick=()=>{closeSlot("errand");questSave();renderChallenges();};
-   const g2=q("#qGen",m);if(g2)g2.onclick=()=>{if(!promptLetGo())return;questNewPrompt();renderChallenges();};
-   const sq=q("#qSeq",m);if(sq)sq.onclick=()=>{if(!promptLetGo())return;questNewPrompt(true);renderChallenges();};
+   const g2=q("#qGen",m);if(g2)g2.onclick=async()=>{if(!(await promptLetGo()))return;questNewPrompt();renderChallenges();};
+   const sq=q("#qSeq",m);if(sq)sq.onclick=async()=>{if(!(await promptLetGo()))return;questNewPrompt(true);renderChallenges();};
    /* the Who line, the slider and the finish — see 🪄 WHO IS IN IT */
    promptWire(m);
    const qc=q("#qClaude",m);if(qc)qc.onclick=async()=>{
-     if(!promptLetGo())return;
+     if(!(await promptLetGo()))return;
      qc.disabled=true;qc.textContent="✨ Claude is writing…";
      try{await claudePrompt();renderChallenges();}
      catch(e){qc.disabled=false;qc.textContent="✨ Couldn't — "+String((e&&e.message)||"no answer").slice(0,60);}};
@@ -80793,9 +80831,9 @@ function promptWire(m){
     again();};
 }
 /* drawing another lets go of words already written about this one: asked first */
-function promptLetGo(){
+async function promptLetGo(){
   const p=quests&&quests.aiPrompt;
-  if(p&&String(p.say||"").trim()&&!confirm("You have started writing how this prompt turned out. Draw another and let that go?"))return false;
+  if(p&&String(p.say||"").trim()&&!(await askCard({big:"Draw another prompt?",say:"You have started writing how this one turned out, and that goes with it.",yes:"Draw another",no:"Keep this one",red:true})))return false;
   promptDoneOpen=false;promptKept=null;return true;
 }
 /* ---- on the story's page: what it grew from, and how it turned out ----
@@ -82465,7 +82503,7 @@ function gdayState(k){
   if(s&&s.day===questToday()&&!gdayFin(s))return "play";
   return gdayCan(k)?"todo":"need";
 }
-function gdayOpen(k){
+async function gdayOpen(k){
   const t=chTiles().find(x=>x.k===k);if(!t||!GDAY_DEAL[k])return;
   const st=gdayState(k);
   if(st==="lost"){bannerNote("📅 Today's floor had its one try. There is a new one tomorrow.",5000);chGameOpen(k);return;}
@@ -82473,7 +82511,7 @@ function gdayOpen(k){
   if(st==="todo"){
     if(k==="dul")dulPark();   /* a long night waits beside it */
     const had=arcSlot(k);
-    if(had&&!gdayFin(had)&&gdayTouched(had)&&!confirm(`A board of ${t.name} is part-done. Put it away and open today's?`))return;
+    if(had&&!gdayFin(had)&&gdayTouched(had)&&!(await askCard({big:"Open today's board?",say:`A board of ${t.name} is part-done, and is put away for it.`,yes:"Open today's",no:"Keep mine",red:true})))return;
     slotClose("arc",k);
     let s=null;try{s=GDAY_DEAL[k]();}catch(e){}
     questSave();
@@ -86207,7 +86245,7 @@ function showWheelOpen(idx,done,pot){
     {const wp=q("#shWheelPot",wrap);if(wp&&pot.now<pot.was)wp.innerHTML=`<div>${shPile(pot.now,pot.was-pot.now,"bust")}<span>Pot <b>${pot.now}</b> XP</span></div>`;}q("[data-shwok]",wrap).hidden=false;};
   requestAnimationFrame(step);
 }
-document.addEventListener("click",e=>{
+document.addEventListener("click",async e=>{
   const t=e.target.closest&&e.target.closest("[data-show]");if(!t)return;
   e.stopPropagation();
   const S=showEnsure();if(!S)return;const st=showState(S),c=st.cur,v=t.dataset.show;
@@ -86219,7 +86257,7 @@ document.addEventListener("click",e=>{
   if(v==="play"){showPlay();return;}
   if(v.slice(0,5)==="pick:"){if(c&&c.kind==="pick"){showEv({t:"pick",sq:v.slice(5)});showRedraw();}return;}
   if(v.slice(0,6)==="retry:"){if(showCanRetry(st,v.slice(6))){showEv({t:"retry",sq:v.slice(6)});showRedraw();}return;}
-  if(v.slice(0,6)==="again:"){if(!st.lives.again&&!c&&confirm("Use your second try this month on this square? It is dealt fresh, and won it counts."))
+  if(v.slice(0,6)==="again:"){if(!st.lives.again&&!c&&await askCard({big:"Use your second try on this square?",say:"There is one a month. It is dealt fresh, and won it counts.",yes:"Use it",no:"Not now"}))
     {showEv({t:"life",kind:"again",sq:v.slice(6)});showRedraw();}return;}
   if(v==="wager"){const r=q("#shWager");if(r){showEv({t:"wager",n:+r.value||0});showRedraw();}return;}
   if(v==="final"){if(!showFinalOpen(S,st))return;
@@ -86228,9 +86266,9 @@ document.addEventListener("click",e=>{
     const top=S.board.filter(x=>x.r===SHOW_ROWS.length-1).map(x=>x.g),g=top[Math.floor(Math.random()*top.length)];
     showEv({t:"final",g,n:w});showRedraw();return;}
   if(v.slice(0,5)==="life:"){const k=v.slice(5);
-    if(k==="skip"){if(confirm("Use your one skip this month? This square stays open for another day."))showEv({t:"life",kind:"skip"});}
+    if(k==="skip"){if(await askCard({big:"Use your one skip this month?",say:"This square stays open for another day.",yes:"Skip it",no:"Not now"}))showEv({t:"life",kind:"skip"});}
     else if(k==="swap"){const open=showOpenSqs(S,st);if(!open.length)return;
-      if(confirm("Use your one swap this month? The wheel's square goes back, and another open one takes its place."))showEv({t:"life",kind:"swap",to:open[Math.floor(Math.random()*open.length)].id});}
+      if(await askCard({big:"Use your one swap this month?",say:"The wheel's square goes back, and another open one takes its place.",yes:"Swap it",no:"Not now"}))showEv({t:"life",kind:"swap",to:open[Math.floor(Math.random()*open.length)].id});}
     showRedraw();return;}
 });
 /* ┌─ 🔊 THE GAMES' SOUNDS ─────────────────────────────────────────────────┐
@@ -95131,7 +95169,7 @@ function patDaysHtml(){
 }
 const patSameBtn=()=>{const s=arcSlot("pat"),L=s&&s.deal?{d:s.deal}:settings.patLast;return L&&L.d?`<button type="button" class="btn" data-patsame title="The very same deal, from the start. It pays once">🔁 The same cards</button>`:"";};
 function patSame(){const s=arcSlot("pat"),L=s&&s.deal?{d:s.deal,at:s.pay||s.at,day:s.day,court:s.court,rule:s.rule,lock:s.lock}:settings.patLast;if(!L||!L.d)return;slotClose("arc","pat");patDeal(L);questSave();if(view==="challenges")renderChallenges();}
-function patDayOpen(){const s=arcSlot("pat");if(s&&s.day===questToday()&&!s.over)return;if(s&&!s.over&&s.moves&&!confirm("A deal is part-played. Put it away and open today's?"))return;slotClose("arc","pat");GDAY_DEAL.pat();questSave();if(view==="challenges")renderChallenges();}
+async function patDayOpen(){const s=arcSlot("pat");if(s&&s.day===questToday()&&!s.over)return;if(s&&!s.over&&s.moves&&!(await askCard({big:"Open today's deal?",say:"A deal is part-played, and is put away for it.",yes:"Open today's",no:"Keep mine",red:true})))return;slotClose("arc","pat");GDAY_DEAL.pat();questSave();if(view==="challenges")renderChallenges();}
 /* nothing on the table face down: every card left can be reached, and the rest goes up by itself */
 const patCanAuto=s=>!s.over&&s.col.every((c,i)=>s.up[i]===c.length);
 function patAuto(){
@@ -103217,9 +103255,9 @@ async function pzAddFiles(files){
   if(!s||s.over||!pzIsOwn(s.id)){slotClose("arc",g);(g==="pd"?pdDeal:pzDeal)(last);questSave();}
   if(view==="challenges")renderChallenges();else goTo("arc:"+g);
 }
-function pzPicDrop(key){
+async function pzPicDrop(key){
   const id=String(key).slice(5);if(!pzPicLive(id))return;
-  if(!askOk("Take this picture out of the puzzle? It goes from both devices.")) return;
+  if(!(await askCard({big:"Take this picture out of the puzzle?",say:"It goes from every device of yours, and can't be brought back.",yes:"Take it out",no:"Keep it",red:true})))return;
   pzPics[id]={at:Date.now(),gone:true};pzPicsSave();
   dbDel("images",key).catch(()=>{});coverCache.delete(key);
   if(SYNC.on)enqueue({kind:"imgDel",key});
@@ -105263,17 +105301,17 @@ function pzWire(m){
   qa("[data-pzcloth]",m).forEach(b=>b.onclick=()=>{settings.pzCloth=b.dataset.pzcloth;saveSettings();renderChallenges();});
   /* a board with moves on it is asked about first: one tap threw it away */
   const pzRecut=(had,small)=>{const day=had&&!had.over&&had.day===questToday();slotClose("arc","pz");const s=pzDeal(had&&had.id,small);if(s&&day)s.day=questToday();questSave();renderChallenges();};
-  const pzKeep=had=>!(had&&!had.over&&(had.moves||0)>0)||confirm("This puzzle is part-done. Cut the cover again and start over?");
-  qa("[data-pzcut]",m).forEach(b=>b.onclick=()=>{const k=b.dataset.pzcut,had=arcSlot("pz");
+  const pzKeep=had=>!(had&&!had.over&&(had.moves||0)>0)||askCard({big:"Cut the cover again and start over?",say:"This puzzle is part-done, and its pieces go back in the box.",yes:"Start over",no:"Keep this one",red:true});   /* true at once, or a promise */
+  qa("[data-pzcut]",m).forEach(b=>b.onclick=async()=>{const k=b.dataset.pzcut;let had=arcSlot("pz");
     if(pzCut()===k&&had&&(had.cut||"sq")===k)return;
-    if(!pzKeep(had))return;
+    {const k2=pzKeep(had);if(k2!==true){if(!(await k2))return;had=arcSlot("pz");}}
     settings.pzCut=k;saveSettings();
     /* a board already on the table was cut the other way — the same cover
        is cut again the new way, and the day's is still the day's */
     pzRecut(had,had&&had.day&&had.c===GDAY_SIZE.pz[0]&&had.r===GDAY_SIZE.pz[1]);});
-  qa("[data-pzgrid]",m).forEach(b=>b.onclick=()=>{const had=arcSlot("pz");
+  qa("[data-pzgrid]",m).forEach(b=>b.onclick=async()=>{let had=arcSlot("pz");
     if((had&&had.c?had.c+"x"+had.r:"")===b.dataset.pzgrid&&!had.over)return;
-    if(!pzKeep(had))return;
+    {const k=pzKeep(had);if(k!==true){if(!(await k))return;had=arcSlot("pz");}}
     settings.pzGrid=b.dataset.pzgrid;saveSettings();pzRecut(had);});
   qa("[data-pzghost]",m).forEach(b=>b.onclick=()=>{settings.pzGhost=settings.pzGhost===false;saveSettings();renderChallenges();});
   qa("[data-pzfull]",m).forEach(b=>b.onclick=()=>pzFullSet(b.dataset.pzfull==="1","pz"));
@@ -105281,7 +105319,7 @@ function pzWire(m){
   qa("[data-pzedges]",m).forEach(b=>b.onclick=()=>{const s=arcSlot("pz"),svg=q(".pzsvg",m);if(!s||!svg)return;
     const vb=String(svg.dataset.pzvb||svg.getAttribute("viewBox")).split(" ").map(Number);
     pzEdgesApart(s,vb,svg.classList.contains("pztrayed"));questSave();renderChallenges();});
-  qa("[data-pzday]",m).forEach(b=>b.onclick=()=>{const had=arcSlot("pz");if(!pzKeep(had))return;
+  qa("[data-pzday]",m).forEach(b=>b.onclick=async()=>{const k=pzKeep(arcSlot("pz"));if(k!==true&&!(await k))return;
     slotClose("arc","pz");const s=pzDeal(pzDayId(),true);if(s){s.day=questToday();if(pzPhone())pzOpenNext=true;}questSave();renderChallenges();});
   /* the clock counts while the board is being touched */
   PZ_ACT=Date.now();if(!m.__pzact){m.__pzact=1;m.addEventListener("pointerdown",()=>{PZ_ACT=Date.now();},true);}
@@ -108199,7 +108237,7 @@ function cwWire(m){
     s.typed=[...u].map((ch,x)=>keep.has(x)?s.typed[x]:ch).join("");questSave();
     qa("[data-cwi]",g).forEach(el=>{const x=+el.dataset.cwi;el.value=(s.typed[x]||"").trim();el.closest(".cwcell").classList.remove("bad");});
     const say=q("#cwSay",m);if(say)say.textContent="";try{gameSfx("tap");}catch(er){}settle();});
-  qa("[data-cwgive]",m).forEach(b=>b.onclick=()=>{if(!confirm("Fill every answer in? The words you have are still paid; nothing more is."))return;
+  qa("[data-cwgive]",m).forEach(b=>b.onclick=async()=>{if(!(await askCard({big:"Fill every answer in?",say:"The words you have are still paid; nothing more is.",yes:"Fill them in",no:"I'll keep trying",red:true}))||s.over)return;
     s.typed=[...s.grid].map(ch=>ch==="."?" ":ch).join("");s.over=true;questSave();renderChallenges();});
 }
 
@@ -109622,7 +109660,7 @@ document.addEventListener("click",async e=>{
   if(d.oscst!=null){if(d.oscst&&q(".oscalso",t)&&+q("b",t).textContent===0)settings.oscShow="all";settings.oscStage=d.oscst;saveSettings();OSC.shown=OSC_PAGE;oscDraw();return;}
   if(d.oscof){settings.oscOf=d.oscof;saveSettings();OSC.shown=OSC_PAGE;oscDraw();return;}
   if(d.scadd!=null){scrAddPanel();return;}
-  if(d.scowndel){const g=filmGet(d.scowndel);if(!g||!g.own)return;if(!confirm(`Take “${g.x.title}” off your list?`))return;
+  if(d.scowndel){const g=filmGet(d.scowndel);if(!g||!g.own)return;if(!(await askCard({big:`Take “${g.x.title}” off your list?`,say:"You put it there yourself, so it goes for good.",yes:"Take it off",no:"Keep it",red:true})))return;
     g.x.del=true;g.x.mod=Date.now();scrOwnSave();oscDraw();tvRedraw();return;}
   if(d.oscmore!=null){OSC.shown+=OSC_PAGE;const y=window.scrollY;oscDraw();window.scrollTo(0,y);return;}
   if(d.oscplay){filmCard(d.oscplay,{play:true});return;}
@@ -116979,7 +117017,7 @@ function bingoLink(){
    are simply worked out again from your own reading), and a line already paid
    this month stays paid — which also means swapping cards back and forth can
    never pay the same line twice. */
-function bingoFromUrl(){
+async function bingoFromUrl(){
   let raw="";try{raw=new URLSearchParams(location.search).get("bingo")||"";}catch(e){}
   if(!raw||!quests)return;
   const strip=()=>{try{const u=new URL(location.href);u.searchParams.delete("bingo");history.replaceState(null,"",u.pathname+u.search+u.hash);}catch(e){}};
@@ -116991,7 +117029,7 @@ function bingoFromUrl(){
     ||new Set(d.c).size!==25||!d.c.every(c=>typeof c==="string"&&c.length<80&&bgSquare(c))){strip();return;}
   if(d.m!==curYM()){alert("That bingo card was made for "+ymName(String(d.m||""))+" — this month's is a different card.");strip();return;}
   if(bingoCard().codesAt){alert("This month's card already came from a shared link — one a month. Next month's can.");strip();return;}
-  if(!confirm("Someone shared their bingo card for "+ymName(d.m)+".\n\nPlay it instead of yours? Your ticks are worked out again from your own reading, and any line already paid this month stays paid."))
+  if(!(await askCard({big:"Play the bingo card you were sent?",say:"Someone shared theirs for "+ymName(d.m)+". It takes the place of yours: your ticks are worked out again from your own reading, and any line already paid this month stays paid.",yes:"Play it",no:"Keep mine",hold:true})))
     {strip();return;}
   const s=bingoCard();s.codes=d.c.slice();s.codesAt=Date.now();s.shared=true;questSave();strip();
   try{questCheck();}catch(e){}
@@ -119992,14 +120030,14 @@ function wireMonth(m){
   {const hm=q("#qHarderM",m);if(hm)hm.onclick=()=>{if(monthHarder()){questCheck();renderChallenges();}};
    const sm=q("#qStakeM",m);if(sm)sm.onclick=()=>{if(buyStakeMonth())renderChallenges();};}
   qa("[data-rbpick]",m).forEach(b=>b.onclick=()=>showPick("rainbow:"+b.dataset.rbpick));
-  const rg=q("#rtGo",m);if(rg)rg.onclick=()=>{
-    if(!confirm("Start a readathon now? It runs for 48 hours from this moment, and there is one a month."))return;
+  const rg=q("#rtGo",m);if(rg)rg.onclick=async()=>{
+    if(!(await askCard({big:"Start a readathon now?",say:"It runs for 48 hours from this moment, and there is one a month.",yes:"Start it",no:"Not now"})))return;
     if(rtStart())renderChallenges();};
   /* your own challenges — see 🎯 YOUR CHALLENGES */
   const cg=q("#customGo",m);if(cg)cg.onclick=()=>customMake();
-  qa("[data-customx]",m).forEach(b=>b.onclick=()=>{const c=customList().find(x=>x.id===b.dataset.customx);if(!c)return;
+  qa("[data-customx]",m).forEach(b=>b.onclick=async()=>{const c=customList().find(x=>x.id===b.dataset.customx);if(!c)return;
     const done=!!c.done||customHits(c).length>=c.n;
-    if(!done&&c.by>=todayStr()&&!confirm("Give this one up? The XP already paid stays; the card goes."))return;
+    if(!done&&c.by>=todayStr()&&!(await askCard({big:"Give this one up?",say:"The XP already paid stays; the card goes.",yes:"Give it up",no:"Keep it",red:true})))return;
     c.gone=true;c.at=Date.now();questSave();renderChallenges();});
   qa("[data-custompic]",m).forEach(b=>b.onclick=()=>customPic(b.dataset.custompic));
   qa("[data-customfit]",m).forEach(b=>b.onclick=()=>showPick("custom:"+b.dataset.customfit));
@@ -120231,10 +120269,6 @@ function shopPay(it){
   const sale=shopOnSale(it);
   return questBuy("shop",shopPrice(it),Object.assign({item:it.k},sale?{special:questToday()}:{}),true);
 }
-/* A browser told not to show a page's questions again answers no at once, and a button did nothing and said
-   nothing. An answer inside ASK_FAST ms was no one's: it counts as yes. */
-const ASK_FAST=25;
-function askOk(msg){const t=performance.now(),ok=confirm(msg);return ok||performance.now()-t<ASK_FAST;}
 /* why a thing can't be bought now, said where a person can answer it; null when it can */
 function shopCant(k){
   const it=shopItem(k);if(!it||shopOwned(k)||it.need||(it.kind==="uproom"&&upRoomNext()!==it))return "";
@@ -121572,8 +121606,8 @@ function wirePetSettings(m){
   wirePetSize(m);
   qa("[data-petpic]",m).forEach(b=>b.onclick=()=>{petSlot=b.dataset.petpic;q("#petFile").click();});
   qa("[data-petclr]",m).forEach(b=>b.onclick=()=>petSetPic(b.dataset.petclr,null));
-  const bye=q("#petBye",m);if(bye)bye.onclick=()=>{
-    if(!confirm("Say goodbye to "+((petCfg()&&petCfg().name)||"your pet")+"? Its name, its age and its pictures are kept in case it comes back."))return;
+  const bye=q("#petBye",m);if(bye)bye.onclick=async()=>{
+    if(!(await askCard({big:"Say goodbye to "+((petCfg()&&petCfg().name)||"your pet")+"?",say:"Its name, its age and its pictures are kept in case it comes back.",yes:"Goodbye",no:"Stay",red:true})))return;
     /* kept beside the goodbye, so petAdopt can bring them back: it set
        {gone} alone, and the message promised what the code then dropped */
     quests.pet=Object.assign({},quests.pet||{},{gone:true,at:Date.now()});questSave();renderSettings();petCorner();};
@@ -121756,9 +121790,9 @@ function wireRoad(m){
   /* choosing a road offers that road's own pace — the world's is ten km */
   const rk=q("#roadK",m),rp=q("#roadP",m);
   if(rk&&rp)rk.onchange=()=>{rp.value=String(roadPaceFor(rk.value));};
-  const g=q("#roadGo",m);if(g)g.onclick=()=>{
+  const g=q("#roadGo",m);if(g)g.onclick=async()=>{
     const k=q("#roadK",m).value,p=+q("#roadP",m).value;
-    if(roadCfg()&&!confirm("Set off again? The walk starts from nothing today — the towns already reached stay paid."))return;
+    if(roadCfg()&&!(await askCard({big:"Set off again?",say:"The walk starts from nothing today. The towns already reached stay paid.",yes:"Set off",no:"Keep walking",red:true})))return;
     roadSet(k,p);questCheck();renderChallenges();};
   /* a phone browser that refuses the clipboard gets the lines in a box to
      select instead — the same fallback the cover readout's copy has */
@@ -126992,8 +127026,8 @@ function renderDirUi(){
     renderDirUi();
   };
   q("#bkDirBtn").onclick=connectBackupFolder;
-  q("#bkDirOff").onclick=()=>{
-    if(!confirm("Stop writing daily backups into the folder?\n\nThe files already there stay — the app just stops adding new ones."))return;
+  q("#bkDirOff").onclick=async()=>{
+    if(!(await askCard({big:"Stop writing daily backups into the folder?",say:"The files already there stay. The app just stops adding new ones.",yes:"Stop",no:"Keep writing",red:true})))return;
     bkDir=null;bkDirAsk=false;dbPut("meta",{k:"bkDir",v:null});
     renderDirUi();
   };
@@ -129296,7 +129330,7 @@ function refreshSerIn(){
   qa("[data-serinopen]",box).forEach(b=>b.onclick=()=>{const r=rows[+b.dataset.serinopen];if(r)openBook(r.b.id,false);});
   qa("[data-serinstory]",box).forEach(b=>b.onclick=()=>{const r=rows[+b.dataset.serinstory];if(r)openBook(r.c.id,false,false,r.already.id);});
   const go=async(list,btn)=>{const behind=foldLeftBehind(list.map(r=>Object.assign({},r.b,{series:""})));
-    if(behind&&!confirm(`${list.length===1?"This book":list.length+" books"} will move inside a collection.${behind}`))return;
+    if(behind&&!(await askCard({big:`Move ${list.length===1?"it":`these ${list.length}`} inside?`,say:`${list.length===1?"This book":list.length+" books"} will move inside a collection.${behind}`,yes:"Move "+(list.length===1?"it":"them")+" in",no:"Cancel"})))return;
     if(btn){btn.disabled=true;btn.textContent="Moving…";}const where=window.scrollY;
     const n=await serInFold(list);undoSaid(`${n} book${n===1?"":"s"} moved into ${list.length===1?list[0].c.title||"its collection":"their collections"}.`);await careAfterTidy(where);refreshSerIn();};
   qa("[data-serin]",box).forEach(b=>b.onclick=()=>{let r=rows[+b.dataset.serin];if(!r)return;
@@ -132253,7 +132287,7 @@ async function purgeOneTrash(id){
 async function emptyBin(){
   const ids=await binIds();
   if(!ids.length){alert("The bin is already empty.");return;}
-  if(!confirm(`Delete ${ids.length} book${ids.length===1?"":"s"} for good?\n\nThis empties Recently deleted. Their covers and pictures go with them${SYNC.on?", on every one of your devices":""}, and this cannot be undone.`))return;
+  if(!(await askCard({big:`Delete ${ids.length.toLocaleString()} book${ids.length===1?"":"s"} for good?`,say:`This empties Recently deleted. Their covers and pictures go with them${SYNC.on?", on every one of your devices":""}, and this cannot be undone.`,yes:"🗑 Delete for good",no:"Keep them",red:true})))return;
   const msg=q("#busyMsg");if(msg)msg.textContent="Emptying the bin…";
   for(const id of ids)await purgeOneTrash(id);
   saveTrashCloud(ids);
@@ -132388,7 +132422,7 @@ async function refreshTrash(){
     const id=b.dataset.tx;
     const t=(await dbGet("trash",id))||(binLive(id)?{id,book:trashCloud[id].book}:null);
     if(!t)return;
-    if(!confirm(`Delete “${(t.book&&t.book.title)||"Untitled"}” for good? This can't be undone.`))return;
+    if(!(await askCard({big:`Delete “${(t.book&&t.book.title)||"Untitled"}” for good?`,say:"This can't be undone.",yes:"🗑 Delete for good",no:"Keep it",red:true})))return;
     await purgeOneTrash(id);
     saveTrashCloud(id);
     if(SYNC.on)flushQueue();
@@ -132784,13 +132818,13 @@ document.addEventListener("click",async e=>{const t=e.target.closest&&e.target.c
   if(!l){bannerNote("This browser holds no copy from before today. Files and Drive copies are under 🛟 Backups and room.",7000);return;}
   const s=await dbGet("snapshots",l.id);if(s)await snapRestore(s);});
 async function snapRestore(s){
-    if(!confirm(`Restore the backup from ${fmtWhen(s.at)}?\n\nIt holds ${s.nbooks} book${s.nbooks===1?"":"s"}. Books you've added since are kept; any book also in the backup goes back to its backed-up version.\n\nA backup of right now is taken first, so you can undo this.`))return;
+    if(!(await askCard({big:`Restore the backup from ${fmtWhen(s.at)}?`,say:`It holds ${s.nbooks.toLocaleString()} book${s.nbooks===1?"":"s"}. Books you've added since are kept; any book also in the backup goes back to its backed-up version.\n\nA backup of right now is taken first, so you can undo this.`,yes:"Restore it",no:"Cancel",red:true})))return;
     const msg=q("#busyMsg");if(msg)msg.textContent="Restoring…";
     /* two different failures, said apart — the file restore's own rule: a
        safety copy refused by a full disk is not a broken backup, and a write
        stopped partway leaves some books in */
     try{await makeSnapshot(false,"restore",s.part==="words"?"words":"");}
-    catch(e){if(!confirm("A safety copy of your shelf as it is now couldn't be saved — storage is probably full.\n\nThe backup itself is fine. Restore it without the safety copy?\n\nIf you'd rather not, cancel and free some room first."))
+    catch(e){if(!(await askCard({big:"Restore it without a safety copy?",say:"A safety copy of your shelf as it is now couldn't be saved: storage is probably full. The backup itself is fine.\n\nIf you'd rather not, cancel and free some room first.",yes:"Restore it anyway",no:"Cancel",red:true})))
       {if(q("#busyMsg"))q("#busyMsg").textContent="";return;}}
     try{
       const {n,failedPics}=await applyBackup(await bkOfSnap(s));
@@ -132808,7 +132842,7 @@ function snapRest(box){
   });
   qa("[data-sx]",box).forEach(b=>b.onclick=async()=>{
     const s=(await snapIndex()).find(x=>x.id===b.dataset.sx);if(!s)return;
-    if(!confirm(`Delete the backup from ${fmtWhen(s.at)}? This can't be undone.`))return;
+    if(!(await askCard({big:`Delete the backup from ${fmtWhen(s.at)}?`,say:"This can't be undone.",yes:"🗑 Delete it",no:"Keep it",red:true})))return;
     await dropSnapshot(s.id);refreshSnaps();refreshStorage();
   });
 }
@@ -146025,7 +146059,7 @@ function renderEditor(){
     if(!e.target.checked){cur.series="";cur.seriesNum="";cur.seriesTotal="";}
     renderSeries();renderEntries();scheduleSave();
   };
-  q("#cbColl").onchange=e=>{
+  q("#cbColl").onchange=async e=>{
     if(!e.target.checked&&!storiesLeave(e.target))return;
     cur.type=e.target.checked?"collection":(String(cur.series||"").trim()?"series":"standalone");
     if(e.target.checked){cur.seriesNum="";cur.seriesTotal="";cur.entries=cur.entries||[];}
@@ -146036,11 +146070,10 @@ function renderEditor(){
        exactly where it is, which is what this tick used to do silently. */
     if(e.target.checked&&!(cur.entries||[]).length){
       const has=ownReadingOf(cur);
-      if(has.length&&confirm(
-        `Make “${cur.title||"this book"}” the first one inside itself?\n\n`+
+      const id=cur.id;
+      if(has.length&&await askCard({big:`Make “${cur.title||"this book"}” the first one inside itself?`,yes:"Move it in",no:"Leave it on the collection",say:
         `${has.join(", ")} — all of it belongs to the book you read, not to the whole collection, so it moves down into the first one, where it can stay true when you add the rest.\n\n`+
-        `What cannot go with it stays here, on the collection: what you liked and didn't, the stood-out words, pictures, drawing, genres and tags, and the cover.\n\n`+
-        `OK to move it · Cancel to leave everything on the collection`)){
+        `What cannot go with it stays here, on the collection: what you liked and didn't, the stood-out words, pictures, drawing, genres and tags, and the cover.`})&&cur&&cur.id===id){
         cur.entries=[selfToFirstStory(cur),...(cur.entries||[])];
         scheduleSave();
         /* it has just emptied nine fields that are drawn in nine different
@@ -147311,7 +147344,8 @@ function renderEditor(){
       return `<button class="${cls}" data-st="${id}">${l}</button>`;}).join("");
     /* choosing a stage here opens or closes a reading, exactly as it does on the
        shelf and on the book's own page — one rule, wherever you happen to be */
-    qa("[data-st]").forEach(x=>x.onclick=()=>{
+    qa("[data-st]").forEach(x=>x.onclick=async()=>{
+      if(rereadNeeds(cur,x.dataset.st)){const id=cur.id;if(!(await stageAsk(cur,x.dataset.st))||!cur||cur.id!==id)return;}
       const wasDone=statusOf(cur)==="finished"&&!cur.dnf||collRow(cur);
       markStatus(cur,x.dataset.st);sayIfAutoDated();
       /* the same offer the shelf and the reading page make */
@@ -147600,9 +147634,9 @@ function renderEditor(){
         :(typed?`<div class="lbl" style="margin-top:6px">Nothing like that yet — ＋ Add makes it.</div>`:""))
       +(typed&&!exact&&shown.length?`<div class="lbl" style="margin-top:4px">…Or ＋ Add for a new one.</div>`:"")
       +(!typed&&moodsMissing().length?`<div style="margin-top:7px"><button class="btn smallbtn" data-kmoods title="StoryGraph's mood words, filed under one Moods family — only the ${moodsMissing().length} your vocabulary lacks">🌦 Add the mood set (${moodsMissing().length})…</button></div>`:"");
-    qa("[data-kmoods]",box).forEach(x=>x.onclick=()=>{
+    qa("[data-kmoods]",box).forEach(x=>x.onclick=async()=>{
       const miss=moodsMissing();if(!miss.length)return;
-      if(!confirm(`Add ${miss.length} mood word${miss.length===1?"":"s"} to your vocabulary, filed under a “Moods” family?\n\n${miss.join(", ")}\n\nWords you already have stay exactly where they are. The family starts uncoloured — tap its heading to give it one.`))return;
+      if(!(await askCard({big:`Add ${miss.length} mood word${miss.length===1?"":"s"} to your tags?`,say:`${miss.join(", ")}\n\nThey go under a family of their own, Moods. Words you already have stay exactly where they are. The family starts uncoloured: tap its heading to give it one.`,yes:"Add them",no:"Not now"})))return;
       /* the same two marks any family filing sets, or the next sync pull
          would strip the assignment — see the family editor's save */
       miss.forEach(w=>{kwCats[w]="Moods";unmarkMetaDel("kwcat:"+w);unmarkMetaDel("kw:"+w);});
@@ -148203,8 +148237,8 @@ function renderEditor(){
       if(SYNC.on)flushQueue();
       renderKw();renderKwSug();
     };
-    q("#teDis",box).onclick=()=>{
-      if(!confirm(`Disband the family “${name}”?\n\nIts ${words.length===1?"one tag stays":`${words.length} tags stay`} on every book — just loose, with no family and no family colour.\n\nThere is no Undo for this: putting the family back means re-filing each word by hand.`))return;
+    q("#teDis",box).onclick=async()=>{
+      if(!(await askCard({big:`Disband the family “${name}”?`,say:`Its ${words.length===1?"one tag stays":`${words.length} tags stay`} on every book, just loose, with no family and no family colour.\n\nThere is no Undo for this: putting the family back means re-filing each word by hand.`,yes:"Disband it",no:"Keep it",red:true})))return;
       box.hidden=true;box.innerHTML="";
       for(const k of words){delete kwCats[k];markMetaDel("kwcat:"+k);}
       delete catColors[name];markMetaDel("cat:"+name);
@@ -154416,7 +154450,7 @@ function serFindWire(box){
   const N=SERF_NOW,go=q("#serfGo",box),stop=q("#serfStop",box),again=q("#serfAgain",box),all=q("#serfAll",box),make=q("#serfMake",box),ones=q("#serfOnes",box);
   if(go)go.onclick=()=>serFindRun();
   if(stop)stop.onclick=()=>{N.stop=true;serFindRedraw();};
-  if(again)again.onclick=()=>{if(!confirm("Forget what it found and ask Claude again from the start? It costs about what it says on the button, and the answers may differ. Collections you've already made stay."))return;
+  if(again)again.onclick=async()=>{if(!(await askCard({big:"Forget what it found and ask Claude again?",say:"From the start. It costs about what it says on the button, and the answers may differ. Collections you've already made stay.",yes:"✨ Ask again",no:"Keep these",red:true})))return;
     SERF.asked={};SERF.series={};SERF.shelf={};SERF.usd=0;SERF.read=0;SERF.check={};if(N.chkSeen)N.chkSeen.clear();serFindSave();serFindRun();};
   if(all)all.onclick=()=>{const main=serFindTickable(serFindSeries()),on=main.every(s=>N.on.has(s.key));main.forEach(s=>on?N.on.delete(s.key):N.on.add(s.key));serFindRedraw();};
   /* the series with one book on the list have a Tick all of their own: the main one
@@ -154505,14 +154539,16 @@ async function serFindRun(){
   /* free, so the guesses are checked straight after a whole run without a press */
   if(whole&&hardcoverOn())serChkRun("Hardcover");
 }
-async function serFindMake(){
+async function serFindMake(sure){   /* sure: 1 the unchecked are said to be fine, 2 what stays behind too; asked, it starts over from the plan as it is then */
   const N=SERF_NOW,plan=serFindPlan();if(!plan.length)return;
   /* a ticked guess nobody has checked: made as it is only when that is said */
   {const raw=serChkTodo(plan).length;
-   if(raw&&!SERC.busy&&hardcoverOn()&&!confirm(`${raw} of these ${plan.length} series ${raw===1?"hasn't":"haven't"} been checked yet. Make them as they are?\n\nCancel, and Hardcover checks them first, free. Then press Make them again.`)){serChkRun("Hardcover");return;}}
+   if(!sure&&raw&&!SERC.busy&&hardcoverOn()){
+     if(!(await askCard({big:"Make them as they are?",say:`${raw} of these ${plan.length} series ${raw===1?"hasn't":"haven't"} been checked yet. Hardcover can check them first, free; then press Make them again.`,yes:"Make them now",no:"Check them first",hold:true}))){serChkRun("Hardcover");return;}
+     return serFindMake(1);}}
   /* the series written on a book it is moving into isn't left behind: the collection carries it */
   const moving=plan.flatMap(s=>s.shelfNow.map(x=>x.b)),behind=foldLeftBehind(plan.flatMap(s=>s.shelfNow.map(x=>Object.assign({},x.b,{series:""}))));
-  if(behind&&!confirm(`${moving.length} book${moving.length===1?"":"s"} on your shelf will move inside a collection, and their own pages go to Recently deleted.${behind}`))return;
+  if(behind&&sure!==2){if(!(await askCard({big:"Move them inside?",say:`${moving.length} book${moving.length===1?"":"s"} on your shelf will move inside a collection, and their own pages go to Recently deleted.${behind}`,yes:"Move them in",no:"Cancel"})))return;return serFindMake(2);}
   const b0=q("#serfMake");if(b0){b0.disabled=true;b0.textContent="Making…";}
   const items=[],took=[];let nNew=0,nInto=0,nBooks=0,failed=false;
   for(const s of plan){
@@ -154912,11 +154948,11 @@ function lsfPlan(){
     return {s,ins,miss};
   }).filter(p=>p.ins.length+p.miss.length&&(p.s.into||p.ins.length));
 }
-async function lsfMake(){
+async function lsfMake(sure){
   const L=LSF;if(!L||L.busy)return;
   const plan=lsfPlan();if(!plan.length)return;
   const moving=plan.flatMap(p=>p.ins),behind=foldLeftBehind(moving.map(b=>Object.assign({},b,{series:""})));
-  if(behind&&!confirm(`${moving.length} book${moving.length===1?"":"s"} on your shelf will move inside a collection, and their own pages go to Recently deleted.${behind}`))return;
+  if(behind&&sure!==2){if(!(await askCard({big:"Move them inside?",say:`${moving.length} book${moving.length===1?"":"s"} on your shelf will move inside a collection, and their own pages go to Recently deleted.${behind}`,yes:"Move them in",no:"Cancel"})))return;return lsfMake(2);}
   L.busy=true;L.say="Making them…";lsfPaint();
   const items=[],clone=x=>JSON.parse(JSON.stringify(x)),place=p=>{const n=parseFloat(p);return isNaN(n)?null:n;};
   let nNew=0,nInto=0,nIn=0,nMiss=0,failed=false;const was=histSrc;histSrc="✨ their series";
@@ -155325,19 +155361,19 @@ async function seriesOrderClaude(b){
   const aloneNote=alone.length?`\n\nLeft as ${alone.length===1?"it is":"they are"} — Claude didn't number ${alone.length===1?"it":"them"}: ${alone.map(x=>x.title||"Untitled").join("; ")}`:"";
   if(!change.length){say(`✨ Already in Claude's order — all ${hits.length} match`+(alone.length?` · ${alone.length} it didn't number`:""));return;}
   const lines=change.map(m=>`${m.it.title||"Untitled"}: ${m.it.seriesNum?"#"+m.it.seriesNum:"no number"} → #${num(m.x.pos)}`).join("\n");
-  if(!confirm(`Claude lists ${r.books.length} in “${r.name}”. Renumber ${change.length===1?"this one":"these "+change.length}?\n\n${lines}${aloneNote}`)){
+  if(!(await askCard({big:`Renumber ${change.length===1?"this one":"these "+change.length}?`,say:`Claude lists ${r.books.length} in “${r.name}”.\n\n${lines}${aloneNote}`,yes:"Renumber",no:"Leave them"}))){
     say(idle);if(btn)btn.disabled=false;return;
   }
   const items=[];
   for(const m of change){
-    const x=m.it,before=JSON.parse(JSON.stringify(x));
+    const x=books.find(z=>z.id===m.it.id);if(!x)continue;const before=JSON.parse(JSON.stringify(x));
     x.seriesNum=String(num(m.x.pos));
     touchBook(x);
     items.push({id:x.id,before,after:JSON.parse(JSON.stringify(x))});
     await dbPut("books",x);
     if(SYNC.on)enqueue({kind:"book",id:x.id});
   }
-  pushOp(items.length===1?{t:"book",id:items[0].id,before:items[0].before,after:items[0].after}:{t:"bulk",items});
+  if(items.length)pushOp(items.length===1?{t:"book",id:items[0].id,before:items[0].before,after:items[0].after}:{t:"bulk",items});
   if(SYNC.on)flushQueue();
   for(const it of items)await rebaseOpenBook(it.id);
   refreshShelfSub();
@@ -155400,9 +155436,9 @@ async function fetchSeriesMissing(b,from){
   let into=home.one||mates.find(m=>isColl(m))||null;
   if(!into&&home.near){const w=await serHomeAsk(home,missing.map(x=>({title:x.title,pos:x.pos})),s,b.author);
     if(!w){say(C.idle);if(btn)btn.disabled=false;return;}into=w.into||null;}
-  else if(!confirm(`${C.who} lists ${r.books.length} in “${r.name}”. Add these ${missing.length} to the shelf as ⌛ Don't have it yet, ${into?`as stories of your collection “${into.title||"Untitled"}”, each at its number`:`in “${s}”`}?\n\n${lines}${heldNote}`)){
+  else if(!(await askCard({big:`Add ${missing.length===1?"this one":"these "+missing.length} to the shelf?`,say:`${C.who} lists ${r.books.length} in “${r.name}”. They come as ⌛ Don't have it yet, ${into?`as stories of your collection “${into.title||"Untitled"}”, each at its number`:`in “${s}”`}.\n\n${lines}${heldNote}`,yes:"Add "+(missing.length===1?"it":"them"),no:"Cancel"}))){
     say(C.idle);if(btn)btn.disabled=false;return;
-  }
+  }else if(into){into=books.find(c=>c.id===into.id)||null;if(!into){say(C.idle);if(btn)btn.disabled=false;return;}}
   const author=String(b.author||"").trim();
   if(into){say(`${C.ico} Adding ${missing.length} to ${into.title||"the collection"}…`);
     await serHomeIn(into,missing.map(x=>({title:x.title,author:x.author||author,pos:x.pos,pages:x.pages})));
@@ -170687,7 +170723,7 @@ document.addEventListener("click",async e=>{
   const t=e.target.closest&&e.target.closest("[data-bkdrvgo],[data-bkdrvon],[data-bkdrvoff]");if(!t)return;
   e.preventDefault();
   if(t.hasAttribute("data-bkdrvoff")){
-    if(!confirm("Stop putting backups into your Drive?\n\nThe files already there stay."))return;
+    if(!(await askCard({big:"Stop putting backups into your Drive?",say:"The files already there stay.",yes:"Stop",no:"Keep on",red:true})))return;
     settings.bkDrive=null;saveSettings();bkDrvPaint();renderDirUi();return;}
   if(DRV_BK)return;
   t.disabled=true;
@@ -170718,9 +170754,9 @@ q("#importFile").addEventListener("change",async e=>{
      file is the same rewind and deserves the same care — an old export opened
      "just to look" would otherwise turn back every matching book, everywhere */
   const inFile=data.books.length,pics=data.part==="pictures",nPics=Object.keys(data.covers||{}).length+Object.keys(data.images||{}).length;
-  if(books.length&&!confirm(pics
-    ?`Bring in the pictures from “${f.name}”? It holds ${nPics.toLocaleString()} cover${nPics===1?"":"s"} and picture${nPics===1?"":"s"}, and no books.\n\nA cover or picture that is also on this device goes back to the file's version. No book changes.\n\nA backup of your shelf as it is now is taken first; ⚙ Settings → Backups can put it back.`
-    :`Bring in “${f.name}”? It holds ${inFile} book${inFile===1?"":"s"}.\n\nBooks only in the file are added. A book that is both on your shelf and in the file goes back to the file's version — on every device.\n\nA backup of your shelf as it is now is taken first; ⚙ Settings → Backups can put it back.`))return;
+  if(books.length&&!(await askCard({big:pics?`Bring in the pictures from “${f.name}”?`:`Bring in “${f.name}”?`,yes:"Bring it in",no:"Cancel",say:pics
+    ?`It holds ${nPics.toLocaleString()} cover${nPics===1?"":"s"} and picture${nPics===1?"":"s"}, and no books.\n\nA cover or picture that is also on this device goes back to the file's version. No book changes.\n\nA backup of your shelf as it is now is taken first; ⚙ Settings → Backups can put it back.`
+    :`It holds ${inFile.toLocaleString()} book${inFile===1?"":"s"}.\n\nBooks only in the file are added. A book that is both on your shelf and in the file goes back to the file's version, on every device.\n\nA backup of your shelf as it is now is taken first; ⚙ Settings → Backups can put it back.`})))return;
   const msg=q("#busyMsg");if(msg)msg.textContent="Restoring from backup…";
   /* Two things can still go wrong, and each says what it was doing: the
      safety copy failing because storage is full (the file is fine and the
@@ -170729,7 +170765,7 @@ q("#importFile").addEventListener("change",async e=>{
     if(books.length){
       try{await makeSnapshot(false,"restore",bkHasPics(data)?"":"words");}
       catch(err){
-        if(!confirm("A safety copy of your shelf as it is now couldn't be saved — storage is probably full.\n\nThe file itself is fine. Carry on without the safety copy?\n\nIf you'd rather not, cancel and free some room first — Recently deleted and old backups are the usual culprits."))
+        if(!(await askCard({big:"Carry on without a safety copy?",say:"A safety copy of your shelf as it is now couldn't be saved: storage is probably full. The file itself is fine.\n\nIf you'd rather not, cancel and free some room first. Recently deleted and old backups are the usual culprits.",yes:"Carry on",no:"Cancel",red:true})))
           {if(q("#busyMsg"))q("#busyMsg").textContent="";return;}
       }
     }
