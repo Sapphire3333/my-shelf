@@ -668,6 +668,19 @@ class File:
         self.changes.append(c)
         return c
 
+    def world(self, name, fandoms, why=""):
+        """Stories that stand in one world (kind "world", build 2027-01-02.8 on): `fandoms` are added
+        to the world of that name in the Library's 🌍 Worlds, or to a new one; nothing leaves it.
+        Two fandoms of it or more on the shelf make one pile in ✍️ Fics. Put in after the renames
+        of the same file, so name each fandom as it is kept."""
+        fandoms = [f for f in dict.fromkeys(fandoms) if str(f).strip()]
+        if not str(name).strip() or not fandoms:
+            return None
+        c = {"kind": "world", "name": name, "fandoms": fandoms}
+        if why: c["why"] = why
+        self.changes.append(c)
+        return c
+
     def write(self, folder=None):
         """into Drive's "Shelf corrections", which the app watches, and only there: the app
         offers a Drive file until it is used, so a second copy in Downloads could be loaded twice.
