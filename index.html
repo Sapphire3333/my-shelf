@@ -3482,6 +3482,8 @@ try{var __th=localStorage.getItem("shelfTheme");if(__th)document.documentElement
   .rrask{text-align:center}.rrask .rrcov{position:relative;width:110px;aspect-ratio:2/3;margin:4px auto 12px;border-radius:8px;overflow:hidden;box-shadow:0 5px 18px #0004}.rrask .rrcov img{width:100%;height:100%;object-fit:cover;display:block}
   .rrask .rrbig{font-size:19px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
   .rrask .rrsay{margin:6px 0 14px;white-space:pre-line;overflow-wrap:anywhere}.rrask .rrbtns{justify-content:center;gap:10px;flex-wrap:wrap}
+  .rrask .rrsay:empty{margin:0 0 10px}.rrask .rrin{display:block;width:100%;box-sizing:border-box;margin:0 0 14px;text-align:left}.rrask textarea.rrin{resize:vertical;min-height:5.5em}
+  .rrask.rrquiet .rrbig{font-size:16px;font-weight:500;line-height:1.45}
   /* a list in the card: read from its left edge, and the two buttons stay in sight under it */
   .rrask.rrlong .rrsay{text-align:left;max-height:calc(46vh/var(--uiz,1));overflow:auto;overscroll-behavior:contain}
   .pgn{min-width:40px;font-size:18px;font-weight:700;padding:5px 0;touch-action:manipulation;user-select:none;-webkit-user-select:none}
@@ -16127,7 +16129,12 @@ async function stageAsk(b,what){
    No; hold keeps a press beside the card from answering. It stands over whatever is open (askZ), a full screen game and
    the reader too, and has the keys to itself while it is up (ASKS). The page is not stopped while it waits, as it was by
    the browser's box: what comes after looks its books up again. What ↶ can put back is not asked at all, see WHAT ↶ CAN
-   PUT BACK IS SAID, NOT ASKED. */
+   PUT BACK IS SAID, NOT ASKED.
+   ---- AND NO BOX OR MESSAGE EITHER ----
+   The same stop shuts the browser's box to type in, which then answers null, and its plain messages, which are never
+   seen. askType(big, value, {say, yes, no, max, rows, ph, type}) is the card with a box: a promise of the words, or null
+   when it is put away. copyCard(text) holds a text the browser wouldn't copy by itself, to copy from there. Every
+   alert() in the app is sayCard: a card with OK, one after another, which doesn't stop what runs after it. */
 const ASKS=[],ASK_CALM=300;
 function askZ(){
   let z=470;const see=el=>{for(;el&&el.nodeType===1&&el!==document.documentElement;el=el.parentElement){const v=parseInt(getComputedStyle(el).zIndex);if(v>z)z=v;}};
@@ -16139,30 +16146,51 @@ window.addEventListener("keydown",e=>{
   const a=ASKS[ASKS.length-1];if(!a||!a.w.isConnected)return;
   e.stopImmediatePropagation();
   if(e.key==="Escape"){e.preventDefault();a.close();return;}
-  const bs=qa("[data-rr]",a.w),i=bs.indexOf(document.activeElement);
+  const bs=qa("[data-rr],[data-rrin]",a.w),i=bs.indexOf(document.activeElement),inp=i>=0&&bs[i].matches("[data-rrin]")?bs[i]:null;
+  if(inp&&e.key!=="Tab"){   /* typing: the keys are the box's, and Enter in a box of one line is the yes */
+    if(e.key==="Enter"&&!e.isComposing&&(inp.tagName==="INPUT"||e.ctrlKey||e.metaKey)){e.preventDefault();if(!e.repeat)q('[data-rr="1"]',a.w).click();}
+    return;}
   if(e.key==="Tab"||e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();
     const n=bs[(Math.max(0,i)+(e.key==="ArrowLeft"||e.shiftKey?bs.length-1:i<0?0:1))%bs.length];if(n)n.focus();}
   /* a key still held down from the press that asked is no answer */
   else if((e.key==="Enter"||e.key===" ")&&(i<0||e.repeat))e.preventDefault();
 },true);
-/* one question in a card of the app's own: o = {b, big, say, yes, no, red, hold} */
+function askType(big,value,o){return askCard(Object.assign({yes:"Save",no:"Cancel"},o||{},{big,field:{value:value==null?"":String(value),max:(o&&o.max)||0,rows:(o&&o.rows)||1,ph:(o&&o.ph)||"",type:(o&&o.type)||"",read:!!(o&&o.read)}}));}
+const copyCard=(t,say)=>askType("Copy this",t,{say:say||"The browser wouldn't copy it by itself.",rows:5,read:true,yes:"📋 Copy",no:"Close",on:i=>{i.focus();i.select();let ok=false;try{ok=document.execCommand("copy");}catch(e){}if(ok)bannerNote("✓ Copied.",3000);}});
+/* a message: its first sentence large when it is short, the rest under it */
+let sayLast=Promise.resolve();
+function sayCard(t){
+  t=String(t==null?"":t).trim();if(!t)return;
+  const m=/^([^\n]{1,80}?[.!?…])(?:\s+)([\s\S]+)$/.exec(t),big=m?m[1]:t;
+  sayLast=sayLast.then(()=>askCard({id:"sayCard",big,say:m?m[2]:"",yes:"OK",only:true,quiet:!m&&t.length>80})).catch(()=>{});
+}
+window.alert=sayCard;
+/* one question in a card of the app's own: o = {b, big, say, yes, no, red, hold}, and for the three above
+   {field, only (no second button), quiet (one long sentence, not set large), on (run on the yes, before it shuts)} */
 function askCard(o){
-  if(ASKS.some(a=>a.w.isConnected&&a.big===o.big))return Promise.resolve(false);   /* it is being asked already */
+  if(ASKS.some(a=>a.w.isConnected&&a.big===o.big))return Promise.resolve(o.field?null:false);   /* it is being asked already */
   return new Promise(done=>{
-  let yes=false;const b=o.b||{title:""},was=document.activeElement,t0=performance.now(),long=String(o.say||"").split("\n").length>3;
-  const w=document.createElement("div");w.id=o.id||"askCard";w.className="ratepanel rrask"+(long?" rrlong":"");w.setAttribute("role","dialog");w.setAttribute("aria-modal","true");w.setAttribute("aria-label",o.big);
+  let yes=false,words=null;const fd=o.field,b=o.b||{title:""},was=document.activeElement,t0=performance.now(),long=String(o.say||"").split("\n").length>3;
+  const w=document.createElement("div");w.id=o.id||"askCard";w.className="ratepanel rrask"+(long?" rrlong":"")+(o.quiet?" rrquiet":"");w.setAttribute("role","dialog");w.setAttribute("aria-modal","true");w.setAttribute("aria-label",o.big);
   w.innerHTML=`${b.id?`<div class="rrcov" data-cover="${esc(b.id)}">${coverInner(b,false)}</div>`:""}<div class="rrbig">${esc(o.big)}</div>
     <div class="hint rrsay">${esc(o.say||"")}</div>
-    <div class="hrow2 rrbtns"><button type="button" class="btn ${o.red?"rrred":"pri"}" data-rr="1">${esc(o.yes)}</button><button type="button" class="btn" data-rr="0">${esc(o.no||"Not now")}</button></div>`;
+    ${!fd?"":fd.rows>1?`<textarea class="field rrin" data-rrin rows="${fd.rows}"${fd.read?" readonly":""}${fd.max?` maxlength="${fd.max}"`:""} placeholder="${esc(fd.ph)}" aria-label="${esc(o.big)}">${esc(fd.value)}</textarea>`
+      :`<input class="field rrin" data-rrin type="text"${fd.type?` inputmode="${fd.type}"`:""}${fd.max?` maxlength="${fd.max}"`:""} value="${esc(fd.value)}" placeholder="${esc(fd.ph)}" aria-label="${esc(o.big)}" autocomplete="off">`}
+    <div class="hrow2 rrbtns"><button type="button" class="btn ${o.red?"rrred":"pri"}" data-rr="1">${esc(o.yes)}</button>${o.only?"":`<button type="button" class="btn" data-rr="0">${esc(o.no||"Not now")}</button>`}</div>`;
+  const inp=q("[data-rrin]",w),vv=inp&&window.visualViewport;let tall=innerHeight;
+  const fit=()=>{tall=Math.max(tall,innerHeight);bugFit(w,vv,tall);};   /* over a phone's keyboard, not under it */
   const z=askZ(),me={w,big:o.big};
   const close=dismissable(w,()=>{const i=ASKS.indexOf(me);if(i>=0)ASKS.splice(i,1);
-    if(was&&was.isConnected&&was.tagName==="BUTTON")was.focus({preventScroll:true});done(yes);},z);
+    if(was&&was.isConnected&&was.tagName==="BUTTON")was.focus({preventScroll:true});
+    if(vv){vv.removeEventListener("resize",fit);vv.removeEventListener("scroll",fit);}
+    done(fd?(yes?words:null):yes);},z);
   me.close=close;ASKS.push(me);w.style.zIndex=z+1;
   if(o.hold){const bk=qa(".ratebackdrop").pop();if(bk)bk.onmousedown=null;}
   document.body.appendChild(w);try{hydrateCovers(w);}catch(e){}
   /* the second tap of a double one lands where the card has just come up: it is no answer */
-  w.onclick=e=>{e.stopPropagation();const t=e.target.closest("[data-rr]");if(!t||(e.isTrusted&&performance.now()-t0<ASK_CALM))return;yes=t.dataset.rr==="1";close();};
-  const f=q(`[data-rr="${o.red?0:1}"]`,w);if(f)f.focus({preventScroll:true});});}
+  w.onclick=e=>{e.stopPropagation();const t=e.target.closest("[data-rr]");if(!t||(e.isTrusted&&performance.now()-t0<ASK_CALM))return;yes=t.dataset.rr==="1";if(yes&&inp)words=inp.value;if(yes&&o.on)try{o.on(inp);}catch(er){}close();};
+  if(vv){vv.addEventListener("resize",fit);vv.addEventListener("scroll",fit);}
+  const f=inp||q(`[data-rr="${o.red?0:1}"]`,w);if(f)f.focus({preventScroll:true});if(inp)inp.select();});}
 const rereadAsk=b=>{const n=readsOf(b).filter(r=>!r.open).length+1;
   return askCard({id:"rereadCard",b,big:`Your ${ordW(n)} reading starts today`,say:n>2?`The ${n-1} before it stay as they are.`:"The one before it stays as it is.",yes:"📖 Start it"});};
 const ordW=n=>n+(n%100>10&&n%100<14?"th":["th","st","nd","rd"][n%10]||"th");
@@ -28560,7 +28588,7 @@ const GUIDE=[
     {id:"wrong",t:"🐞 When something goes wrong",sub:"tell Claude, and where the time goes",pics:["set-bugbtn","set-bug","set-bugscr","set-bugs","set-time","set-diary"],
      say:"What went wrong in your own words, with pictures and what you pointed at, and what Claude answered; and the card that says how long this device takes, so the numbers can say where the seconds go.",
      steps:[[null,"<b>⚙ Settings → If something is wrong</b> begins with three buttons: <b>Undo the last thing</b>, <b>Bring back yesterday</b> (your shelf as the last copy before today has it; it asks first) and <b>Tell Claude</b>."],
-       [null,"<b>What can't be taken back is asked first</b>, in a card of the app's own. Its two buttons say what each does; Esc, or a press beside the card, changes nothing."],
+       [null,"<b>What can't be taken back is asked first</b>, in a card of the app's own. Its two buttons say what each does; Esc, or a press beside the card, changes nothing. A name to type and a message come in the same card, so nothing in the app waits on your browser's own boxes."],
        [null,"<b>What can be taken back is not asked.</b> It is done, and a note at the foot of the screen says what, with <b>↶ Undo</b> on it. When the note has gone, <b>↶</b> still takes back your last fifty changes, newest first, until the app is closed."],
        ["bug","Press <b>🐞</b>, the round button at the top of the column in the bottom right corner, on every screen. On a phone it stands in the bottom corner your owl is not in. It moves up when a button lies under it. In the reader it is in the bar at the foot. <b>🐞 Tell Claude</b> is also in the ⚙ corner on a computer, or under the tabs at the left, and in <b>⋯ More</b> and the ⚙ sheet on a phone."],
        ["q","Write what happened and press <b>🐞 Send it</b>. <b>🔧 Broken</b>, <b>💡 Idea</b> and <b>❓ Question</b> say what kind it is, if you like. The app adds by itself which screen you were on, the build, the size of the window and the text, and the last few things you pressed. Closed by accident, your words are still there. <b>📎 Picture</b>, <b>✏ Circle it</b> and <b>🐞 Send it</b> are one row at the foot of the box, and on a phone they stay above the keyboard while you type."],
@@ -29511,6 +29539,7 @@ function showHelpSheet(){
    shows the lines this device hasn't seen yet. Seen is kept per device, like
    the text size — each device catches up at its own pace. */
 const WHATS_NEW=[
+  {v:"2027-01-02.14",go:["guide:way:set:wrong"],guide:["set|wrong"],lines:["<b>✎ Names and messages in the app's own card.</b> Naming a bookmark, a chapter, a pin, a shelf or a collection, and every message that only had OK, came in the browser's own box too, and were shut by the same switch. They are cards of the app now. On a phone the card stays above the keyboard, Enter keeps what you typed, and where the browser won't copy by itself the text stands there to copy."]},
   {v:"2027-01-02.13",go:["guide:way:set:wrong"],guide:["set|wrong"],lines:["<b>↶ Undo, on the note itself.</b> The brown note that says what was just done has an <b>↶ Undo</b> button now, so the way back is right there. It takes back that change and no other.","<b>Fewer questions again.</b> Adding everything on the import list, folding books into a collection, a cover taken off, a whole list tidied in 🧰 Shelf care: one ↶ takes each of them back, so they no longer ask first. Folding still asks when a book holds something a story has nowhere to keep.","<b>📥 Rows come back to the import list.</b> Filling in the ones you already have took every row off the list, and ↶ brought back only some of them. Now it brings back all. <b>✕ Clear</b> in Draw it from memory can be undone too."]},
   {v:"2027-01-02.12",go:["guide:way:set:wrong"],guide:["set|wrong"],lines:["<b>❓ The app asks its own questions.</b> Before something that can't be taken back, or that costs something, the question comes in a card of the app's own, with what each button does written on it. They used to come in the browser's own box, and a browser that had been told to stop those boxes answered No to every one of them by itself: the button seemed dead."]},
   {v:"2027-01-02.11",go:["el:care:#impList"],guide:["add|list"],lines:["<b>📥 The import list says what your fics go in as.</b> Each fic waiting there now says <b>Read</b> or <b>Want to read</b>, and so does the <b>Add all</b> button. A fic you may have already, under another writer's name, says so with that name and its length, in place of “looks like part of” itself.","<b>▸ A fold in Shelf care opens again.</b> In 📥 Corrections from a file, the line “that only add: open to look” shut itself at every press in some browsers once it had been shut before.","<b>📥 No more questions before 👀 Look at it.</b> A browser that blocks such questions left the button dead. It does what you press now, and <b>↶ Back to it</b> stands there for the file it put away."]},
@@ -42219,7 +42248,7 @@ function renderAuthorPanel(name){
   };
   q("#apColl",box).onclick=async()=>{
     if(authSel.size<2)return;
-    const nm=prompt("Name for the collection (its title on the shelf):",name?name+" — collection":"");
+    const nm=await askType("What is the collection called?",name?name+" — collection":"",{say:"This is its title on the shelf.",yes:"Next"});
     if(nm==null||!nm.trim())return;
     if(!(await foldAsk([...authSel].map(id=>books.find(b=>b.id===id)).filter(Boolean),nm.trim())))return;const nIn=authSel.size;
     await new Promise(r=>finishSaveThen(r));   /* the same guard the merge has */
@@ -42231,7 +42260,7 @@ function renderAuthorPanel(name){
   };
   q("#apSer",box).onclick=async()=>{
     if(authSel.size<2)return;
-    const nm=prompt("Series name — every ticked book keeps its page, linked under:","");
+    const nm=await askType("What is the series called?","",{say:"Every ticked book keeps its own page, linked under this name.",yes:"🔗 Link them"});
     if(nm==null||!nm.trim())return;
     await new Promise(r=>finishSaveThen(r));   /* the same guard the merge has */
     const ids=[...authSel];
@@ -43458,7 +43487,7 @@ document.addEventListener("click",async e=>{
     if(a==="none"){WT_TICK.clear();renderMain();return;}
     const keys=[...WT_TICK];if(!keys.length)return;
     if(a==="genres"||a==="keywords"){wtPick(keys[0],a);return;}
-    const v=prompt(a==="setin"?`Set in, for all ${keys.length} (places split by ;):`:`Pages, for all ${keys.length}:`,"");if(v==null)return;
+    const v=await askType(a==="setin"?`Set in, for all ${keys.length}`:`Pages, for all ${keys.length}`,"",a==="setin"?{say:"Several places are split by ;"}:{type:"numeric"});if(v==null)return;
     await wtBulk(keys.map(k=>k.split("|")),(b,en)=>{if(a==="setin"){const t=en||b,old=setInOf(t).join("|");t.setIn=[];v.split(";").forEach(p=>setInAdd(t,p));if(!t.setIn.length)delete t.setIn;return setInOf(t).join("|")!==old;}
       const x=en?markTarget(b,en):b,n=parseInt(v);if(!(n>0)||String(parseInt(x.pages)||"")===String(n))return false;x.pages=String(n);return true;});
     return;}
@@ -46558,7 +46587,7 @@ function renderLibraryNow(){
       const skipped=libSel.size-ids.length;
       if(ids.length<2){alert("Tick at least two ordinary books — collections can't be folded into another collection.");return;}
       const first=books.find(b=>b.id===ids[0]);
-      const nm=prompt("Name for the collection (its title on the shelf):",(first&&first.author?first.author+" — ":"")+"collection");
+      const nm=await askType("What is the collection called?",(first&&first.author?first.author+" — ":"")+"collection",{say:"This is its title on the shelf.",yes:"Next"});
       if(nm==null||!nm.trim())return;
       if(!(await foldAsk(ids.map(id=>books.find(b=>b.id===id)).filter(Boolean),nm.trim())))return;
       await makeCollectionFrom(ids,nm.trim(),first?first.author:"");
@@ -56965,7 +56994,7 @@ document.addEventListener("click",async e=>{
     w.innerHTML=`<div class="hrow2" style="margin-bottom:6px"><button class="btn" data-casttalkx style="margin-left:auto;padding:4px 10px">✕ Close</button></div>${chatHtml(b,x,who)||`<div class="none">Claude isn't set up, so no one can answer.</div>`}`;
     document.body.appendChild(w);w.__close=dismissable(w);q("[data-casttalkx]",w).onclick=()=>w.__close();return;}
   if(d.castfix!==undefined){const h=castHolders(d.castfix)[0];if(!h)return;
-    const n=prompt("Their name",h.n);if(n===null||!n.trim())return;const wh=prompt("Who they are, in a few words",h.w||"");if(wh===null)return;
+    const n=await askType("Their name",h.n,{max:60,yes:"Next"});if(n===null||!n.trim())return;const wh=await askType("Who they are, in a few words",h.w||"",{max:120});if(wh===null)return;
     await castEdit(d.castfix,(l,y)=>l.map(c=>c.n===y.own?{n:n.trim().slice(0,60),w:wh.trim().slice(0,120)}:c));castOpenKey="";return;}
   if(d.castx!==undefined){const l0=castHolders(d.castx),h=l0[0];if(!h)return;
     await castEdit(d.castx,(l,y)=>l.filter(c=>c.n!==y.own));castOpenKey="";undoSaid(`${h.n} is off the cast.${l0.length>1?` One ↶ for each of the ${l0.length} books puts them back.`:""}`);}
@@ -60606,14 +60635,14 @@ function wireOwnMap(page){
   const pinUp=()=>{if(!pinDrag)return;const d=pinDrag;pinDrag=null;if(!d.moved)return;pinMoved=true;setTimeout(()=>{pinMoved=false;},50);
     quickEdit(bk=>{const p2=((bk.ownMap&&bk.ownMap.pins)||[]).find(z=>z.id===d.id);if(!p2)return false;p2.x=+d.px.toFixed(1);p2.y=+d.py.toFixed(1);return true;});};
   box.addEventListener("pointerup",pinUp);box.addEventListener("pointercancel",pinUp);
-  box.onclick=e=>{e.stopPropagation();if(pinMoved)return;
+  box.onclick=async e=>{e.stopPropagation();if(pinMoved)return;const bid=cur.id,same=()=>!!(cur&&cur.id===bid);
     const pin=e.target.closest&&e.target.closest("[data-mappin]");
     if(pin){const id=pin.dataset.mappin,p=((cur.ownMap&&cur.ownMap.pins)||[]).find(z=>z.id===id);if(!p)return;
-      const nm=prompt("A name for this pin — empty takes it off",p.label||"");if(nm===null)return;
+      const nm=await askType("A name for this pin",p.label||"",{say:"Left empty, the pin comes off.",max:60});if(nm===null||!same())return;
       quickEdit(bk=>{const ps=(bk.ownMap&&bk.ownMap.pins)||[];const i=ps.findIndex(z=>z.id===id);if(i<0)return false;if(!nm.trim())ps.splice(i,1);else ps[i].label=nm.trim().slice(0,60);return true;});return;}
     if(!ownMapAdding)return;
     const r=box.getBoundingClientRect(),px=Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100)),py=Math.max(0,Math.min(100,(e.clientY-r.top)/r.height*100));
-    const nm=prompt("A name for this pin — a chapter, a story, a place","");if(nm===null||!nm.trim())return;
+    const nm=await askType("A name for this pin","",{say:"A chapter, a story, a place.",max:60});if(nm===null||!nm.trim()||!same())return;
     ownMapAdding=false;
     quickEdit(bk=>{if(!bk.ownMap)return false;bk.ownMap.pins=[...(bk.ownMap.pins||[]),{id:uid(),x:+px.toFixed(1),y:+py.toFixed(1),label:nm.trim().slice(0,60)}];return true;});};
 }
@@ -60833,8 +60862,8 @@ function tlWire(root,big,redraw){
   qa("[data-tlview]",root).forEach(b=>b.onclick=()=>{settings.tlView=b.dataset.tlview;saveSettings();redraw();});
   qa("[data-tlbig]",root).forEach(b=>b.onclick=()=>tlBigOpen());
   qa("[data-tlmore]",root).forEach(b=>b.onclick=()=>{tlMoreOpen=!tlMoreOpen;b.setAttribute("aria-expanded",String(tlMoreOpen));const x=b.nextElementSibling;if(x)x.hidden=!tlMoreOpen;});
-  qa("[data-era]",root).forEach(el=>el.onclick=e=>{e.stopPropagation();const er=eraList().find(x=>x.id===el.dataset.era);if(!er)return;
-    const nm=prompt("A name for this stretch — empty takes it off",er.name||"");if(nm===null)return;
+  qa("[data-era]",root).forEach(el=>el.onclick=async e=>{e.stopPropagation();const er=eraList().find(x=>x.id===el.dataset.era);if(!er)return;
+    const nm=await askType("A name for this stretch",er.name||"",{say:"Left empty, the name comes off.",max:60});if(nm===null)return;
     if(!nm.trim())er.gone=true;else er.name=nm.trim().slice(0,60);er.at=Date.now();questSave();redraw();});
   tlWireDrag(q(".tlrows",root),big,redraw,root);
 }
@@ -60893,9 +60922,9 @@ function tlWireDrag(box,big,redraw,root){
     clearTimeout(hold);const dx=e.clientX-st.x,dy=e.clientY-st.y;st=null;
     if(Math.abs(dx)>=TL_SWIPE_PX&&Math.abs(dx)>Math.abs(dy)*1.5&&step(dx<0?1:-1)){swiped=true;setTimeout(()=>{swiped=false;},400);}
   });
-  const end=e=>{if(x0==null)return;const x1=px(e),a=Math.min(x0,x1),b=Math.max(x0,x1);x0=null;sel.hidden=true;if(b-a<0.02)return;
+  const end=async e=>{if(x0==null)return;const x1=px(e),a=Math.min(x0,x1),b=Math.max(x0,x1);x0=null;sel.hidden=true;if(b-a<0.02)return;
     const from=tlStart(big),span=Math.max(1,daysApart(from,tlEnd()));const f=dayBack(from,-Math.round(a*span)),t=dayBack(from,-Math.round(b*span));
-    const nm=prompt(`A name for ${printDay(f)} – ${printDay(t)}`,"");if(nm===null||!nm.trim())return;
+    const nm=await askType(`A name for ${printDay(f)} – ${printDay(t)}`,"",{max:60});if(nm===null||!nm.trim())return;
     quests.eras=[...(quests.eras||[]),{id:uid(),from:f,to:t,name:nm.trim().slice(0,60),at:Date.now()}];questSave();redraw();};
   box.addEventListener("pointerup",e=>{if(st&&!st.named)return;st=null;end(e);});
   box.addEventListener("pointercancel",()=>{clearTimeout(hold);st=null;x0=null;sel.hidden=true;});
@@ -61788,7 +61817,7 @@ document.addEventListener("click",async e=>{
     if(yes==="1"){const er=eraList().find(x=>x.id===r.id);if(er){er.name=r.name;er.at=Date.now();questSave();}}
     dr.renames.splice(+i,1);chDraftDone();chRefresh();return;}
   if(d.chedit!==undefined){e.stopPropagation();const er=chDone().find(x=>x.id===d.chedit);if(!er)return;
-    const nm=prompt("A name for this chapter",er.name||"");if(nm===null||!nm.trim())return;
+    const nm=await askType("A name for this chapter",er.name||"",{max:60});if(nm===null||!nm.trim())return;
     er.name=nm.trim().slice(0,60);er.at=Date.now();questSave();chRefresh();return;}
   if(d.chx!==undefined){e.stopPropagation();const er=chDone().find(x=>x.id===d.chx);if(!er||!(await askCard({big:`Take “${er.name}” off?`,say:"Its name and its dates go. Nothing happens to the books.",yes:"Take it off",no:"Keep it",red:true})))return;
     er.gone=true;er.at=Date.now();questSave();chRefresh();return;}
@@ -65537,7 +65566,7 @@ function moodPicsInner(){
 function moodPicsPaint(){const d=q("#moodPicsBox");if(!d)return;const y=d.scrollTop;d.innerHTML=moodPicsInner();d.scrollTop=y;}
 function moodPicsOpen(){
   if(q("#moodPicsBox"))return;moodPicSaid="";const d=document.createElement("div");d.id="moodPicsBox";d.className="ratepanel trypanel";d.setAttribute("role","dialog");d.setAttribute("aria-label","Your pictures on the mood doors");d.innerHTML=moodPicsInner();document.body.appendChild(d);const close=dismissable(d);
-  const copy=async(t,b)=>{try{await navigator.clipboard.writeText(t);b.textContent="✓ Copied";}catch(e){prompt("Copy this:",t);}};
+  const copy=async(t,b)=>{try{await navigator.clipboard.writeText(t);b.textContent="✓ Copied";}catch(e){copyCard(t);}};
   d.addEventListener("click",e=>{const b=e.target.closest("[data-mpc]");if(!b)return;const k=b.dataset.k,D=MOOD_DOORS.find(z=>z[0]===k),w=b.dataset.mpc;
     if(w==="done")close();else if(w==="copy")copy(moodPrompt(D),b);else if(w==="all")copy(MOOD_DOORS.map(z=>z[1]+"\n"+moodPrompt(z)).join("\n\n"),b);
     else if(w==="off"){shopPics["mood:"+k]={at:Date.now(),gone:1};shopPicsSave();moodPicsPaint();musicRefresh();mpPaint();}
@@ -66395,7 +66424,7 @@ document.addEventListener("click",e=>{
   if(d.music==="dirfold"){musicDirOpen=!musicDirOpen;musicDirDraw();return;}
   if(d.music==="dirodd"){musicDirOdd=!musicDirOdd;musicDirDraw();return;}
   if(d.music==="diroddcopy"){const said=q("#musicOddSaid"),txt=((musicDir&&musicDir.odd)||[]).join("\n");
-    navigator.clipboard.writeText(txt).then(()=>{if(said)said.textContent="✓ Copied";},()=>{prompt("Copy these:",txt);});return;}
+    navigator.clipboard.writeText(txt).then(()=>{if(said)said.textContent="✓ Copied";},()=>{copyCard(txt);});return;}
   if(d.music==="show"){settings.musicShow=d.id;saveSettings();musicShown=MUSIC_PAGE;musicDraw();return;}
   if(d.music==="dirpick"){musicDirPick(false);return;}
   if(d.music==="dirread"){musicDirPick(true);return;}
@@ -66561,10 +66590,10 @@ function musicRenHtml(){
     <div class="mrenrows" id="musicRenRows">${musicRenRowsHtml(list)}</div>`);
 }
 function musicRenDraw(){const el=q("#musicRen");if(el)el.outerHTML=musicRenHtml();else if(view==="library"&&libMusicMode)musicDraw();}
-function musicRenEdit(id){
+async function musicRenEdit(id){
   const R=MUSIC_REN;if(!R||R.busy)return;
   const r=musicRenRows().rows.find(x=>x.id===id);if(!r)return;
-  const v=prompt("The new name for this file:",r.name);if(v==null)return;
+  const v=await askType("The new name for this file",r.name);if(v==null||MUSIC_REN!==R||R.busy)return;
   const name=musicRenName(v,r.f.n);if(!name)return;
   R.edit.set(id,name);R.on.set(id,true);musicRenDraw();
 }
@@ -70228,7 +70257,7 @@ function bmWire(s,box,goFrom,redraw){
   const find=id=>bmOf(s).find(y=>y.id===id);
   qa("[data-rdbm]",box).forEach(b=>b.onclick=()=>{const m=find(b.dataset.rdbm);if(m)goFrom(()=>bmGo(s,m));});
   qa("[data-rdbmn]",box).forEach(b=>b.onclick=async()=>{const m=find(b.dataset.rdbmn);if(!m)return;
-    const n=prompt("Name this bookmark",m.n||"");if(n===null)return;
+    const n=await askType("Name this bookmark",m.n||"",{max:80});if(n===null)return;
     await bmEdit(s,l=>l.map(y=>y.id===m.id?Object.assign({},y,{n:n.trim().slice(0,80)}):y));redraw();});
   qa("[data-rdbmx]",box).forEach(b=>b.onclick=async()=>{await bmEdit(s,l=>l.filter(y=>y.id!==b.dataset.rdbmx));bmPaint(s);redraw();});
 }
@@ -76002,7 +76031,7 @@ async function openReader(id,enId,loose,goMark,look){
       const ul=q("#rdWdUl",tocBox);if(ul)ul.onchange=()=>{settings.rdWdOff=!ul.checked;saveSettings();if(ul.checked)rdWdPaint(s);else rdWdClear(s);};}
     qa("[data-rdtab]",tocBox).forEach(b=>b.onclick=()=>panelDraw(b.dataset.rdtab));
     {const cp=q("#rdSelCopy",tocBox);if(cp)cp.onclick=async()=>{const t=rdSelReport(s);panelShut();const n=q("#rdSaid",el);
-      try{await navigator.clipboard.writeText(t);if(n)n.textContent="📋 Copied";}catch(er){prompt("Copy this:",t);}};}
+      try{await navigator.clipboard.writeText(t);if(n)n.textContent="📋 Copied";}catch(er){copyCard(t);}};}
     {const ob=q("#ocrTog",tocBox);if(ob)ob.onclick=()=>{ocrToggle(s);panelDraw("toc");};}
     {const pg=q("#rdPgGo",tocBox);if(pg){const go=()=>{const n=parseInt(q("#rdPgN",tocBox).value);if(n>=1)goFrom(()=>pdfGoPage(s,n-1));};
       pg.onclick=go;q("#rdPgN",tocBox).onkeydown=ev=>{if(ev.key==="Enter"){ev.preventDefault();go();}};}}
@@ -76170,7 +76199,7 @@ async function openReader(id,enId,loose,goMark,look){
     else if(k==="recap")nbRecapSheet(s);
     else rdMeanGo(k);};
   {const cp=q("#rdCopy",el);cp.addEventListener("pointerdown",e=>{e.preventDefault();});cp.onclick=async e=>{e.stopPropagation();const t=s.sel&&s.sel.text;if(!t)return;const n=q("#rdSaid",el);
-    try{await navigator.clipboard.writeText(t);if(n){n.textContent="📋 Copied";clearTimeout(s.saidT);s.saidT=setTimeout(()=>{if(n.isConnected)n.textContent="";},2000);}}catch(er){prompt("Copy this:",t);}};}
+    try{await navigator.clipboard.writeText(t);if(n){n.textContent="📋 Copied";clearTimeout(s.saidT);s.saidT=setTimeout(()=>{if(n.isConnected)n.textContent="";},2000);}}catch(er){copyCard(t);}};}
   /* a Google Doc's own highlights, off the export just read */
   if(drvHlFound.has(hlKey)){const l=drvHlFound.get(hlKey);drvHlFound.delete(hlKey);setTimeout(()=>rdHlBring(s,hlKey,0,l),120);}
   setTimeout(rdLayout,30);
@@ -80222,7 +80251,7 @@ function toggleLvlPop(anchor){
   /* two doors, since the level is earned on one tab and spent on the other */
   p.querySelector("#lvlGo").onclick=()=>{p.remove();view="challenges";render();window.scrollTo(0,0);};
   p.querySelector("#lvlMed").onclick=()=>{p.remove();view="ach";render();window.scrollTo(0,0);};
-  p.querySelector("#lvlName").onclick=()=>{p.remove();if(titleRename(lvl)&&view==="challenges")renderChallenges();};
+  p.querySelector("#lvlName").onclick=async()=>{p.remove();if(await titleRename(lvl)&&view==="challenges")renderChallenges();};
   p.querySelector("#lvlArt").onclick=()=>{p.remove();openBadgeArt();};
   setTimeout(()=>document.addEventListener("click",function away(e){
     if(!p.contains(e.target)){p.remove();document.removeEventListener("click",away);}
@@ -80874,7 +80903,7 @@ document.addEventListener("click",async e=>{
   let b=books.find(x=>x.id===id),o=b&&(enId?(b.entries||[]).find(x=>x.id===enId):b);
   if(!o||!o.grewFrom)return;
   let say=null;
-  if(edit){const v=prompt("What did you change from the prompt, or how did it turn out?",o.grewFrom.say||"");
+  if(edit){const v=await askType("How did it turn out?",o.grewFrom.say||"",{say:"Or what you changed from the prompt.",rows:4,max:600});
     if(v==null)return;say=String(v).trim().slice(0,600);if(!say||say===o.grewFrom.say)return;}
   for(let i=0;i<30&&view==="book"&&cur&&cur.id===id&&savePending();i++)await new Promise(r=>setTimeout(r,100));
   b=books.find(x=>x.id===id);o=b&&(enId?(b.entries||[]).find(x=>x.id===enId):b);
@@ -86277,8 +86306,8 @@ document.addEventListener("click",async e=>{
     {showEv({t:"life",kind:"again",sq:v.slice(6)});showRedraw();}return;}
   if(v==="wager"){const r=q("#shWager");if(r){showEv({t:"wager",n:+r.value||0});showRedraw();}return;}
   if(v==="final"){if(!showFinalOpen(S,st))return;
-    const n=prompt(`🏁 The Final: one game from the board's top row. Bet how much of your ${st.pot} XP pot? Won, it is doubled; lost, it is gone. Either way the pot is banked after.`,String(Math.round(st.pot/2)));
-    if(n==null)return;const w=Math.max(0,Math.min(st.pot,parseInt(n)||0));
+    const n=await askType(`🏁 The Final: how much of your ${st.pot} XP do you bet?`,String(Math.round(st.pot/2)),{say:"One game from the board's top row. Won, the bet is doubled; lost, it is gone. Either way the pot is banked after.",type:"numeric",yes:"Bet it",no:"Not now"});
+    if(n==null||!showFinalOpen(S,showState(S)))return;const w=Math.max(0,Math.min(st.pot,parseInt(n)||0));
     const top=S.board.filter(x=>x.r===SHOW_ROWS.length-1).map(x=>x.g),g=top[Math.floor(Math.random()*top.length)];
     showEv({t:"final",g,n:w});showRedraw();return;}
   if(v.slice(0,5)==="life:"){const k=v.slice(5);
@@ -120032,7 +120061,7 @@ function wireMonth(m){
     const url=bingoLink();
     try{if(navigator.share){await navigator.share({title:"My Shelf bingo — "+ymName(curYM()),url});bgShareSaid="Shared.";}
       else{await navigator.clipboard.writeText(url);bgShareSaid="Link copied.";}}
-    catch(e){try{await navigator.clipboard.writeText(url);bgShareSaid="Link copied.";}catch(e2){prompt("Copy this link:",url);bgShareSaid="";}}
+    catch(e){try{await navigator.clipboard.writeText(url);bgShareSaid="Link copied.";}catch(e2){copyCard(url);bgShareSaid="";}}
     renderChallenges();setTimeout(()=>{bgShareSaid="";},4000);};
   qa("[data-bgpick]",m).forEach(b=>b.onclick=()=>showPick("bingo:"+b.dataset.bgpick));
   qa("[data-ybsq]",m).forEach(b=>b.onclick=()=>{const i=+b.dataset.ybsq;sqTap("yb",yearBingoCard().y,i);});
@@ -120397,10 +120426,10 @@ const qpPaperNow=()=>{const k=settings&&settings.qpPaper;return QP_PAPERS[k]&&sh
 const SHELF_NAME_XP=50,SHELF_NAME_AT="2026-10-12";
 const shelfNameOwn=()=>{const o=quests&&quests.shelfName;return o&&typeof o.n==="string"&&o.n.trim()?o.n.trim():"";};
 const shelfName=()=>shelfNameOwn()||"My Shelf";
-function shelfRename(clear){
+async function shelfRename(clear){
   if(clear){if(!shelfNameOwn())return false;quests.shelfName={n:"",at:Date.now()};questSave();render();return true;}
   const now=shelfNameOwn();
-  const n=prompt(`A name for your shelf, at the top of every screen in place of “My Shelf” — up to 28 letters, and a short one fits best. ${goldSay(SHELF_NAME_XP)}; you have ${goldPurse().toLocaleString()} 🪙.\n\nLeave it empty to go back to My Shelf (that is free).`,now||"");
+  const n=await askType("A name for your shelf",now||"",{max:28,say:`It stands at the top of every screen in place of “My Shelf”, and a short one fits best. ${goldSay(SHELF_NAME_XP)}; you have ${goldPurse().toLocaleString()} 🪙.\n\nLeft empty, it goes back to My Shelf, free.`,yes:"Name it"});
   if(n==null)return false;
   const t=String(n).replace(/\s+/g," ").trim().slice(0,28);
   if(!t)return shelfRename(true);
@@ -120573,10 +120602,10 @@ function petWearPlace(id){
 }
 /* ---- a level's name, in your own words ---- */
 const TITLE_XP=50;
-function titleRename(lvl){
+async function titleRename(lvl){
   const i=Math.max(0,Math.min(LEVEL_TITLES.length-1,Math.floor((Math.max(1,lvl||1)-1)/LEVELS_PER_TITLE)));
   const now=levelTitle(lvl);
-  const n=prompt(`Rename “${now}” — the name levels ${i*LEVELS_PER_TITLE+1} to ${(i+1)*LEVELS_PER_TITLE} go by. ${goldSay(TITLE_XP)}; you have ${goldPurse().toLocaleString()} 🪙.\n\nLeave it empty to put the original name back (that is free).`,now);
+  const n=await askType(`Rename “${now}”`,now,{max:48,say:`Levels ${i*LEVELS_PER_TITLE+1} to ${(i+1)*LEVELS_PER_TITLE} go by it. ${goldSay(TITLE_XP)}; you have ${goldPurse().toLocaleString()} 🪙.\n\nLeft empty, the original name comes back, free.`,yes:"Rename it"});
   if(n==null)return false;
   const t=String(n).trim().slice(0,48);
   quests.titles=quests.titles||{};
@@ -120830,7 +120859,7 @@ function wireShop(m){
   qa("[data-fxplay]",m).forEach(b=>b.onclick=e=>{e.stopPropagation();finFx(b.dataset.fxplay);});
   qa(".qshop [data-accent]",m).forEach(b=>b.onclick=()=>{settings.accent=b.dataset.accent;saveSettings();applyAccent();renderChallenges();});
   qa(".qshop [data-qppaper]",m).forEach(b=>b.onclick=()=>{settings.qpPaper=b.dataset.qppaper;saveSettings();renderChallenges();});
-  qa(".qshop [data-shelfname]",m).forEach(b=>b.onclick=()=>{if(shelfRename(b.dataset.shelfname==="clear"))renderChallenges();});
+  qa(".qshop [data-shelfname]",m).forEach(b=>b.onclick=async()=>{if(await shelfRename(b.dataset.shelfname==="clear"))renderChallenges();});
   qa(".qshop [data-finfx]",m).forEach(b=>b.onclick=()=>{settings.finFx=b.dataset.finfx;saveSettings();if(settings.finFx)finFx(settings.finFx);renderChallenges();});
   qa(".qshop [data-petwear]",m).forEach(b=>b.onclick=()=>{const id=b.dataset.petwear,c=petWearCfg()[id]||{};petWearSet(id,{on:!c.on});});
   qa(".qshop [data-petplace]",m).forEach(b=>b.onclick=()=>petWearPlace(b.dataset.petplace));
@@ -125855,7 +125884,7 @@ function wireSettings(m){
   if(tc)tc.onclick=async()=>{
     const txt=timeLines().concat(appDiaryLines()).join("\n");
     try{await navigator.clipboard.writeText(txt);tc.textContent="✓ Copied";}
-    catch(e){prompt("Copy this:",txt);}
+    catch(e){copyCard(txt);}
     setTimeout(()=>{if(q("#timeCopy"))q("#timeCopy").textContent="⧉ Copy";},4000);
   };
   /* see 📓 THE APP'S DIARY */
@@ -126986,8 +127015,8 @@ async function renderHub(part){
       finally{go.disabled=false;go.textContent="✨ Read it";}};}}
   qa("[data-grshelf]",m).forEach(b=>b.onclick=()=>importGoodreadsFeed(b.dataset.grshelf));
   {const ga=q("#grAdd",m);
-   if(ga)ga.onclick=()=>{
-     const name=(prompt("Which shelf, as Goodreads spells it in its own list?\n\nIts own name, not its heading — “to-read-next”, “maybe-someday”, “comfort-reads”.")||"").trim();
+   if(ga)ga.onclick=async()=>{
+     const name=(await askType("Which shelf, as Goodreads spells it?","",{say:"The name in its own list, not its heading: “to-read-next”, “maybe-someday”, “comfort-reads”.",yes:"Add it"})||"").trim();
      if(!name)return;
      settings.grShelves=[...new Set([...grMine(),name])].sort((a,b)=>a.localeCompare(b));
      saveSettings();renderMain();importGoodreadsFeed(name);
@@ -127363,7 +127392,7 @@ function refreshImport(light){
   const bSer=q("#impSelSer",box);
   if(bSer)bSer.onclick=async()=>{
     const items=selItems();if(!items.length)return;
-    const nm=prompt("Series name — each book gets its own page, linked under this name:","");
+    const nm=await askType("What is the series called?","",{say:"Each book gets its own page, linked under this name.",yes:"Add them"});
     if(nm==null||!nm.trim())return;
     let i=1;const steps=[];
     await runBatch(items,it=>importOne(it,{type:"series",series:nm.trim(),seriesNum:String(i++),seriesTotal:String(items.length)},steps),"Adding");
@@ -127373,8 +127402,7 @@ function refreshImport(light){
   const bColl=q("#impSelColl",box);
   if(bColl)bColl.onclick=async()=>{
     const items=selItems();if(!items.length)return;
-    const nm=prompt("Name for the collection — ONE shelf item holds all of these as its stories:",
-      (items[0].author?items[0].author+" — ":"")+"collection");
+    const nm=await askType("What is the collection called?",(items[0].author?items[0].author+" — ":"")+"collection",{say:"One book on the shelf holds all of these as its stories.",yes:"Add them"});
     if(nm==null||!nm.trim())return;
     try{await importCollection(items,nm.trim());}
     catch(e){alert("The collection couldn't be saved — storage may be full. Export a backup (⚙ Settings → Backups and room → ⭳ Export backup file) and free some space.");}
@@ -134004,7 +134032,7 @@ function shelfOpen(id){
   keepMyPlace();view="search";render();
   const sq=q("#sq");if(sq)sq.value=S.q;window.scrollTo(0,0);
 }
-document.addEventListener("click",e=>{
+document.addEventListener("click",async e=>{
   const t=e.target.closest&&e.target.closest("[data-shelfgo],[data-shelfdel],#shelfSave,#shelfEdit,#shelfLeave");if(!t)return;
   e.preventDefault();e.stopPropagation();
   if(t.id==="shelfLeave"){shelfLeave();return;}
@@ -134014,7 +134042,7 @@ document.addEventListener("click",e=>{
   if(!shelfLive())return;
   if(shelvesOf().length>=SHELF_MAX){alert(`There's room for ${SHELF_MAX} shelves. Take one off with ✎ first.`);return;}
   const snap=shelfSnap(),guess=(snap.fl&&snap.fl.label)||snap.q||[...snap.m,...snap.k].join(", ")||"My shelf";
-  const name=(prompt("Name this shelf. It keeps itself up to date: a book joins or leaves as you change it.",String(guess).slice(0,40))||"").trim().slice(0,40);
+  const name=(await askType("Name this shelf",String(guess).slice(0,40),{max:40,say:"It keeps itself up to date: a book joins or leaves as you change it."})||"").trim().slice(0,40);
   if(!name)return;
   settings.savedShelves=[...shelvesOf(),Object.assign({id:uid(),name},snap)];saveSettings();shelfRowPaint();
 },true);
@@ -142244,7 +142272,7 @@ function renderBookView(){
   });
   {const fw=q(".finwhen",page);if(fw&&finWhenOn)wireFinWhen(fw,finWhenOn.rid);}
   /* the loan line — see LOANS; quickEdit redraws the page */
-  qa("[data-loan]",page).forEach(x=>x.onclick=e=>{
+  qa("[data-loan]",page).forEach(x=>x.onclick=async e=>{
     e.stopPropagation();
     const k=x.dataset.loan;
     if(k==="back"){loanEditFor=null;quickEdit(bk=>loanEnd(bk));return;}
@@ -142256,8 +142284,8 @@ function renderBookView(){
       loanEditFor=null;
       if(!who){renderBookView();return;}
       quickEdit(bk=>{const l=loanOf(bk);if(!l)return false;l.kind=kind==="borrowed"?"borrowed":"lent";l.who=who;l.at=at;return true;});return;}
-    const who=prompt(k==="lent"?"Who has it?":"Whose is it?","");
-    if(who==null||!String(who).trim())return;
+    const bid=cur.id,who=await askType(k==="lent"?"Who has it?":"Whose is it?","");
+    if(who==null||!String(who).trim()||!cur||cur.id!==bid)return;
     quickEdit(bk=>loanStart(bk,k,who));
   });
   qa("[data-vst]",page).forEach(x=>x.onclick=e=>{e.stopPropagation();vstPress(x.dataset.vst);});
@@ -145251,9 +145279,9 @@ function renderEditor(){
           <button class="btn" id="chMake">➕ List its chapters…</button></div>
         <div class="hint ex" style="margin:0">Numbers and names only — enough to mark the ones you loved and divide a long fic into parts. The fic itself stays where you read it.</div></div>`;
       const mk=q("#chMake",box);
-      if(mk)mk.onclick=()=>{
-        const n=parseInt(prompt("How many chapters does it have?",""),10);
-        if(!n||n<1||n>2000)return;
+      if(mk)mk.onclick=async()=>{
+        const bid=cur.id,n=parseInt(await askType("How many chapters does it have?","",{type:"numeric",yes:"Make them"}),10);
+        if(!n||n<1||n>2000||!cur||cur.id!==bid)return;
         cur.chapters=Array.from({length:n},(_,i)=>({id:uid(),title:"Chapter "+(i+1),words:0}));
         renderChapters();scheduleSave();
       };
@@ -145446,17 +145474,19 @@ function renderEditor(){
      };}
     /* a part's description: a line under its heading, written here or brought
        back with the parts from a chat */
-    qa("[data-chnote]",box).forEach(b=>b.onclick=()=>{
-      const c=(cur.chapters||[]).find(x=>x.id===b.dataset.chnote);if(!c)return;
-      const nm=prompt("What happens in this part? (Clear it to take the line away.)",c.partNote||"");
+    qa("[data-chnote]",box).forEach(b=>b.onclick=async()=>{
+      const bid=cur.id;let c=(cur.chapters||[]).find(x=>x.id===b.dataset.chnote);if(!c)return;
+      const nm=await askType("What happens in this part?",c.partNote||"",{say:"Left empty, the line goes away.",rows:3});
+      c=cur&&cur.id===bid?(cur.chapters||[]).find(x=>x.id===b.dataset.chnote):null;if(!c)return;
       if(nm===null)return;
       if(nm.trim())c.partNote=nm.trim();else delete c.partNote;
       renderChapters();scheduleSave();
     });
     /* a fic's chapter is a name you type, since nothing imported one */
-    qa("[data-chren]",box).forEach(b=>b.onclick=()=>{
-      const c=(cur.chapters||[]).find(x=>x.id===b.dataset.chren);if(!c)return;
-      const nm=prompt("What is this chapter called?",c.title||"");
+    qa("[data-chren]",box).forEach(b=>b.onclick=async()=>{
+      const bid=cur.id;let c=(cur.chapters||[]).find(x=>x.id===b.dataset.chren);if(!c)return;
+      const nm=await askType("What is this chapter called?",c.title||"");
+      c=cur&&cur.id===bid?(cur.chapters||[]).find(x=>x.id===b.dataset.chren):null;if(!c)return;
       if(nm===null)return;
       c.title=nm.trim()||c.title;
       renderChapters();scheduleSave();
@@ -145470,11 +145500,11 @@ function renderEditor(){
     });
     /* § starts a part here; ✎ on a heading renames it, and an empty name takes
        the marker off so the chapters fall back into the part above */
-    qa("[data-chpart]",box).forEach(b=>b.onclick=()=>{
-      const c=(cur.chapters||[]).find(x=>x.id===b.dataset.chpart);if(!c)return;
+    qa("[data-chpart]",box).forEach(b=>b.onclick=async()=>{
+      const bid=cur.id;let c=(cur.chapters||[]).find(x=>x.id===b.dataset.chpart);if(!c)return;
       const had=String(c.part||"").trim();
-      const nm=prompt(had?"Rename this part — or clear it to take the marker off:"
-        :"Name the part that starts here — the chapters after it belong to it until the next one:",had);
+      const nm=await askType(had?"Rename this part":"Name the part that starts here",had,{say:had?"Left empty, the marker comes off.":"The chapters after it belong to it until the next one."});
+      c=cur&&cur.id===bid?(cur.chapters||[]).find(x=>x.id===b.dataset.chpart):null;if(!c)return;
       if(nm===null)return;
       c.part=nm.trim();
       renderChapters();scheduleSave();
@@ -145809,7 +145839,7 @@ function renderEditor(){
     };
     qa("[data-fdren]",w).forEach(x=>x.onclick=async()=>{
       const oldN=x.dataset.fdren;
-      const v=prompt(`Rename “${oldN}” everywhere:`,oldN);
+      const v=await askType(`Rename “${oldN}” everywhere`,oldN,{yes:"Rename it"});
       if(v===null)return;
       const newN=titleCase(v.trim());
       if(!newN||newN===oldN)return;
@@ -145916,7 +145946,7 @@ function renderEditor(){
       listDone();
     };
     qa("[data-castren]",w).forEach(x=>x.onclick=async()=>{
-      const c=x.dataset.castren,v=prompt(`Rename “${c}” everywhere:`,c);if(v===null)return;
+      const c=x.dataset.castren,v=await askType(`Rename “${c}” everywhere`,c,{yes:"Rename it"});if(v===null)return;
       const to=titleCase(v.trim());if(!to||to===c)return;
       undoSaid(`“${c}” is “${to}” everywhere now.`);
       await castSwap(c,to,`Character “${c}” renamed “${to}”`);
@@ -147197,7 +147227,7 @@ function renderEditor(){
     q("#spX",wrap).onclick=()=>close();
     q("#spAsk",wrap).onclick=async()=>{const ask=askNow();
       try{await navigator.clipboard.writeText(ask);q("#spAsk",wrap).textContent="✓ Copied — paste it to Claude";}
-      catch(e){prompt("Copy this:",ask);}
+      catch(e){copyCard(ask);}
     };
     {const alt=q("#spAlt",wrap);if(alt)alt.onclick=()=>{const el=q("#spName",wrap);if(el){el.value=altName;el.focus();}};}
     {const me=q("#spByMe",wrap);if(me)me.onclick=()=>{const el=q("#spBy",wrap);if(el){el.value=auth;el.focus();}};}
@@ -161916,7 +161946,7 @@ function ownListHtml(){
 function ownAutoWire(box){
   {const cp=q("[data-olcopy]",box);if(cp)cp.onclick=async()=>{const r=ownListText();
     try{await navigator.clipboard.writeText(r.text);cp.textContent="✓ Copied";bannerNote(`📋 Copied: ${r.n.toLocaleString()} still to get, in ${r.series.toLocaleString()} series${r.loose?` and ${r.loose.toLocaleString()} on their own`:""}.`,6000);}
-    catch(e){prompt("Copy this:",r.text);}};
+    catch(e){copyCard(r.text);}};
    const sh=q("[data-olshare]",box);if(sh)sh.onclick=async()=>{try{await navigator.share({text:ownListText().text});}catch(e){}};}
   const on=q("[data-oaon]",box);if(on)on.onchange=()=>{settings.ownAuto=on.checked;saveSettings();if(on.checked)ownAutoSoon(0);refreshOwnClash();};
   const back=q("[data-oaback]",box);if(back)back.onclick=async()=>{back.disabled=true;const n=await ownAutoUndo();undoSaid(`${n.toLocaleString()} put back as they were, and left alone from now on.`);refreshOwnClash();};
@@ -166287,13 +166317,13 @@ function pageArrive(o){
   document.body.appendChild(d);const close=dismissable(d);d.__close=close;
   q("#pageX",d).onclick=()=>close();
   q("#pageCopy",d).onclick=()=>{const t=pageText(o),said=q("#pageSaid",d);
-    Promise.resolve().then(()=>navigator.clipboard.writeText(t)).then(()=>{said.textContent="✓ Copied. Paste it into your message.";},()=>{prompt("Copy this:",t);});};
+    Promise.resolve().then(()=>navigator.clipboard.writeText(t)).then(()=>{said.textContent="✓ Copied. Paste it into your message.";},()=>{copyCard(t);});};
 }
 /* the bookmark pressed in the app: nothing here to read; and its address copied, for a phone */
 document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("#pageMark,#pageMarkCopy");if(!a)return;e.preventDefault();
   if(a.id==="pageMark"){bannerNote("Drag it up to your bookmarks bar, then press it on a book's page on Goodreads, StoryGraph or a shop. Pressed here it has nothing to read.",6000);return;}
   Promise.resolve().then(()=>navigator.clipboard.writeText(pageHref())).then(()=>bannerNote("✓ The bookmark's address is copied. Make a bookmark of any page, paste this as its address, and name it My Shelf. Then on a book's page type My Shelf in the address bar and choose it.",12000),
-    ()=>prompt("Copy this, and paste it as a bookmark's address:",pageHref()));},true);
+    ()=>copyCard(pageHref(),"The browser wouldn't copy it by itself. It goes in as a bookmark's address."));},true);
 /* ┌─ 🤖 A CLAUDE CHAT, READ ─────────────────────────────────────────────────┐
    │ A bookmark (chatMark) pressed on a chat at claude.ai reads the whole     │
    │ conversation the way that page itself loads it: its own address under   │
@@ -168928,7 +168958,7 @@ function chatArrive(o){
   const nb=q("#chatNewB",d);if(nb)nb.onclick=()=>put(null);
   const pk=q("#chatPick",d);if(pk)pk.onchange=()=>{const b=books.find(x=>x.id===pk.value);if(b)put(b);};
   q("#chatCopy",d).onclick=()=>{const t=chatReadout(o,st),said=q("#chatSaid",d);
-    Promise.resolve().then(()=>navigator.clipboard.writeText(t)).then(()=>{said.textContent="✓ Copied. Paste it into your message.";},()=>{prompt("Copy this:",t);});};
+    Promise.resolve().then(()=>navigator.clipboard.writeText(t)).then(()=>{said.textContent="✓ Copied. Paste it into your message.";},()=>{copyCard(t);});};
 }
 /* ┌─ 📚 WHAT THE CHAT BUTTON KEPT, TAKEN IN QUIETLY ──────────────────────────┐
    │ The 📚 button (chat.user.js) opens nothing: it reads the chat as the      │
@@ -169471,7 +169501,7 @@ new MutationObserver(()=>{chatInboxTake();}).observe(document.documentElement,{a
 document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("#chatMark,#chatMarkCopy");if(!a)return;e.preventDefault();
   if(a.id==="chatMark"){bannerNote("Drag it up to your bookmarks bar, then press it on a chat at claude.ai. Pressed here it has nothing to read.",6000);return;}
   Promise.resolve().then(()=>navigator.clipboard.writeText(chatHref())).then(()=>bannerNote("✓ The bookmark's address is copied. Make a bookmark of any page, paste this as its address, and name it My Shelf chat.",7000),
-    ()=>prompt("Copy this, and paste it as a bookmark's address:",chatHref()));},true);
+    ()=>copyCard(chatHref(),"The browser wouldn't copy it by itself. It goes in as a bookmark's address."));},true);
 let COVG_HREF="";
 const covgHref=()=>COVG_HREF||(COVG_HREF="javascript:"+encodeURIComponent("void ("+covgMark.toString().replace(/\n\s*/g," ")+")();"));
 const COVG_HOST=/^https:\/\/(?:(?:i|s|images)\.gr-assets\.com|m\.media-amazon\.com|images-na\.ssl-images-amazon\.com)\//;
